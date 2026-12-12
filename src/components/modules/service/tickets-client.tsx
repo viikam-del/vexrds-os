@@ -1,0 +1,956 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  CalendarPlus,
+  FileDown,
+  Plus,
+  Search,
+  Sparkles,
+  Ticket,
+} from "lucide-react";
+import type { AttachmentRow, SystemConfigRow } from "@/core/db/types";
+import type { CommentWithAuthor } from "@/core/comments/comments-service";
+import type { EmployeeDirectoryItem } from "@/modules/admin/service";
+import type { CustomerListItem } from "@/modules/customers/service";
+import type { RankedEngineerSuggestion } from "@/modules/service/dispatch";
+import type {
+  ServiceTicketView,
+  ServiceVisitView,
+} from "@/modules/service/service";
+import {
+  addTicketCommentAction,
+  createServiceTicketAction,
+  dispatchServiceVisitAction,
+  getDispatchSuggestionsAction,
+} from "@/modules/service/actions";
+import { AttachmentsPanel } from "@/components/shared/attachments-panel";
+import { EmptyState } from "@/components/shared/empty-state";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { formatDateTime } from "@/lib/utils";
+
+interface MachineOption {
+  id: string;
+  customer_id: string;
+  machine_code: string;
+  model_name: string;
+  serial_number: string | null;
+}
+
+interface Props {
+  tickets: ServiceTicketView[];
+  categories: SystemConfigRow[];
+  statuses: SystemConfigRow[];
+  customers: CustomerListItem[];
+  employees: EmployeeDirectoryItem[];
+  machines: MachineOption[];
+  canCreate: boolean;
+  canAssign: boolean;
+  canEdit: boolean;
+  canOverrideConflict: boolean;
+  openNewOnLoad?: boolean;
+  defaultCustomerId?: string;
+  initialTicketId?: string;
+}
+
+export function TicketsClient({
+  tickets,
+  categories,
+  statuses,
+  customers,
+  employees,
+  machines,
+  canCreate,
+  canAssign,
+  canEdit,
+  canOverrideConflict,
+  openNewOnLoad = false,
+  defaultCustomerId = "",
+  initialTicketId = "",
+}: Props) {
+  const router = useRouter();
+  const [search, setSearch] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState("all");
+  const [categoryFilter, setCategoryFilter] = React.useState("all");
+  const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
+  const [selectedTicket, setSelectedTicket] =
+    React.useState<ServiceTicketView | null>(
+      () => tickets.find((t) => t.id === initialTicketId) ?? null
+    );
+  const [dispatchTicket, setDispatchTicket] =
+    React.useState<ServiceTicketView | null>(null);
+
+  const catLabels = new Map(categories.map((c) => [c.code, c.label]));
+  const statusLabels = new Map(statuses.map((s) => [s.code, s.label]));
+
+  const filtered = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tickets.filter((t) => {
+      if (statusFilter !== "all" && t.status_code !== statusFilter) return false;
+      if (categoryFilter !== "all" && t.service_category_code !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        t.ticket_number.toLowerCase().includes(q) ||
+        t.problem_description.toLowerCase().includes(q) ||
+        (t.customer?.business_name ?? "").toLowerCase().includes(q) ||
+        (t.machine_serial_snapshot ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [tickets, search, statusFilter, categoryFilter]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-text-muted" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Ticket #, customer, serial..."
+              className="pl-8"
+            />
+          </div>
+          <Select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="w-44"
+          >
+            <option value="all">All Statuses</option>
+            {statuses.map((s) => (
+              <option key={s.id} value={s.code}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="w-44"
+          >
+            <option value="all">All Categories</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.code}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        {canCreate ? (
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-3.5 w-3.5" />
+            New Ticket
+          </Button>
+        ) : null}
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={Ticket}
+          title="No service tickets found"
+          description="Create a service ticket for machine installations, breakdowns, repairs, or technical consultations."
+          action={
+            canCreate ? (
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                <Plus className="h-3.5 w-3.5" />
+                Create Ticket
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="overflow-hidden rounded-lg border border-border-default bg-surface">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-border-default bg-subtle/70 text-xs font-medium text-text-secondary">
+                <tr>
+                  <th className="px-4 py-3">Ticket</th>
+                  <th className="px-4 py-3">Customer & Machine</th>
+                  <th className="px-4 py-3">Category & Priority</th>
+                  <th className="px-4 py-3">Assigned Engineer</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-default">
+                {filtered.map((t) => (
+                  <tr key={t.id} className="hover:bg-canvas/70">
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTicket(t)}
+                        className="font-mono text-xs font-semibold text-brand-accent hover:underline cursor-pointer"
+                      >
+                        {t.ticket_number}
+                      </button>
+                      <p className="mt-0.5 line-clamp-1 max-w-xs text-xs text-text-primary">
+                        {t.problem_description}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <p className="font-medium text-text-primary">
+                        {t.customer?.business_name ?? "Customer"}
+                      </p>
+                      <p className="text-text-muted">
+                        {t.machine
+                          ? `${t.machine.model_name} (${t.machine.serial_number ?? t.machine.machine_code})`
+                          : t.machine_serial_snapshot
+                            ? `Serial: ${t.machine_serial_snapshot}`
+                            : "No machine linked"}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <p className="text-text-primary">
+                        {catLabels.get(t.service_category_code) ??
+                          t.service_category_code}
+                      </p>
+                      <Badge
+                        tone={
+                          t.priority === "urgent"
+                            ? "rose"
+                            : t.priority === "high"
+                              ? "amber"
+                              : "slate"
+                        }
+                        className="mt-1 capitalize"
+                      >
+                        {t.priority}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-text-secondary">
+                      {t.primary_engineer?.full_name ?? "Unassigned"}
+                      {t.scheduled_at ? (
+                        <p className="text-[11px] text-text-muted">
+                          {formatDateTime(t.scheduled_at)}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge
+                        status={t.status_code}
+                        label={statusLabels.get(t.status_code)}
+                      />
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex justify-end gap-1.5">
+                        {canAssign ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setDispatchTicket(t)}
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5" />
+                            Dispatch
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setSelectedTicket(t)}
+                        >
+                          Open
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <CreateTicketDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        categories={categories}
+        customers={customers}
+        machines={machines}
+        defaultCustomerId={defaultCustomerId}
+        onSaved={() => {
+          setCreateOpen(false);
+          router.refresh();
+        }}
+      />
+
+      {dispatchTicket ? (
+        <DispatchVisitDialog
+          ticket={dispatchTicket}
+          employees={employees}
+          canOverrideConflict={canOverrideConflict}
+          onClose={() => setDispatchTicket(null)}
+          onDispatched={() => {
+            setDispatchTicket(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {selectedTicket ? (
+        <TicketDetailDialog
+          ticket={selectedTicket}
+          canAssign={canAssign}
+          canEdit={canEdit}
+          onClose={() => setSelectedTicket(null)}
+          onDispatch={() => {
+            setDispatchTicket(selectedTicket);
+            setSelectedTicket(null);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function CreateTicketDialog({
+  open,
+  onClose,
+  categories,
+  customers,
+  machines,
+  defaultCustomerId = "",
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  categories: SystemConfigRow[];
+  customers: CustomerListItem[];
+  machines: MachineOption[];
+  defaultCustomerId?: string;
+  onSaved: () => void;
+}) {
+  const [customerId, setCustomerId] = React.useState(defaultCustomerId);
+  const [machineId, setMachineId] = React.useState("");
+  const [serialSnapshot, setSerialSnapshot] = React.useState("");
+  const [serviceCategoryCode, setServiceCategoryCode] = React.useState(
+    categories.find((c) => c.is_default)?.code ?? "breakdown"
+  );
+  const [priority, setPriority] = React.useState<
+    "low" | "medium" | "high" | "urgent"
+  >("medium");
+  const [problemDescription, setProblemDescription] = React.useState("");
+  const [internalNotes, setInternalNotes] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const customerMachines = machines.filter((m) => m.customer_id === customerId);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const res = await createServiceTicketAction({
+      customerId,
+      machineId: machineId || null,
+      machineSerialSnapshot: serialSnapshot,
+      serviceCategoryCode,
+      priority,
+      problemDescription,
+      internalNotes,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setProblemDescription("");
+    setInternalNotes("");
+    onSaved();
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="New Service Ticket"
+      description="Creates a unique ticket ID (TKT-YYYY-XXXX) queued for engineering dispatch."
+      maxWidthClass="max-w-lg"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {error ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </div>
+        ) : null}
+        <div>
+          <label className="mb-1 block text-xs font-medium">Customer *</label>
+          <Select
+            required
+            value={customerId}
+            onChange={(e) => {
+              setCustomerId(e.target.value);
+              setMachineId("");
+            }}
+          >
+            <option value="">Select customer...</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.business_name} ({c.customer_code})
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium">
+              Service Category *
+            </label>
+            <Select
+              value={serviceCategoryCode}
+              onChange={(e) => setServiceCategoryCode(e.target.value)}
+            >
+              {categories.map((c) => (
+                <option key={c.id} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Priority</label>
+            <Select
+              value={priority}
+              onChange={(e) =>
+                setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
+              }
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </Select>
+          </div>
+
+          {customerMachines.length > 0 ? (
+            <div>
+              <label className="mb-1 block text-xs font-medium">
+                Registered Machine
+              </label>
+              <Select
+                value={machineId}
+                onChange={(e) => setMachineId(e.target.value)}
+              >
+                <option value="">Select machine...</option>
+                {customerMachines.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.model_name} ({m.serial_number ?? m.machine_code})
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+
+          <div>
+            <label className="mb-1 block text-xs font-medium">
+              Machine Serial / Model Note
+            </label>
+            <Input
+              value={serialSnapshot}
+              onChange={(e) => setSerialSnapshot(e.target.value)}
+              placeholder="e.g., DTF-60-SN8842"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Problem Description *
+          </label>
+          <Textarea
+            required
+            rows={3}
+            value={problemDescription}
+            onChange={(e) => setProblemDescription(e.target.value)}
+            placeholder="Describe error codes, printhead symptoms, or installation scope..."
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Internal Notes (staff only)
+          </label>
+          <Textarea
+            rows={2}
+            value={internalNotes}
+            onChange={(e) => setInternalNotes(e.target.value)}
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Creating..." : "Create Service Ticket"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function DispatchVisitDialog({
+  ticket,
+  employees,
+  canOverrideConflict,
+  onClose,
+  onDispatched,
+}: {
+  ticket: ServiceTicketView;
+  employees: EmployeeDirectoryItem[];
+  canOverrideConflict: boolean;
+  onClose: () => void;
+  onDispatched: () => void;
+}) {
+  const [dateStr, setDateStr] = React.useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [startTime, setStartTime] = React.useState("10:00");
+  const [endTime, setEndTime] = React.useState("12:00");
+  const [leadEngineerId, setLeadEngineerId] = React.useState(
+    ticket.primary_engineer_id ?? ""
+  );
+  const [supportingIds, setSupportingIds] = React.useState<string[]>([]);
+  const [overrideReason, setOverrideReason] = React.useState("");
+  const [suggestions, setSuggestions] = React.useState<
+    RankedEngineerSuggestion[]
+  >([]);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const startIso = new Date(`${dateStr}T${startTime}:00`).toISOString();
+  const endIso = new Date(`${dateStr}T${endTime}:00`).toISOString();
+
+  React.useEffect(() => {
+    if (new Date(endIso) <= new Date(startIso)) return;
+    let active = true;
+    getDispatchSuggestionsAction({
+      ticketId: ticket.id,
+      scheduledStartAt: startIso,
+      scheduledEndAt: endIso,
+    }).then((res) => {
+      if (!active || !res.ok) return;
+      setSuggestions(res.data);
+      if (!leadEngineerId && res.data[0]) {
+        setLeadEngineerId(res.data[0].employeeId);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [ticket.id, startIso, endIso, leadEngineerId]);
+
+  const selectedSuggestion = suggestions.find(
+    (s) => s.employeeId === leadEngineerId
+  );
+  const hasConflict = Boolean(
+    selectedSuggestion && !selectedSuggestion.available
+  );
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const res = await dispatchServiceVisitAction({
+      ticketId: ticket.id,
+      leadEngineerId,
+      supportingEngineerIds: supportingIds,
+      scheduledStartAt: startIso,
+      scheduledEndAt: endIso,
+      conflictOverrideReason: overrideReason,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    onDispatched();
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Dispatch Visit · ${ticket.ticket_number}`}
+      description={`${ticket.customer?.business_name ?? "Customer"} · ${ticket.service_category_code}`}
+      maxWidthClass="max-w-2xl"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </div>
+        ) : null}
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium">Visit Date *</label>
+            <Input
+              type="date"
+              required
+              value={dateStr}
+              onChange={(e) => setDateStr(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Start *</label>
+            <Input
+              type="time"
+              required
+              value={startTime}
+              onChange={(e) => setStartTime(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">End *</label>
+            <Input
+              type="time"
+              required
+              value={endTime}
+              onChange={(e) => setEndTime(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {/* Suggested Engineers Ranked List */}
+        <div>
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-text-primary">
+            <Sparkles className="h-3.5 w-3.5 text-brand-accent" />
+            Suggested Engineer Allocation (Capability + Availability + Load)
+          </p>
+          <div className="max-h-48 space-y-1.5 overflow-y-auto">
+            {suggestions.map((sug) => {
+              const selected = sug.employeeId === leadEngineerId;
+              return (
+                <button
+                  key={sug.employeeId}
+                  type="button"
+                  onClick={() => setLeadEngineerId(sug.employeeId)}
+                  className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-xs cursor-pointer ${
+                    selected
+                      ? "border-brand-accent bg-blue-50"
+                      : "border-border-default bg-surface hover:bg-subtle/60"
+                  }`}
+                >
+                  <div>
+                    <p className="font-semibold text-text-primary">
+                      {sug.fullName}{" "}
+                      <span className="font-normal text-text-muted">
+                        · {sug.designation}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-text-secondary">
+                      Open tickets: {sug.openTicketsCount}
+                      {sug.matchedCapabilities.length > 0
+                        ? ` · Matches: ${sug.matchedCapabilities.join(", ")}`
+                        : ""}
+                    </p>
+                  </div>
+                  {sug.available ? (
+                    <Badge tone="emerald">Available</Badge>
+                  ) : (
+                    <Badge tone="rose">
+                      {sug.conflicts.length} conflict(s)
+                    </Badge>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Manual Engineer Override (any active staff)
+          </label>
+          <Select
+            required
+            value={leadEngineerId}
+            onChange={(e) => setLeadEngineerId(e.target.value)}
+          >
+            <option value="">Select lead engineer...</option>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.full_name} ({e.designation})
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium">
+            Supporting Engineers (optional)
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {employees
+              .filter((e) => e.id !== leadEngineerId)
+              .map((emp) => {
+                const selected = supportingIds.includes(emp.id);
+                return (
+                  <button
+                    key={emp.id}
+                    type="button"
+                    onClick={() =>
+                      setSupportingIds((prev) =>
+                        prev.includes(emp.id)
+                          ? prev.filter((x) => x !== emp.id)
+                          : [...prev, emp.id]
+                      )
+                    }
+                    className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
+                      selected
+                        ? "border-brand-accent bg-blue-50 text-blue-700"
+                        : "border-border-default text-text-secondary"
+                    }`}
+                  >
+                    {emp.full_name}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+
+        {hasConflict ? (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="h-4 w-4 text-amber-700" />
+              Selected engineer has an overlapping commitment.
+            </p>
+            {canOverrideConflict ? (
+              <Input
+                className="mt-2"
+                required
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                placeholder="Enter manager override reason to confirm..."
+              />
+            ) : (
+              <p className="mt-1 text-red-700">
+                Select an available engineer or ask Management/Head Engineer to
+                override.
+              </p>
+            )}
+          </div>
+        ) : null}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            disabled={
+              saving ||
+              !leadEngineerId ||
+              (hasConflict && (!canOverrideConflict || !overrideReason.trim()))
+            }
+          >
+            {saving ? "Scheduling..." : "Dispatch & Schedule Visit"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function TicketDetailDialog({
+  ticket,
+  canAssign,
+  canEdit,
+  onClose,
+  onDispatch,
+}: {
+  ticket: ServiceTicketView;
+  canAssign: boolean;
+  canEdit: boolean;
+  onClose: () => void;
+  onDispatch: () => void;
+}) {
+  const [visits, setVisits] = React.useState<ServiceVisitView[]>([]);
+  const [attachments, setAttachments] = React.useState<
+    Array<AttachmentRow & { signedUrl: string | null }>
+  >([]);
+  const [comments, setComments] = React.useState<CommentWithAuthor[]>([]);
+  const [commentBody, setCommentBody] = React.useState("");
+
+  React.useEffect(() => {
+    let active = true;
+    fetch(`/api/service/tickets/${ticket.id}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setVisits(data.visits ?? []);
+        setAttachments(data.attachments ?? []);
+        setComments(data.comments ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [ticket.id]);
+
+  async function handleComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!commentBody.trim()) return;
+    const res = await addTicketCommentAction({
+      ticketId: ticket.id,
+      body: commentBody,
+      customerId: ticket.customer_id,
+    });
+    if (res.ok) {
+      setCommentBody("");
+      const fresh = await fetch(`/api/service/tickets/${ticket.id}`);
+      if (fresh.ok) {
+        const d = await fresh.json();
+        setComments(d.comments ?? []);
+      }
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`${ticket.ticket_number} · ${ticket.customer?.business_name ?? "Customer"}`}
+      description={`${ticket.service_category_code.replace(/_/g, " ")} · Reported ${formatDateTime(
+        ticket.reported_at
+      )}`}
+      maxWidthClass="max-w-2xl"
+    >
+      <div className="space-y-5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <StatusBadge status={ticket.status_code} />
+            <Badge tone="slate" className="capitalize">
+              {ticket.priority}
+            </Badge>
+            {ticket.customer ? (
+              <Link
+                href={`/customers/${ticket.customer.id}`}
+                className="font-medium text-brand-accent hover:underline"
+              >
+                Customer 360 →
+              </Link>
+            ) : null}
+          </div>
+          {canAssign ? (
+            <Button size="sm" onClick={onDispatch}>
+              <CalendarPlus className="h-3.5 w-3.5" />
+              Schedule Visit #{visits.length + 1}
+            </Button>
+          ) : null}
+        </div>
+
+        <div className="rounded-md border border-border-default bg-canvas p-3">
+          <p className="font-semibold text-text-primary">Reported Problem</p>
+          <p className="mt-1 whitespace-pre-wrap text-text-secondary">
+            {ticket.problem_description}
+          </p>
+        </div>
+
+        <div>
+          <h3 className="mb-2 font-semibold text-text-primary">
+            Service Visits ({visits.length})
+          </h3>
+          {visits.length === 0 ? (
+            <p className="text-text-muted">No visits scheduled yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {visits.map((v) => (
+                <div
+                  key={v.id}
+                  className="rounded-md border border-border-default p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-text-primary">
+                      Visit #{v.visit_number} · {v.lead_engineer?.full_name}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={v.visit_status} />
+                      <a
+                        href={`/api/service/reports/${v.id}/pdf`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded border border-border-default px-2 py-1 font-medium text-text-primary hover:bg-subtle"
+                      >
+                        <FileDown className="h-3 w-3" />
+                        Report PDF
+                      </a>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-text-muted">
+                    Scheduled: {formatDateTime(v.scheduled_start_at)}
+                  </p>
+                  {v.diagnosis ? (
+                    <p className="mt-1.5 text-text-secondary">
+                      <strong>Diagnosis:</strong> {v.diagnosis}
+                    </p>
+                  ) : null}
+                  {v.work_performed ? (
+                    <p className="mt-1 text-text-secondary">
+                      <strong>Work:</strong> {v.work_performed}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="border-t border-border-default pt-4">
+          <h3 className="mb-2 font-semibold text-text-primary">
+            Notes ({comments.length})
+          </h3>
+          <form onSubmit={handleComment} className="mb-2 flex gap-2">
+            <Input
+              value={commentBody}
+              onChange={(e) => setCommentBody(e.target.value)}
+              placeholder="Add internal engineering note..."
+            />
+            <Button type="submit" size="sm" variant="secondary">
+              Post
+            </Button>
+          </form>
+          <div className="space-y-1.5">
+            {comments.map((c) => (
+              <div
+                key={c.id}
+                className="rounded border border-border-default px-3 py-2"
+              >
+                <span className="font-semibold text-text-primary">
+                  {c.author?.full_name}
+                </span>{" "}
+                <span className="text-text-muted">
+                  · {formatDateTime(c.created_at)}
+                </span>
+                <p className="mt-0.5 text-text-secondary">{c.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="border-t border-border-default pt-4">
+          <AttachmentsPanel
+            entityType="service_ticket"
+            entityId={ticket.id}
+            attachments={attachments}
+            canUpload={canEdit}
+          />
+        </div>
+      </div>
+    </Dialog>
+  );
+}

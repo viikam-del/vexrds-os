@@ -1,0 +1,984 @@
+import type { z } from "zod";
+import type { AuthContext } from "@/core/auth/context";
+import { hasPermission } from "@/core/auth/permissions";
+import { logActivity } from "@/core/activity/activity-service";
+import { writeAuditLog } from "@/core/audit/audit-service";
+import { listEntityComments, type CommentWithAuthor } from "@/core/comments/comments-service";
+import { createServerSupabaseClient } from "@/core/db/server";
+import type {
+  AttachmentRow,
+  KbArticleRow,
+  MachineInstanceRow,
+  ProductCompatibilityRow,
+  ProductRow,
+  ServiceReportRow,
+  ServiceTicketRow,
+  ServiceVisitRow,
+  VisitPartUsedRow,
+} from "@/core/db/types";
+import {
+  ConflictError,
+  NotFoundError,
+  PermissionError,
+} from "@/core/errors/app-error";
+import { listEntityAttachments } from "@/core/files/storage-service";
+import type {
+  createKbArticleSchema,
+  createMachineSchema,
+  createProductSchema,
+  linkCompatibilitySchema,
+  updateKbArticleSchema,
+  updateMachineSchema,
+  updateProductSchema,
+} from "./schemas";
+
+function requireAnyPermission(
+  ctx: AuthContext,
+  checks: Array<{ module: string; action: string }>
+): void {
+  const ok = checks.some((c) => hasPermission(ctx.permissions, c.module, c.action));
+  if (!ok) {
+    const primary = checks[0];
+    throw new PermissionError(primary.module, primary.action);
+  }
+}
+
+export interface ProductListItem extends ProductRow {
+  machines_count?: number;
+  compatible_count?: number;
+}
+
+export interface MachineListItem extends MachineInstanceRow {
+  customer: { id: string; business_name: string; customer_code: string } | null;
+  location: { id: string; location_name: string; city: string } | null;
+  product: { id: string; name: string; sku: string } | null;
+  installation_engineer: { id: string; full_name: string } | null;
+}
+
+export interface KbArticleView extends KbArticleRow {
+  product: { id: string; name: string; sku: string; brand: string; model: string } | null;
+  author: { id: string; full_name: string } | null;
+}
+
+// =============================================================================
+// PRODUCTS & COMPATIBILITY
+// =============================================================================
+
+export async function listProducts(
+  ctx: AuthContext,
+  filters?: { category?: string; productType?: string; query?: string }
+): Promise<ProductListItem[]> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "view" },
+    { module: "service", action: "view" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  let query = supabase
+    .from("products")
+    .select("*")
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .order("name", { ascending: true });
+
+  if (filters?.category) {
+    query = query.eq("category_code", filters.category);
+  }
+  if (filters?.productType) {
+    query = query.eq("product_type", filters.productType);
+  }
+  if (filters?.query?.trim()) {
+    const pattern = `%${filters.query.trim()}%`;
+    query = query.or(
+      `name.ilike.${pattern},sku.ilike.${pattern},brand.ilike.${pattern},model.ilike.${pattern}`
+    );
+  }
+
+  const [{ data, error }, { data: machinesData }, { data: compatData }] =
+    await Promise.all([
+      query,
+      supabase
+        .from("machine_instances")
+        .select("product_id")
+        .eq("company_id", ctx.company.id)
+        .is("deleted_at", null)
+        .not("product_id", "is", null),
+      supabase
+        .from("product_compatibility")
+        .select("machine_product_id, compatible_product_id")
+        .eq("company_id", ctx.company.id),
+    ]);
+
+  if (error) {
+    throw new Error(`Failed to list products: ${error.message}`);
+  }
+
+  const machineCount = new Map<string, number>();
+  for (const m of machinesData ?? []) {
+    if (m.product_id) {
+      machineCount.set(m.product_id, (machineCount.get(m.product_id) ?? 0) + 1);
+    }
+  }
+
+  const compatCount = new Map<string, number>();
+  for (const c of compatData ?? []) {
+    compatCount.set(
+      c.machine_product_id,
+      (compatCount.get(c.machine_product_id) ?? 0) + 1
+    );
+    compatCount.set(
+      c.compatible_product_id,
+      (compatCount.get(c.compatible_product_id) ?? 0) + 1
+    );
+  }
+
+  return ((data ?? []) as ProductRow[]).map((p) => ({
+    ...p,
+    machines_count: machineCount.get(p.id) ?? 0,
+    compatible_count: compatCount.get(p.id) ?? 0,
+  }));
+}
+
+export async function getProductDetail(ctx: AuthContext, productId: string) {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "view" },
+    { module: "service", action: "view" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  const { data: product, error } = await supabase
+    .from("products")
+    .select("*")
+    .eq("company_id", ctx.company.id)
+    .eq("id", productId)
+    .is("deleted_at", null)
+    .maybeSingle<ProductRow>();
+
+  if (error || !product) {
+    throw new NotFoundError("Product");
+  }
+
+  const [
+    compatFromMachineRes,
+    compatForMachinesRes,
+    machinesRes,
+    kbRes,
+    attachments,
+  ] = await Promise.all([
+    supabase
+      .from("product_compatibility")
+      .select(
+        "*, compatible_product:products!product_compatibility_compatible_product_id_fkey (id, sku, name, brand, model, product_type, category_code)"
+      )
+      .eq("company_id", ctx.company.id)
+      .eq("machine_product_id", product.id),
+    supabase
+      .from("product_compatibility")
+      .select(
+        "*, machine_product:products!product_compatibility_machine_product_id_fkey (id, sku, name, brand, model, product_type, category_code)"
+      )
+      .eq("company_id", ctx.company.id)
+      .eq("compatible_product_id", product.id),
+    supabase
+      .from("machine_instances")
+      .select(
+        "id, machine_code, serial_number, operational_status, installation_date, customer:customers!machine_instances_customer_id_fkey (id, business_name)"
+      )
+      .eq("company_id", ctx.company.id)
+      .eq("product_id", product.id)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(40),
+    supabase
+      .from("kb_articles")
+      .select("id, article_code, title, article_type, error_code, summary, updated_at")
+      .eq("company_id", ctx.company.id)
+      .eq("product_id", product.id)
+      .is("deleted_at", null)
+      .order("updated_at", { ascending: false }),
+    listEntityAttachments(ctx.company.id, "product", product.id),
+  ]);
+
+  return {
+    product,
+    compatibleItems: (compatFromMachineRes.data ?? []) as unknown as Array<
+      ProductCompatibilityRow & {
+        compatible_product: Pick<
+          ProductRow,
+          "id" | "sku" | "name" | "brand" | "model" | "product_type" | "category_code"
+        > | null;
+      }
+    >,
+    compatibleForMachines: (compatForMachinesRes.data ?? []) as unknown as Array<
+      ProductCompatibilityRow & {
+        machine_product: Pick<
+          ProductRow,
+          "id" | "sku" | "name" | "brand" | "model" | "product_type" | "category_code"
+        > | null;
+      }
+    >,
+    installedMachines: (machinesRes.data ?? []) as unknown as Array<{
+      id: string;
+      machine_code: string;
+      serial_number: string | null;
+      operational_status: string;
+      installation_date: string | null;
+      customer: { id: string; business_name: string } | null;
+    }>,
+    kbArticles: (kbRes.data ?? []) as Array<{
+      id: string;
+      article_code: string;
+      title: string;
+      article_type: string;
+      error_code: string | null;
+      summary: string | null;
+      updated_at: string;
+    }>,
+    attachments,
+  };
+}
+
+export async function createProduct(
+  ctx: AuthContext,
+  input: z.infer<typeof createProductSchema>
+): Promise<ProductRow> {
+  requireAnyPermission(ctx, [{ module: "catalog", action: "create" }]);
+  const supabase = await createServerSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("products")
+    .insert({
+      company_id: ctx.company.id,
+      sku: input.sku,
+      name: input.name,
+      brand: input.brand,
+      model: input.model,
+      category_code: input.categoryCode,
+      product_type: input.productType,
+      description: input.description || null,
+      specifications: input.specifications,
+      is_active: input.isActive,
+      created_by: ctx.employee.id,
+      updated_by: ctx.employee.id,
+    })
+    .select("*")
+    .single<ProductRow>();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new ConflictError(`A product with SKU "${input.sku}" already exists.`);
+    }
+    throw new Error(`Failed to create product: ${error.message}`);
+  }
+
+  await Promise.all([
+    logActivity(ctx, {
+      action: "created",
+      entityType: "product",
+      entityId: data.id,
+      summary: `Added product "${data.name}" (${data.sku}) to catalog`,
+    }),
+    writeAuditLog(ctx, {
+      action: "create",
+      entityType: "product",
+      entityId: data.id,
+      newValues: { sku: data.sku, name: data.name, product_type: data.product_type },
+    }),
+  ]);
+
+  return data;
+}
+
+export async function updateProduct(
+  ctx: AuthContext,
+  input: z.infer<typeof updateProductSchema>
+): Promise<ProductRow> {
+  requireAnyPermission(ctx, [{ module: "catalog", action: "edit" }]);
+  const supabase = await createServerSupabaseClient();
+
+  const updates: Record<string, unknown> = { updated_by: ctx.employee.id };
+  if (input.sku !== undefined) updates.sku = input.sku;
+  if (input.name !== undefined) updates.name = input.name;
+  if (input.brand !== undefined) updates.brand = input.brand;
+  if (input.model !== undefined) updates.model = input.model;
+  if (input.categoryCode !== undefined) updates.category_code = input.categoryCode;
+  if (input.productType !== undefined) updates.product_type = input.productType;
+  if (input.description !== undefined) updates.description = input.description || null;
+  if (input.specifications !== undefined) updates.specifications = input.specifications;
+  if (input.isActive !== undefined) updates.is_active = input.isActive;
+
+  const { data, error } = await supabase
+    .from("products")
+    .update(updates)
+    .eq("company_id", ctx.company.id)
+    .eq("id", input.id)
+    .is("deleted_at", null)
+    .select("*")
+    .single<ProductRow>();
+
+  if (error || !data) {
+    if (error?.code === "23505") {
+      throw new ConflictError(`A product with SKU "${input.sku}" already exists.`);
+    }
+    throw new Error(`Failed to update product: ${error?.message ?? "Not found"}`);
+  }
+
+  await logActivity(ctx, {
+    action: "updated",
+    entityType: "product",
+    entityId: data.id,
+    summary: `Updated product "${data.name}" (${data.sku})`,
+  });
+
+  return data;
+}
+
+export async function linkCompatibleProduct(
+  ctx: AuthContext,
+  input: z.infer<typeof linkCompatibilitySchema>
+): Promise<ProductCompatibilityRow> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "edit" },
+    { module: "catalog", action: "create" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("product_compatibility")
+    .insert({
+      company_id: ctx.company.id,
+      machine_product_id: input.machineProductId,
+      compatible_product_id: input.compatibleProductId,
+      compatibility_type: input.compatibilityType,
+      notes: input.notes || null,
+      created_by: ctx.employee.id,
+    })
+    .select("*")
+    .single<ProductCompatibilityRow>();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new ConflictError("These products are already linked as compatible.");
+    }
+    throw new Error(`Failed to link compatible item: ${error.message}`);
+  }
+
+  return data;
+}
+
+export async function unlinkCompatibleProduct(
+  ctx: AuthContext,
+  linkId: string
+): Promise<void> {
+  requireAnyPermission(ctx, [{ module: "catalog", action: "edit" }]);
+  const supabase = await createServerSupabaseClient();
+
+  const { error } = await supabase
+    .from("product_compatibility")
+    .delete()
+    .eq("company_id", ctx.company.id)
+    .eq("id", linkId);
+
+  if (error) {
+    throw new Error(`Failed to remove compatibility link: ${error.message}`);
+  }
+}
+
+// =============================================================================
+// MACHINE REGISTRY & HISTORY
+// =============================================================================
+
+async function generateMachineCode(companyId: string): Promise<string> {
+  const supabase = await createServerSupabaseClient();
+  const { count } = await supabase
+    .from("machine_instances")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId);
+  const year = new Date().getFullYear();
+  return `MCH-${year}-${String((count ?? 0) + 1).padStart(4, "0")}`;
+}
+
+export async function listMachines(
+  ctx: AuthContext,
+  filters?: { customerId?: string; status?: string; query?: string }
+): Promise<MachineListItem[]> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "view" },
+    { module: "service", action: "view" },
+    { module: "customers", action: "view" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  let query = supabase
+    .from("machine_instances")
+    .select(
+      `
+      *,
+      customer:customers!machine_instances_customer_id_fkey (id, business_name, customer_code),
+      location:customer_locations!machine_instances_customer_location_id_fkey (id, location_name, city),
+      product:products!machine_instances_product_id_fkey (id, name, sku),
+      installation_engineer:employees!machine_instances_installation_engineer_id_fkey (id, full_name)
+    `
+    )
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false });
+
+  if (filters?.customerId) {
+    query = query.eq("customer_id", filters.customerId);
+  }
+  if (filters?.status) {
+    query = query.eq("operational_status", filters.status);
+  }
+  if (filters?.query?.trim()) {
+    const pattern = `%${filters.query.trim()}%`;
+    query = query.or(
+      `machine_code.ilike.${pattern},model_name.ilike.${pattern},brand.ilike.${pattern},serial_number.ilike.${pattern}`
+    );
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`Failed to list machines: ${error.message}`);
+  }
+  return (data ?? []) as unknown as MachineListItem[];
+}
+
+export async function getMachineDetail(ctx: AuthContext, machineId: string) {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "view" },
+    { module: "service", action: "view" },
+    { module: "customers", action: "view" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  const { data: machine, error } = await supabase
+    .from("machine_instances")
+    .select(
+      `
+      *,
+      customer:customers!machine_instances_customer_id_fkey (id, business_name, customer_code, primary_phone),
+      location:customer_locations!machine_instances_customer_location_id_fkey (id, location_name, address_line1, city, state),
+      product:products!machine_instances_product_id_fkey (*),
+      installation_engineer:employees!machine_instances_installation_engineer_id_fkey (id, full_name, designation)
+    `
+    )
+    .eq("company_id", ctx.company.id)
+    .eq("id", machineId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error || !machine) {
+    throw new NotFoundError("Machine");
+  }
+
+  const machineTyped = machine as unknown as MachineListItem & {
+    customer: {
+      id: string;
+      business_name: string;
+      customer_code: string;
+      primary_phone: string | null;
+    } | null;
+    location: {
+      id: string;
+      location_name: string;
+      address_line1: string;
+      city: string;
+      state: string | null;
+    } | null;
+    product: ProductRow | null;
+    installation_engineer: {
+      id: string;
+      full_name: string;
+      designation: string;
+    } | null;
+  };
+
+  // Query service tickets linked directly by machine_id or matching serial number
+  let ticketsQuery = supabase
+    .from("service_tickets")
+    .select(
+      `
+      *,
+      primary_engineer:employees!service_tickets_primary_engineer_id_fkey (id, full_name)
+    `
+    )
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .order("reported_at", { ascending: false });
+
+  if (machineTyped.serial_number) {
+    ticketsQuery = ticketsQuery.or(
+      `machine_id.eq.${machineTyped.id},machine_serial_snapshot.eq.${machineTyped.serial_number}`
+    );
+  } else {
+    ticketsQuery = ticketsQuery.eq("machine_id", machineTyped.id);
+  }
+
+  const [ticketsRes, attachments, comments, kbRes, compatRes] = await Promise.all([
+    ticketsQuery,
+    listEntityAttachments(ctx.company.id, "machine", machineTyped.id),
+    listEntityComments(ctx.company.id, "machine", machineTyped.id),
+    machineTyped.product_id
+      ? supabase
+          .from("kb_articles")
+          .select("id, article_code, title, article_type, error_code, summary")
+          .eq("company_id", ctx.company.id)
+          .eq("is_published", true)
+          .is("deleted_at", null)
+          .or(
+            `product_id.eq.${machineTyped.product_id},product_category_code.eq.${
+              machineTyped.product?.category_code ?? "none"
+            }`
+          )
+          .order("updated_at", { ascending: false })
+          .limit(12)
+      : Promise.resolve({ data: [] }),
+    machineTyped.product_id
+      ? supabase
+          .from("product_compatibility")
+          .select(
+            "*, compatible_product:products!product_compatibility_compatible_product_id_fkey (id, sku, name, product_type)"
+          )
+          .eq("company_id", ctx.company.id)
+          .eq("machine_product_id", machineTyped.product_id)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const tickets = (ticketsRes.data ?? []) as unknown as Array<
+    ServiceTicketRow & { primary_engineer: { id: string; full_name: string } | null }
+  >;
+
+  let visits: Array<
+    ServiceVisitRow & {
+      lead_engineer: { id: string; full_name: string } | null;
+      parts_used: VisitPartUsedRow[];
+      reports: ServiceReportRow[];
+    }
+  > = [];
+
+  if (tickets.length > 0) {
+    const ticketIds = tickets.map((t) => t.id);
+    const { data: visitsData } = await supabase
+      .from("service_visits")
+      .select(
+        `
+        *,
+        lead_engineer:employees!service_visits_lead_engineer_id_fkey (id, full_name),
+        parts_used:visit_parts_used (*),
+        reports:service_reports (*)
+      `
+      )
+      .eq("company_id", ctx.company.id)
+      .in("ticket_id", ticketIds)
+      .order("scheduled_start_at", { ascending: false });
+
+    visits = (visitsData ?? []) as unknown as typeof visits;
+  }
+
+  const allPartsReplaced = visits.flatMap((v) =>
+    v.parts_used.map((p) => ({
+      ...p,
+      visit_id: v.id,
+      visit_date: v.service_end_at ?? v.scheduled_start_at,
+      ticket_id: v.ticket_id,
+    }))
+  );
+
+  return {
+    machine: machineTyped,
+    tickets,
+    visits,
+    partsReplaced: allPartsReplaced,
+    attachments: attachments as Array<AttachmentRow & { signedUrl: string | null }>,
+    comments: comments as CommentWithAuthor[],
+    kbArticles: (kbRes.data ?? []) as Array<{
+      id: string;
+      article_code: string;
+      title: string;
+      article_type: string;
+      error_code: string | null;
+      summary: string | null;
+    }>,
+    compatibleProducts: (compatRes.data ?? []) as unknown as Array<
+      ProductCompatibilityRow & {
+        compatible_product: {
+          id: string;
+          sku: string;
+          name: string;
+          product_type: string;
+        } | null;
+      }
+    >,
+  };
+}
+
+export async function createMachine(
+  ctx: AuthContext,
+  input: z.infer<typeof createMachineSchema>
+): Promise<MachineInstanceRow> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "create" },
+    { module: "service", action: "create" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+  const machineCode = await generateMachineCode(ctx.company.id);
+
+  let brand = input.brand;
+  let modelName = input.modelName;
+  if (input.productId) {
+    const { data: prod } = await supabase
+      .from("products")
+      .select("brand, model, name")
+      .eq("id", input.productId)
+      .maybeSingle();
+    if (prod) {
+      brand = brand || prod.brand || "";
+      modelName = modelName || prod.model || prod.name;
+    }
+  }
+
+  const { data, error } = await supabase
+    .from("machine_instances")
+    .insert({
+      company_id: ctx.company.id,
+      machine_code: machineCode,
+      customer_id: input.customerId,
+      customer_location_id: input.customerLocationId ?? null,
+      product_id: input.productId ?? null,
+      brand,
+      model_name: modelName,
+      serial_number: input.serialNumber || null,
+      purchase_date: input.purchaseDate || null,
+      installation_date: input.installationDate || null,
+      warranty_start_date: input.warrantyStartDate || null,
+      warranty_end_date: input.warrantyEndDate || null,
+      installation_engineer_id: input.installationEngineerId ?? null,
+      operational_status: input.operationalStatus,
+      notes: input.notes || null,
+      created_by: ctx.employee.id,
+      updated_by: ctx.employee.id,
+    })
+    .select("*")
+    .single<MachineInstanceRow>();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new ConflictError(
+        `A machine with serial number "${input.serialNumber}" is already registered.`
+      );
+    }
+    throw new Error(`Failed to register machine: ${error.message}`);
+  }
+
+  await Promise.all([
+    logActivity(ctx, {
+      action: "registered_machine",
+      entityType: "machine",
+      entityId: data.id,
+      customerId: data.customer_id,
+      summary: `Registered machine ${data.machine_code} (${data.model_name}${
+        data.serial_number ? ` · SN ${data.serial_number}` : ""
+      })`,
+    }),
+    writeAuditLog(ctx, {
+      action: "create",
+      entityType: "machine_instance",
+      entityId: data.id,
+      newValues: {
+        machine_code: data.machine_code,
+        serial_number: data.serial_number,
+        customer_id: data.customer_id,
+      },
+    }),
+  ]);
+
+  return data;
+}
+
+export async function updateMachine(
+  ctx: AuthContext,
+  input: z.infer<typeof updateMachineSchema>
+): Promise<MachineInstanceRow> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "edit" },
+    { module: "service", action: "edit" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  const updates: Record<string, unknown> = { updated_by: ctx.employee.id };
+  if (input.customerLocationId !== undefined)
+    updates.customer_location_id = input.customerLocationId;
+  if (input.productId !== undefined) updates.product_id = input.productId;
+  if (input.brand !== undefined) updates.brand = input.brand;
+  if (input.modelName !== undefined) updates.model_name = input.modelName;
+  if (input.serialNumber !== undefined)
+    updates.serial_number = input.serialNumber || null;
+  if (input.purchaseDate !== undefined)
+    updates.purchase_date = input.purchaseDate || null;
+  if (input.installationDate !== undefined)
+    updates.installation_date = input.installationDate || null;
+  if (input.warrantyStartDate !== undefined)
+    updates.warranty_start_date = input.warrantyStartDate || null;
+  if (input.warrantyEndDate !== undefined)
+    updates.warranty_end_date = input.warrantyEndDate || null;
+  if (input.installationEngineerId !== undefined)
+    updates.installation_engineer_id = input.installationEngineerId;
+  if (input.operationalStatus !== undefined)
+    updates.operational_status = input.operationalStatus;
+  if (input.notes !== undefined) updates.notes = input.notes || null;
+
+  const { data, error } = await supabase
+    .from("machine_instances")
+    .update(updates)
+    .eq("company_id", ctx.company.id)
+    .eq("id", input.id)
+    .is("deleted_at", null)
+    .select("*")
+    .single<MachineInstanceRow>();
+
+  if (error || !data) {
+    if (error?.code === "23505") {
+      throw new ConflictError(
+        `A machine with serial number "${input.serialNumber}" is already registered.`
+      );
+    }
+    throw new Error(`Failed to update machine: ${error?.message ?? "Not found"}`);
+  }
+
+  await logActivity(ctx, {
+    action: "updated_machine",
+    entityType: "machine",
+    entityId: data.id,
+    customerId: data.customer_id,
+    summary: `Updated machine ${data.machine_code} (${data.operational_status})`,
+  });
+
+  return data;
+}
+
+// =============================================================================
+// TECHNICAL KNOWLEDGE BASE
+// =============================================================================
+
+async function generateKbCode(companyId: string): Promise<string> {
+  const supabase = await createServerSupabaseClient();
+  const { count } = await supabase
+    .from("kb_articles")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId);
+  return `KB-${String((count ?? 0) + 1).padStart(4, "0")}`;
+}
+
+export async function listKbArticles(
+  ctx: AuthContext,
+  filters?: {
+    articleType?: string;
+    categoryCode?: string;
+    brand?: string;
+    productId?: string;
+    errorCode?: string;
+    query?: string;
+  }
+): Promise<KbArticleView[]> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "view" },
+    { module: "service", action: "view" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  let query = supabase
+    .from("kb_articles")
+    .select(
+      `
+      *,
+      product:products!kb_articles_product_id_fkey (id, name, sku, brand, model),
+      author:employees!kb_articles_created_by_fkey (id, full_name)
+    `
+    )
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .order("updated_at", { ascending: false });
+
+  if (filters?.articleType) {
+    query = query.eq("article_type", filters.articleType);
+  }
+  if (filters?.categoryCode) {
+    query = query.eq("product_category_code", filters.categoryCode);
+  }
+  if (filters?.brand) {
+    query = query.ilike("brand", `%${filters.brand.trim()}%`);
+  }
+  if (filters?.productId) {
+    query = query.eq("product_id", filters.productId);
+  }
+  if (filters?.errorCode) {
+    query = query.ilike("error_code", `%${filters.errorCode.trim()}%`);
+  }
+  if (filters?.query?.trim()) {
+    const pattern = `%${filters.query.trim()}%`;
+    query = query.or(
+      `title.ilike.${pattern},article_code.ilike.${pattern},error_code.ilike.${pattern},technical_topic.ilike.${pattern},summary.ilike.${pattern},problem_category.ilike.${pattern}`
+    );
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`Failed to list knowledge articles: ${error.message}`);
+  }
+  return (data ?? []) as unknown as KbArticleView[];
+}
+
+export async function getKbArticleDetail(ctx: AuthContext, articleId: string) {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "view" },
+    { module: "service", action: "view" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  const { data: article, error } = await supabase
+    .from("kb_articles")
+    .select(
+      `
+      *,
+      product:products!kb_articles_product_id_fkey (id, name, sku, brand, model),
+      author:employees!kb_articles_created_by_fkey (id, full_name)
+    `
+    )
+    .eq("company_id", ctx.company.id)
+    .eq("id", articleId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error || !article) {
+    throw new NotFoundError("Knowledge article");
+  }
+
+  const [attachments, comments] = await Promise.all([
+    listEntityAttachments(ctx.company.id, "kb_document", articleId),
+    listEntityComments(ctx.company.id, "kb_document", articleId),
+  ]);
+
+  return {
+    article: article as unknown as KbArticleView,
+    attachments,
+    comments,
+  };
+}
+
+export async function createKbArticle(
+  ctx: AuthContext,
+  input: z.infer<typeof createKbArticleSchema>
+): Promise<KbArticleRow> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "create" },
+    { module: "catalog", action: "edit" },
+    { module: "service", action: "edit" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+  const articleCode = await generateKbCode(ctx.company.id);
+
+  const { data, error } = await supabase
+    .from("kb_articles")
+    .insert({
+      company_id: ctx.company.id,
+      article_code: articleCode,
+      title: input.title,
+      article_type: input.articleType,
+      product_category_code: input.productCategoryCode || null,
+      brand: input.brand || null,
+      product_id: input.productId ?? null,
+      problem_category: input.problemCategory || null,
+      error_code: input.errorCode || null,
+      technical_topic: input.technicalTopic || null,
+      summary: input.summary || null,
+      content_markdown: input.contentMarkdown,
+      video_url: input.videoUrl || null,
+      tags: input.tags,
+      is_published: input.isPublished,
+      created_by: ctx.employee.id,
+      updated_by: ctx.employee.id,
+    })
+    .select("*")
+    .single<KbArticleRow>();
+
+  if (error || !data) {
+    throw new Error(`Failed to create knowledge article: ${error?.message ?? "Unknown error"}`);
+  }
+
+  await logActivity(ctx, {
+    action: "created_kb_article",
+    entityType: "kb_document",
+    entityId: data.id,
+    summary: `Published knowledge article ${data.article_code}: "${data.title}"`,
+  });
+
+  return data;
+}
+
+export async function updateKbArticle(
+  ctx: AuthContext,
+  input: z.infer<typeof updateKbArticleSchema>
+): Promise<KbArticleRow> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "edit" },
+    { module: "catalog", action: "create" },
+    { module: "service", action: "edit" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  const updates: Record<string, unknown> = { updated_by: ctx.employee.id };
+  if (input.title !== undefined) updates.title = input.title;
+  if (input.articleType !== undefined) updates.article_type = input.articleType;
+  if (input.productCategoryCode !== undefined)
+    updates.product_category_code = input.productCategoryCode || null;
+  if (input.brand !== undefined) updates.brand = input.brand || null;
+  if (input.productId !== undefined) updates.product_id = input.productId;
+  if (input.problemCategory !== undefined)
+    updates.problem_category = input.problemCategory || null;
+  if (input.errorCode !== undefined) updates.error_code = input.errorCode || null;
+  if (input.technicalTopic !== undefined)
+    updates.technical_topic = input.technicalTopic || null;
+  if (input.summary !== undefined) updates.summary = input.summary || null;
+  if (input.contentMarkdown !== undefined)
+    updates.content_markdown = input.contentMarkdown;
+  if (input.videoUrl !== undefined) updates.video_url = input.videoUrl || null;
+  if (input.tags !== undefined) updates.tags = input.tags;
+  if (input.isPublished !== undefined) updates.is_published = input.isPublished;
+
+  const { data, error } = await supabase
+    .from("kb_articles")
+    .update(updates)
+    .eq("company_id", ctx.company.id)
+    .eq("id", input.id)
+    .is("deleted_at", null)
+    .select("*")
+    .single<KbArticleRow>();
+
+  if (error || !data) {
+    throw new PermissionError("catalog", "edit");
+  }
+
+  return data;
+}
+
+export async function archiveKbArticle(
+  ctx: AuthContext,
+  articleId: string
+): Promise<void> {
+  requireAnyPermission(ctx, [{ module: "catalog", action: "delete" }]);
+  const supabase = await createServerSupabaseClient();
+
+  const { error } = await supabase
+    .from("kb_articles")
+    .update({
+      deleted_at: new Date().toISOString(),
+      updated_by: ctx.employee.id,
+    })
+    .eq("company_id", ctx.company.id)
+    .eq("id", articleId);
+
+  if (error) {
+    throw new Error(`Failed to archive knowledge article: ${error.message}`);
+  }
+}

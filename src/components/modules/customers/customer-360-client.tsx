@@ -1,0 +1,1319 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Archive,
+  Calendar,
+  CheckSquare,
+  Edit3,
+  Mail,
+  MapPin,
+  Phone,
+  Plus,
+  Printer,
+  UserPlus,
+  Wrench,
+} from "lucide-react";
+import type {
+  AttachmentRow,
+  CustomerContactRow,
+  CustomerLocationRow,
+  CustomerRow,
+  SystemConfigRow,
+} from "@/core/db/types";
+import type { ActivityTimelineItem } from "@/core/activity/activity-service";
+import type { CommentWithAuthor } from "@/core/comments/comments-service";
+import type { EmployeeDirectoryItem } from "@/modules/admin/service";
+import {
+  addCustomerContactAction,
+  addCustomerLocationAction,
+  archiveCustomerAction,
+  updateCustomerAction,
+} from "@/modules/customers/actions";
+import { PageHeader } from "@/components/shared/page-header";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { AttachmentsPanel } from "@/components/shared/attachments-panel";
+import { CommentsPanel } from "@/components/shared/comments-panel";
+import { EntityTimeline } from "@/components/shared/entity-timeline";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { EmptyState } from "@/components/shared/empty-state";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Tabs } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+
+interface Props {
+  data: {
+    customer: CustomerRow & {
+      relationship_manager: {
+        id: string;
+        full_name: string;
+        designation: string;
+        email: string;
+        phone: string | null;
+      } | null;
+    };
+    contacts: CustomerContactRow[];
+    locations: CustomerLocationRow[];
+    tasks: Array<{
+      id: string;
+      title: string;
+      status: string;
+      priority: string;
+      due_at: string | null;
+      owner: { id: string; full_name: string } | null;
+    }>;
+    events: Array<{
+      id: string;
+      title: string;
+      category_code: string;
+      start_at: string;
+      end_at: string;
+      status: string;
+      primary_employee: { id: string; full_name: string } | null;
+    }>;
+    opportunities: Array<{
+      id: string;
+      opportunity_code: string;
+      title: string;
+      stage_code: string;
+      estimated_value: number;
+      currency: string;
+      owner: { id: string; full_name: string } | null;
+    }>;
+    interactions: Array<{
+      id: string;
+      interaction_type: string;
+      summary: string;
+      details: string | null;
+      occurred_at: string;
+      employee: { id: string; full_name: string } | null;
+    }>;
+    followUps: Array<{
+      id: string;
+      title: string;
+      status: string;
+      due_at: string;
+      priority: string;
+      assignee: { id: string; full_name: string } | null;
+    }>;
+    serviceTickets: Array<{
+      id: string;
+      ticket_number: string;
+      service_category_code: string;
+      priority: string;
+      status_code: string;
+      reported_at: string;
+      machine_serial_snapshot: string | null;
+      primary_engineer: { id: string; full_name: string } | null;
+    }>;
+    machines: Array<{
+      id: string;
+      machine_code: string;
+      brand: string;
+      model_name: string;
+      serial_number: string | null;
+      operational_status: string;
+      warranty_end_date: string | null;
+      installation_date: string | null;
+    }>;
+    attachments: Array<AttachmentRow & { signedUrl: string | null }>;
+    comments: CommentWithAuthor[];
+    activity: ActivityTimelineItem[];
+  };
+  categories: SystemConfigRow[];
+  employees: EmployeeDirectoryItem[];
+  canEdit: boolean;
+  canDelete: boolean;
+  initialTab: string;
+}
+
+export function Customer360Client({
+  data,
+  categories,
+  employees,
+  canEdit,
+  canDelete,
+  initialTab,
+}: Props) {
+  const router = useRouter();
+  const {
+    customer,
+    contacts,
+    locations,
+    tasks,
+    events,
+    opportunities,
+    interactions,
+    followUps,
+    serviceTickets,
+    machines,
+    attachments,
+    comments,
+    activity,
+  } = data;
+
+  const [activeTab, setActiveTab] = React.useState(initialTab);
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [archiveOpen, setArchiveOpen] = React.useState(false);
+  const [archiving, setArchiving] = React.useState(false);
+  const [addContactOpen, setAddContactOpen] = React.useState(false);
+  const [addLocationOpen, setAddLocationOpen] = React.useState(false);
+
+  const categoryLabel =
+    categories.find((c) => c.code === customer.category)?.label ??
+    customer.category;
+
+  async function handleArchive() {
+    setArchiving(true);
+    const res = await archiveCustomerAction(customer.id);
+    setArchiving(false);
+    if (res.ok) {
+      router.push("/customers");
+      router.refresh();
+    }
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title={customer.business_name}
+        description={`${customer.customer_code} · ${categoryLabel}`}
+        breadcrumbs={[
+          { label: "Home", href: "/" },
+          { label: "Customers", href: "/customers" },
+          { label: customer.customer_code },
+        ]}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={customer.status} />
+            {canEdit ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setEditOpen(true)}
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                Edit
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setArchiveOpen(true)}
+              >
+                <Archive className="h-3.5 w-3.5 text-red-600" />
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+
+      <Tabs
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        className="mb-6"
+        items={[
+          { id: "overview", label: "Overview" },
+          { id: "contacts", label: "Contacts", count: contacts.length },
+          { id: "locations", label: "Locations", count: locations.length },
+          {
+            id: "sales",
+            label: "Sales",
+            count: opportunities.length + followUps.length,
+          },
+          {
+            id: "tasks",
+            label: "Tasks & Schedule",
+            count: tasks.length + events.length,
+          },
+          {
+            id: "machines",
+            label: "Machines",
+            count: machines.length,
+          },
+          {
+            id: "service",
+            label: "Service",
+            count: serviceTickets.length,
+          },
+          { id: "documents", label: "Documents", count: attachments.length },
+          { id: "notes", label: "Notes", count: comments.length },
+          { id: "timeline", label: "Activity Timeline", count: activity.length },
+        ]}
+      />
+
+      {activeTab === "overview" ? (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="space-y-6 lg:col-span-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Account Summary</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-4 text-sm sm:grid-cols-2">
+                <div>
+                  <p className="text-xs text-text-muted">Primary Phone</p>
+                  <p className="font-medium text-text-primary">
+                    {customer.primary_phone || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-text-muted">Primary Email</p>
+                  <p className="font-medium text-text-primary">
+                    {customer.primary_email || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-text-muted">GST / Tax ID</p>
+                  <p className="font-mono text-xs font-medium text-text-primary">
+                    {customer.gst_tax_id || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-text-muted">Relationship Manager</p>
+                  <p className="font-medium text-text-primary">
+                    {customer.relationship_manager?.full_name ?? "Unassigned"}
+                  </p>
+                </div>
+                <div className="sm:col-span-2">
+                  <p className="text-xs text-text-muted">Account Notes</p>
+                  <p className="mt-1 whitespace-pre-wrap text-text-secondary">
+                    {customer.notes || "No account notes recorded yet."}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Connected Modules (Roadmap Ready)</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-3 text-xs sm:grid-cols-3">
+                <div className="rounded-md border border-border-default bg-canvas p-3">
+                  <p className="font-semibold text-text-primary">
+                    Sales Opportunities
+                  </p>
+                  <p className="mt-1 text-text-secondary">
+                    Linked deals & quotes appear here in Phase 3 (Sales CRM).
+                  </p>
+                </div>
+                <div className="rounded-md border border-border-default bg-canvas p-3">
+                  <p className="font-semibold text-text-primary">
+                    Installed Machines
+                  </p>
+                  <p className="mt-1 text-text-secondary">
+                    DTF/UV/Sublimation units & warranties appear in Phase 5.
+                  </p>
+                </div>
+                <div className="rounded-md border border-border-default bg-canvas p-3">
+                  <p className="font-semibold text-text-primary">
+                    Service Tickets
+                  </p>
+                  <p className="mt-1 text-text-secondary">
+                    Field visits & service reports appear in Phase 4.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Key Contacts ({contacts.length})</CardTitle>
+                {canEdit ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setAddContactOpen(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {contacts.length === 0 ? (
+                  <p className="text-xs text-text-muted">No contacts added.</p>
+                ) : (
+                  contacts.slice(0, 3).map((c) => (
+                    <div
+                      key={c.id}
+                      className="rounded-md border border-border-default p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-text-primary">
+                          {c.full_name}
+                        </span>
+                        {c.is_primary ? (
+                          <Badge tone="blue">Primary</Badge>
+                        ) : null}
+                      </div>
+                      {c.designation ? (
+                        <p className="text-text-muted">{c.designation}</p>
+                      ) : null}
+                      {c.phones[0] ? (
+                        <p className="mt-1.5 text-text-secondary">
+                          {c.phones.join(", ")}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Site Locations ({locations.length})</CardTitle>
+                {canEdit ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setAddLocationOpen(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {locations.length === 0 ? (
+                  <p className="text-xs text-text-muted">No site locations added.</p>
+                ) : (
+                  locations.slice(0, 3).map((loc) => (
+                    <div
+                      key={loc.id}
+                      className="rounded-md border border-border-default p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-text-primary">
+                          {loc.location_name}
+                        </span>
+                        {loc.is_primary ? (
+                          <Badge tone="emerald">Primary</Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-text-secondary">
+                        {loc.address_line1}, {loc.city}
+                      </p>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      ) : null}
+
+      {activeTab === "contacts" ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-text-primary">
+              Customer Contacts
+            </h2>
+            {canEdit ? (
+              <Button size="sm" onClick={() => setAddContactOpen(true)}>
+                <UserPlus className="h-3.5 w-3.5" />
+                Add Contact
+              </Button>
+            ) : null}
+          </div>
+
+          {contacts.length === 0 ? (
+            <EmptyState
+              icon={UserPlus}
+              title="No contacts recorded"
+              description="Add key decision makers, operators, or accounts contacts with multiple phones and emails."
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {contacts.map((c) => (
+                <Card key={c.id}>
+                  <CardContent className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-text-primary">
+                          {c.full_name}
+                        </p>
+                        <p className="text-xs text-text-muted">
+                          {[c.designation, c.department].filter(Boolean).join(" · ") ||
+                            "Contact"}
+                        </p>
+                      </div>
+                      {c.is_primary ? <Badge tone="blue">Primary</Badge> : null}
+                    </div>
+                    {c.phones.length > 0 ? (
+                      <div className="flex items-start gap-2 text-xs text-text-secondary">
+                        <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
+                        <span>{c.phones.join(" / ")}</span>
+                      </div>
+                    ) : null}
+                    {c.emails.length > 0 ? (
+                      <div className="flex items-start gap-2 text-xs text-text-secondary">
+                        <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
+                        <span>{c.emails.join(", ")}</span>
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {activeTab === "locations" ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-text-primary">
+              Business & Plant Locations
+            </h2>
+            {canEdit ? (
+              <Button size="sm" onClick={() => setAddLocationOpen(true)}>
+                <MapPin className="h-3.5 w-3.5" />
+                Add Location
+              </Button>
+            ) : null}
+          </div>
+
+          {locations.length === 0 ? (
+            <EmptyState
+              icon={MapPin}
+              title="No site locations added"
+              description="Track printing facilities, branches, and machine installation addresses."
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {locations.map((loc) => (
+                <Card key={loc.id}>
+                  <CardContent className="space-y-1.5 text-sm">
+                    <div className="flex items-center justify-between">
+                      <p className="font-semibold text-text-primary">
+                        {loc.location_name}
+                      </p>
+                      {loc.is_primary ? (
+                        <Badge tone="emerald">Primary Site</Badge>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-text-secondary">
+                      {loc.address_line1}
+                      {loc.address_line2 ? `, ${loc.address_line2}` : ""}
+                    </p>
+                    <p className="text-xs text-text-secondary">
+                      {[loc.city, loc.state, loc.postal_code, loc.country]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </p>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {activeTab === "sales" ? (
+        <div className="space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  Sales Opportunities ({opportunities.length})
+                </CardTitle>
+                <Link
+                  href={`/crm/pipeline?new=1&customerId=${customer.id}`}
+                  className="text-xs font-medium text-brand-accent hover:underline"
+                >
+                  + New Opportunity
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {opportunities.length === 0 ? (
+                  <p className="text-xs text-text-muted">
+                    No sales opportunities linked to this customer yet.
+                  </p>
+                ) : (
+                  opportunities.map((opp) => (
+                    <Link
+                      key={opp.id}
+                      href={`/crm/pipeline?opp=${opp.id}`}
+                      className="flex items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs hover:bg-subtle/60"
+                    >
+                      <div>
+                        <p className="font-semibold text-text-primary">
+                          {opp.title}
+                        </p>
+                        <p className="mt-0.5 text-text-muted">
+                          <span className="font-mono">{opp.opportunity_code}</span>{" "}
+                          · {opp.owner?.full_name ?? "Owner"} · {opp.currency}{" "}
+                          {Number(opp.estimated_value).toLocaleString()}
+                        </p>
+                      </div>
+                      <StatusBadge status={opp.stage_code} />
+                    </Link>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Follow-ups ({followUps.length})</CardTitle>
+                <Link
+                  href="/crm/follow-ups?new=1"
+                  className="text-xs font-medium text-brand-accent hover:underline"
+                >
+                  + Add Follow-up
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {followUps.length === 0 ? (
+                  <p className="text-xs text-text-muted">
+                    No follow-ups recorded for this customer.
+                  </p>
+                ) : (
+                  followUps.map((f) => (
+                    <div
+                      key={f.id}
+                      className="flex items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-text-primary">
+                          {f.title}
+                        </p>
+                        <p className="mt-0.5 text-text-muted">
+                          {f.assignee?.full_name} · Due{" "}
+                          {new Date(f.due_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <StatusBadge status={f.status} />
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                Sales & Customer Interaction History ({interactions.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {interactions.length === 0 ? (
+                <p className="text-xs text-text-muted">
+                  No sales interactions logged yet.
+                </p>
+              ) : (
+                interactions.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-md border border-border-default p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <Badge tone="slate" className="capitalize">
+                        {item.interaction_type}
+                      </Badge>
+                      <span className="text-text-muted">
+                        {new Date(item.occurred_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 font-medium text-text-primary">
+                      {item.summary}
+                    </p>
+                    <p className="mt-0.5 text-text-muted">
+                      Logged by {item.employee?.full_name ?? "Staff"}
+                    </p>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      {activeTab === "tasks" ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <CheckSquare className="h-4 w-4 text-text-muted" />
+                Linked Tasks ({tasks.length})
+              </CardTitle>
+              <Link
+                href={`/tasks?new=1&customerId=${customer.id}`}
+                className="text-xs font-medium text-brand-accent hover:underline"
+              >
+                + New Task
+              </Link>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {tasks.length === 0 ? (
+                <p className="text-xs text-text-muted">
+                  No tasks linked to this customer yet.
+                </p>
+              ) : (
+                tasks.map((t) => (
+                  <Link
+                    key={t.id}
+                    href={`/tasks?task=${t.id}`}
+                    className="flex items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs hover:bg-subtle/60"
+                  >
+                    <div>
+                      <p className="font-semibold text-text-primary">{t.title}</p>
+                      <p className="mt-0.5 text-text-muted">
+                        Owner: {t.owner?.full_name ?? "Unassigned"}
+                        {t.due_at ? ` · Due ${new Date(t.due_at).toLocaleDateString()}` : ""}
+                      </p>
+                    </div>
+                    <StatusBadge status={t.status} />
+                  </Link>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-text-muted" />
+                Scheduled Events ({events.length})
+              </CardTitle>
+              <Link
+                href={`/calendar?new=1&customerId=${customer.id}`}
+                className="text-xs font-medium text-brand-accent hover:underline"
+              >
+                + Schedule Event
+              </Link>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {events.length === 0 ? (
+                <p className="text-xs text-text-muted">
+                  No meetings or service visits scheduled for this customer yet.
+                </p>
+              ) : (
+                events.map((ev) => (
+                  <Link
+                    key={ev.id}
+                    href={`/calendar?event=${ev.id}`}
+                    className="flex items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs hover:bg-subtle/60"
+                  >
+                    <div>
+                      <p className="font-semibold text-text-primary">{ev.title}</p>
+                      <p className="mt-0.5 text-text-muted">
+                        {new Date(ev.start_at).toLocaleString()} ·{" "}
+                        {ev.primary_employee?.full_name ?? "Staff"}
+                      </p>
+                    </div>
+                    <StatusBadge status={ev.status} />
+                  </Link>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      {activeTab === "machines" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Printer className="h-4 w-4 text-text-muted" />
+              Installed Machines ({machines.length})
+            </CardTitle>
+            <Link
+              href={`/machines?new=1&customerId=${customer.id}`}
+              className="text-xs font-medium text-brand-accent hover:underline"
+            >
+              + Register Machine
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {machines.length === 0 ? (
+              <p className="text-xs text-text-muted">
+                No machines registered for this customer yet.
+              </p>
+            ) : (
+              machines.map((m) => (
+                <Link
+                  key={m.id}
+                  href={`/machines/${m.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs hover:bg-subtle/60"
+                >
+                  <div>
+                    <p className="font-mono font-semibold text-text-primary">
+                      {m.machine_code} ·{" "}
+                      <span className="font-sans">
+                        {[m.brand, m.model_name].filter(Boolean).join(" ")}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-text-muted">
+                      Serial: {m.serial_number || "Unrecorded"} · Installed:{" "}
+                      {m.installation_date || "—"} · Warranty until:{" "}
+                      {m.warranty_end_date || "—"}
+                    </p>
+                  </div>
+                  <StatusBadge status={m.operational_status} />
+                </Link>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {activeTab === "service" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Wrench className="h-4 w-4 text-text-muted" />
+              Service &amp; Engineering Tickets ({serviceTickets.length})
+            </CardTitle>
+            <Link
+              href={`/service/tickets?new=1&customerId=${customer.id}`}
+              className="text-xs font-medium text-brand-accent hover:underline"
+            >
+              + New Service Ticket
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {serviceTickets.length === 0 ? (
+              <p className="text-xs text-text-muted">
+                No service tickets recorded for this customer yet.
+              </p>
+            ) : (
+              serviceTickets.map((t) => (
+                <Link
+                  key={t.id}
+                  href={`/service/tickets?ticket=${t.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs hover:bg-subtle/60"
+                >
+                  <div>
+                    <p className="font-mono font-semibold text-text-primary">
+                      {t.ticket_number} ·{" "}
+                      <span className="font-sans">
+                        {t.service_category_code.replace(/_/g, " ")}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-text-muted">
+                      Reported {new Date(t.reported_at).toLocaleDateString()} ·{" "}
+                      {t.machine_serial_snapshot
+                        ? `SN ${t.machine_serial_snapshot} · `
+                        : ""}
+                      Engineer: {t.primary_engineer?.full_name ?? "Unassigned"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge tone="slate">{t.priority}</Badge>
+                    <StatusBadge status={t.status_code} />
+                  </div>
+                </Link>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {activeTab === "documents" ? (
+        <AttachmentsPanel
+          entityType="customer"
+          entityId={customer.id}
+          attachments={attachments}
+          canUpload={canEdit}
+          canDelete={canDelete}
+        />
+      ) : null}
+
+      {activeTab === "notes" ? (
+        <CommentsPanel customerId={customer.id} comments={comments} />
+      ) : null}
+
+      {activeTab === "timeline" ? <EntityTimeline items={activity} /> : null}
+
+      <EditCustomerDialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        customer={customer}
+        categories={categories}
+        employees={employees}
+        onSaved={() => {
+          setEditOpen(false);
+          router.refresh();
+        }}
+      />
+
+      <AddContactDialog
+        open={addContactOpen}
+        onClose={() => setAddContactOpen(false)}
+        customerId={customer.id}
+        onSaved={() => {
+          setAddContactOpen(false);
+          router.refresh();
+        }}
+      />
+
+      <AddLocationDialog
+        open={addLocationOpen}
+        onClose={() => setAddLocationOpen(false)}
+        customerId={customer.id}
+        contacts={contacts}
+        onSaved={() => {
+          setAddLocationOpen(false);
+          router.refresh();
+        }}
+      />
+
+      <ConfirmDialog
+        open={archiveOpen}
+        onClose={() => setArchiveOpen(false)}
+        onConfirm={handleArchive}
+        title="Archive customer"
+        description={`Archive "${customer.business_name}"? Audit history will be preserved.`}
+        confirmLabel="Archive Customer"
+        loading={archiving}
+      />
+    </div>
+  );
+}
+
+function EditCustomerDialog({
+  open,
+  onClose,
+  customer,
+  categories,
+  employees,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  customer: CustomerRow;
+  categories: SystemConfigRow[];
+  employees: EmployeeDirectoryItem[];
+  onSaved: () => void;
+}) {
+  const [businessName, setBusinessName] = React.useState(customer.business_name);
+  const [category, setCategory] = React.useState(customer.category);
+  const [status, setStatus] = React.useState(customer.status);
+  const [relationshipManagerId, setRelationshipManagerId] = React.useState(
+    customer.relationship_manager_id ?? ""
+  );
+  const [primaryPhone, setPrimaryPhone] = React.useState(
+    customer.primary_phone ?? ""
+  );
+  const [primaryEmail, setPrimaryEmail] = React.useState(
+    customer.primary_email ?? ""
+  );
+  const [gstTaxId, setGstTaxId] = React.useState(customer.gst_tax_id ?? "");
+  const [notes, setNotes] = React.useState(customer.notes ?? "");
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const res = await updateCustomerAction(customer.id, {
+      businessName,
+      category,
+      status,
+      relationshipManagerId: relationshipManagerId || null,
+      primaryPhone,
+      primaryEmail,
+      gstTaxId,
+      notes,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Edit Customer">
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {error ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </div>
+        ) : null}
+        <div>
+          <label className="mb-1 block text-xs font-medium">Business Name *</label>
+          <Input
+            required
+            value={businessName}
+            onChange={(e) => setBusinessName(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium">Category</label>
+            <Select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              {categories.map((c) => (
+                <option key={c.id} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Status</label>
+            <Select
+              value={status}
+              onChange={(e) =>
+                setStatus(e.target.value as CustomerRow["status"])
+              }
+            >
+              <option value="active">Active</option>
+              <option value="prospect">Prospect</option>
+              <option value="inactive">Inactive</option>
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Primary Phone</label>
+            <Input
+              value={primaryPhone}
+              onChange={(e) => setPrimaryPhone(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Primary Email</label>
+            <Input
+              type="email"
+              value={primaryEmail}
+              onChange={(e) => setPrimaryEmail(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">
+              Relationship Manager
+            </label>
+            <Select
+              value={relationshipManagerId}
+              onChange={(e) => setRelationshipManagerId(e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.full_name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">GST / Tax ID</label>
+            <Input
+              value={gstTaxId}
+              onChange={(e) => setGstTaxId(e.target.value)}
+            />
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">Notes</label>
+          <Textarea
+            rows={3}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving..." : "Save Changes"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function AddContactDialog({
+  open,
+  onClose,
+  customerId,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  customerId: string;
+  onSaved: () => void;
+}) {
+  const [fullName, setFullName] = React.useState("");
+  const [designation, setDesignation] = React.useState("");
+  const [department, setDepartment] = React.useState("");
+  const [phonesRaw, setPhonesRaw] = React.useState("");
+  const [emailsRaw, setEmailsRaw] = React.useState("");
+  const [isPrimary, setIsPrimary] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const phones = phonesRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const emails = emailsRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const res = await addCustomerContactAction({
+      customerId,
+      fullName,
+      designation,
+      department,
+      phones,
+      emails,
+      isPrimary,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setFullName("");
+    setDesignation("");
+    setDepartment("");
+    setPhonesRaw("");
+    setEmailsRaw("");
+    setIsPrimary(false);
+    onSaved();
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Add Customer Contact">
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {error ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </div>
+        ) : null}
+        <div>
+          <label className="mb-1 block text-xs font-medium">Full Name *</label>
+          <Input
+            required
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium">Designation</label>
+            <Input
+              value={designation}
+              onChange={(e) => setDesignation(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Department</label>
+            <Input
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+            />
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Phone Number(s) * (comma-separated for multiple)
+          </label>
+          <Input
+            required
+            value={phonesRaw}
+            onChange={(e) => setPhonesRaw(e.target.value)}
+            placeholder="+91 98200 11111, +91 98200 22222"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Email(s) (comma-separated for multiple)
+          </label>
+          <Input
+            value={emailsRaw}
+            onChange={(e) => setEmailsRaw(e.target.value)}
+            placeholder="ops@company.com, owner@company.com"
+          />
+        </div>
+        <label className="flex items-center gap-2 text-xs cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isPrimary}
+            onChange={(e) => setIsPrimary(e.target.checked)}
+          />
+          Set as primary contact
+        </label>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Adding..." : "Add Contact"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function AddLocationDialog({
+  open,
+  onClose,
+  customerId,
+  contacts,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  customerId: string;
+  contacts: CustomerContactRow[];
+  onSaved: () => void;
+}) {
+  const [locationName, setLocationName] = React.useState("");
+  const [addressLine1, setAddressLine1] = React.useState("");
+  const [addressLine2, setAddressLine2] = React.useState("");
+  const [city, setCity] = React.useState("");
+  const [state, setState] = React.useState("");
+  const [postalCode, setPostalCode] = React.useState("");
+  const [siteContactId, setSiteContactId] = React.useState("");
+  const [isPrimary, setIsPrimary] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const res = await addCustomerLocationAction({
+      customerId,
+      locationName,
+      addressLine1,
+      addressLine2,
+      city,
+      state,
+      postalCode,
+      country: "India",
+      siteContactId: siteContactId || null,
+      isPrimary,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setLocationName("");
+    setAddressLine1("");
+    setAddressLine2("");
+    setCity("");
+    setState("");
+    setPostalCode("");
+    setSiteContactId("");
+    setIsPrimary(false);
+    onSaved();
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Add Business / Plant Location">
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {error ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </div>
+        ) : null}
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Location / Unit Name *
+          </label>
+          <Input
+            required
+            value={locationName}
+            onChange={(e) => setLocationName(e.target.value)}
+            placeholder="e.g., Unit 2 — Bhiwandi Print Plant"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">Address Line 1 *</label>
+          <Input
+            required
+            value={addressLine1}
+            onChange={(e) => setAddressLine1(e.target.value)}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">Address Line 2</label>
+          <Input
+            value={addressLine2}
+            onChange={(e) => setAddressLine2(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium">City *</label>
+            <Input
+              required
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">State</label>
+            <Input
+              value={state}
+              onChange={(e) => setState(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Postal Code</label>
+            <Input
+              value={postalCode}
+              onChange={(e) => setPostalCode(e.target.value)}
+            />
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium">Site Contact</label>
+          <Select
+            value={siteContactId}
+            onChange={(e) => setSiteContactId(e.target.value)}
+          >
+            <option value="">None</option>
+            {contacts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.full_name}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <label className="flex items-center gap-2 text-xs cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isPrimary}
+            onChange={(e) => setIsPrimary(e.target.checked)}
+          />
+          Set as primary site location
+        </label>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Adding..." : "Add Location"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

@@ -1,0 +1,107 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireActionAuthContext } from "@/core/auth/context";
+import { toActionError, type ActionResult } from "@/core/errors/app-error";
+import {
+  createRoleSchema,
+  inviteEmployeeSchema,
+  systemConfigSchema,
+  updateCompanySchema,
+  updateEmployeeSchema,
+} from "./schemas";
+import {
+  createRole,
+  inviteEmployee,
+  toggleRolePermission,
+  updateCompanyProfile,
+  updateEmployee,
+  upsertSystemConfig,
+} from "./service";
+
+export async function updateCompanyProfileAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = updateCompanySchema.parse(raw);
+    const updated = await updateCompanyProfile(ctx, parsed);
+    revalidatePath("/admin/company");
+    revalidatePath("/", "layout");
+    return { ok: true, data: { id: updated.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function upsertSystemConfigAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = systemConfigSchema.parse(raw);
+    const saved = await upsertSystemConfig(ctx, parsed);
+    revalidatePath("/admin/company");
+    revalidatePath("/customers");
+    return { ok: true, data: { id: saved.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function inviteEmployeeAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string; inviteSent: boolean }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = inviteEmployeeSchema.parse(raw);
+    const res = await inviteEmployee(ctx, parsed);
+    revalidatePath("/admin/employees");
+    return { ok: true, data: { id: res.employee.id, inviteSent: res.inviteSent } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function updateEmployeeAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = updateEmployeeSchema.parse(raw);
+    const updated = await updateEmployee(ctx, parsed);
+    revalidatePath("/admin/employees");
+    return { ok: true, data: { id: updated.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function toggleRolePermissionAction(input: {
+  roleId: string;
+  permissionId: string;
+  enabled: boolean;
+}): Promise<ActionResult<void>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    await toggleRolePermission(ctx, input);
+    revalidatePath("/admin/roles");
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function createRoleAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = createRoleSchema.parse(raw);
+    const created = await createRole(ctx, parsed);
+    revalidatePath("/admin/roles");
+    return { ok: true, data: { id: created.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}

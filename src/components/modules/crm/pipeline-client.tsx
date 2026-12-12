@@ -1,0 +1,907 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  CalendarPlus,
+  MessageSquarePlus,
+  Plus,
+  Search,
+} from "lucide-react";
+import type { AttachmentRow, SystemConfigRow } from "@/core/db/types";
+import type { EmployeeDirectoryItem } from "@/modules/admin/service";
+import type { InteractionView, OpportunityView } from "@/modules/crm/service";
+import type { CustomerListItem } from "@/modules/customers/service";
+import {
+  createFollowUpAction,
+  createOpportunityAction,
+  logInteractionAction,
+  moveOpportunityStageAction,
+  updateOpportunityAction,
+} from "@/modules/crm/actions";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { AttachmentsPanel } from "@/components/shared/attachments-panel";
+import { EventModal } from "@/components/modules/calendar/event-modal";
+import { formatDateTime } from "@/lib/utils";
+
+interface Props {
+  currentEmployeeId: string;
+  currency: string;
+  opportunities: OpportunityView[];
+  stages: SystemConfigRow[];
+  eventCategories: SystemConfigRow[];
+  employees: EmployeeDirectoryItem[];
+  customers: CustomerListItem[];
+  canCreate: boolean;
+  canEdit: boolean;
+  canSchedule: boolean;
+  canOverrideConflict: boolean;
+  initialOppId?: string;
+  openNewOnLoad?: boolean;
+  defaultCustomerId?: string;
+}
+
+export function PipelineClient({
+  currentEmployeeId,
+  currency,
+  opportunities,
+  stages,
+  eventCategories,
+  employees,
+  customers,
+  canCreate,
+  canEdit,
+  canSchedule,
+  canOverrideConflict,
+  initialOppId = "",
+  openNewOnLoad = false,
+  defaultCustomerId = "",
+}: Props) {
+  const router = useRouter();
+  const [search, setSearch] = React.useState("");
+  const [ownerFilter, setOwnerFilter] = React.useState("all");
+  const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
+  const [selectedOpp, setSelectedOpp] =
+    React.useState<OpportunityView | null>(
+      () => opportunities.find((o) => o.id === initialOppId) ?? null
+    );
+  const [lostTarget, setLostTarget] = React.useState<{
+    opp: OpportunityView;
+    stageCode: string;
+  } | null>(null);
+  const [draggedOppId, setDraggedOppId] = React.useState<string | null>(null);
+
+  const filtered = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return opportunities.filter((opp) => {
+      if (ownerFilter !== "all" && opp.owner_id !== ownerFilter) return false;
+      if (!q) return true;
+      return (
+        opp.title.toLowerCase().includes(q) ||
+        opp.opportunity_code.toLowerCase().includes(q) ||
+        (opp.customer?.business_name ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [opportunities, search, ownerFilter]);
+
+  async function handleStageMove(opp: OpportunityView, nextStageCode: string) {
+    if (opp.stage_code === nextStageCode) return;
+    if (nextStageCode === "lost") {
+      setLostTarget({ opp, stageCode: nextStageCode });
+      return;
+    }
+    const res = await moveOpportunityStageAction({
+      opportunityId: opp.id,
+      stageCode: nextStageCode,
+    });
+    if (res.ok) router.refresh();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-text-muted" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search deals or customers..."
+              className="pl-8"
+            />
+          </div>
+          <Select
+            value={ownerFilter}
+            onChange={(e) => setOwnerFilter(e.target.value)}
+            className="w-48"
+          >
+            <option value="all">All Owners</option>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.full_name}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        {canCreate ? (
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-3.5 w-3.5" />
+            New Opportunity
+          </Button>
+        ) : null}
+      </div>
+
+      {/* Horizontal Kanban Board */}
+      <div className="flex gap-3 overflow-x-auto pb-4">
+        {stages.map((stage) => {
+          const cards = filtered.filter((o) => o.stage_code === stage.code);
+          const stageSum = cards.reduce(
+            (sum, c) => sum + Number(c.estimated_value || 0),
+            0
+          );
+
+          return (
+            <div
+              key={stage.id}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => {
+                if (!draggedOppId) return;
+                const opp = opportunities.find((o) => o.id === draggedOppId);
+                setDraggedOppId(null);
+                if (opp) handleStageMove(opp, stage.code);
+              }}
+              className="flex w-72 shrink-0 flex-col rounded-lg border border-border-default bg-subtle/60"
+            >
+              <div className="border-b border-border-default bg-surface px-3.5 py-2.5 rounded-t-lg">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-text-primary">
+                    {stage.label}
+                  </span>
+                  <Badge tone="slate">{cards.length}</Badge>
+                </div>
+                <p className="mt-0.5 font-mono text-[11px] text-text-muted">
+                  {currency} {stageSum.toLocaleString()}
+                </p>
+              </div>
+
+              <div className="flex-1 space-y-2.5 p-2.5 min-h-[260px]">
+                {cards.map((opp) => (
+                  <div
+                    key={opp.id}
+                    draggable={canEdit || opp.owner_id === currentEmployeeId}
+                    onDragStart={() => setDraggedOppId(opp.id)}
+                    onClick={() => setSelectedOpp(opp)}
+                    className="rounded-md border border-border-default bg-surface p-3 text-xs shadow-2xs transition-colors hover:border-border-strong cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-semibold text-text-primary leading-snug">
+                        {opp.title}
+                      </p>
+                      <span className="font-mono text-[11px] text-text-muted shrink-0">
+                        {currency} {Number(opp.estimated_value).toLocaleString()}
+                      </span>
+                    </div>
+                    {opp.customer ? (
+                      <p className="mt-1 truncate text-text-secondary">
+                        {opp.customer.business_name}
+                      </p>
+                    ) : null}
+                    {opp.next_action ? (
+                      <p className="mt-2 rounded bg-canvas px-2 py-1 text-[11px] text-text-secondary">
+                        Next: {opp.next_action}
+                      </p>
+                    ) : null}
+                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-text-muted">
+                      <span>{opp.owner?.full_name}</span>
+                      <span className="font-mono">{opp.opportunity_code}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <CreateOpportunityDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        currentEmployeeId={currentEmployeeId}
+        currency={currency}
+        stages={stages}
+        employees={employees}
+        customers={customers}
+        defaultCustomerId={defaultCustomerId}
+        onSaved={() => {
+          setCreateOpen(false);
+          router.refresh();
+        }}
+      />
+
+      {selectedOpp ? (
+        <OpportunityDetailDialog
+          opp={selectedOpp}
+          currentEmployeeId={currentEmployeeId}
+          currency={currency}
+          stages={stages}
+          eventCategories={eventCategories}
+          employees={employees}
+          customers={customers}
+          canEdit={canEdit || selectedOpp.owner_id === currentEmployeeId}
+          canSchedule={canSchedule}
+          canOverrideConflict={canOverrideConflict}
+          onClose={() => setSelectedOpp(null)}
+          onRequestLost={(opp) => {
+            setSelectedOpp(null);
+            setLostTarget({ opp, stageCode: "lost" });
+          }}
+          onSaved={() => {
+            setSelectedOpp(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {lostTarget ? (
+        <LostReasonDialog
+          opp={lostTarget.opp}
+          onClose={() => setLostTarget(null)}
+          onSaved={() => {
+            setLostTarget(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function CreateOpportunityDialog({
+  open,
+  onClose,
+  currentEmployeeId,
+  currency,
+  stages,
+  employees,
+  customers,
+  defaultCustomerId = "",
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  currentEmployeeId: string;
+  currency: string;
+  stages: SystemConfigRow[];
+  employees: EmployeeDirectoryItem[];
+  customers: CustomerListItem[];
+  defaultCustomerId?: string;
+  onSaved: () => void;
+}) {
+  const [title, setTitle] = React.useState("");
+  const [customerId, setCustomerId] = React.useState(defaultCustomerId);
+  const [stageCode, setStageCode] = React.useState(
+    stages[0]?.code ?? "new_lead"
+  );
+  const [estimatedValue, setEstimatedValue] = React.useState("0");
+  const [ownerId, setOwnerId] = React.useState(currentEmployeeId);
+  const [nextAction, setNextAction] = React.useState("");
+  const [priority, setPriority] = React.useState<
+    "low" | "medium" | "high" | "urgent"
+  >("medium");
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const res = await createOpportunityAction({
+      title,
+      customerId: customerId || null,
+      stageCode,
+      estimatedValue: Number(estimatedValue || 0),
+      currency,
+      probability: 25,
+      priority,
+      ownerId,
+      supportingEmployeeIds: [],
+      nextAction,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setTitle("");
+    setNextAction("");
+    onSaved();
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="New Sales Opportunity"
+      description="Every active deal requires an accountable owner and a next action."
+      maxWidthClass="max-w-lg"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {error ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </div>
+        ) : null}
+        <div>
+          <label className="mb-1 block text-xs font-medium">
+            Opportunity Title *
+          </label>
+          <Input
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g., UV Hybrid 2513 Installation Deal"
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium">Customer</label>
+            <Select
+              value={customerId}
+              onChange={(e) => setCustomerId(e.target.value)}
+            >
+              <option value="">Select customer...</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.business_name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Stage *</label>
+            <Select
+              value={stageCode}
+              onChange={(e) => setStageCode(e.target.value)}
+            >
+              {stages
+                .filter((s) => s.code !== "lost")
+                .map((s) => (
+                  <option key={s.id} value={s.code}>
+                    {s.label}
+                  </option>
+                ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">
+              Estimated Value ({currency})
+            </label>
+            <Input
+              type="number"
+              min="0"
+              value={estimatedValue}
+              onChange={(e) => setEstimatedValue(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">
+              Accountable Owner *
+            </label>
+            <Select
+              value={ownerId}
+              onChange={(e) => setOwnerId(e.target.value)}
+            >
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.full_name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Priority</label>
+            <Select
+              value={priority}
+              onChange={(e) =>
+                setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
+              }
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">
+              Next Action *
+            </label>
+            <Input
+              required
+              value={nextAction}
+              onChange={(e) => setNextAction(e.target.value)}
+              placeholder="Send quote / schedule demo"
+            />
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Creating..." : "Create Opportunity"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function OpportunityDetailDialog({
+  opp,
+  currentEmployeeId,
+  currency,
+  stages,
+  eventCategories,
+  employees,
+  customers,
+  canEdit,
+  canSchedule,
+  canOverrideConflict,
+  onClose,
+  onRequestLost,
+  onSaved,
+}: {
+  opp: OpportunityView;
+  currentEmployeeId: string;
+  currency: string;
+  stages: SystemConfigRow[];
+  eventCategories: SystemConfigRow[];
+  employees: EmployeeDirectoryItem[];
+  customers: CustomerListItem[];
+  canEdit: boolean;
+  canSchedule: boolean;
+  canOverrideConflict: boolean;
+  onClose: () => void;
+  onRequestLost: (opp: OpportunityView) => void;
+  onSaved: () => void;
+}) {
+  const [stageCode, setStageCode] = React.useState(opp.stage_code);
+  const [estimatedValue, setEstimatedValue] = React.useState(
+    String(opp.estimated_value)
+  );
+  const [ownerId, setOwnerId] = React.useState(opp.owner_id);
+  const [nextAction, setNextAction] = React.useState(opp.next_action ?? "");
+  const [noFurtherReason, setNoFurtherReason] = React.useState(
+    opp.no_further_action_reason ?? ""
+  );
+  const [supporterIds, setSupporterIds] = React.useState<string[]>(
+    opp.supporters
+      .map((s) => s.employee?.id)
+      .filter(Boolean) as string[]
+  );
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const [scheduleOpen, setScheduleOpen] = React.useState(false);
+  const [interactions, setInteractions] = React.useState<InteractionView[]>([]);
+  const [attachments, setAttachments] = React.useState<
+    Array<AttachmentRow & { signedUrl: string | null }>
+  >([]);
+  const [intType, setIntType] = React.useState<
+    "call" | "meeting" | "visit" | "demo" | "discussion" | "note"
+  >("call");
+  const [intSummary, setIntSummary] = React.useState("");
+  const [followTitle, setFollowTitle] = React.useState("");
+  const [followDue, setFollowDue] = React.useState("");
+
+  React.useEffect(() => {
+    let active = true;
+    fetch(`/api/crm/records?entityType=opportunity&entityId=${opp.id}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setInteractions(data.interactions ?? []);
+        setAttachments(data.attachments ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [opp.id]);
+
+  async function handleSave() {
+    if (stageCode === "lost" && !opp.lost_reason) {
+      onRequestLost(opp);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const res = await updateOpportunityAction(opp.id, {
+      title: opp.title,
+      customerId: opp.customer_id,
+      leadId: opp.lead_id,
+      stageCode,
+      estimatedValue: Number(estimatedValue || 0),
+      currency,
+      probability: opp.probability,
+      priority: opp.priority,
+      ownerId,
+      supportingEmployeeIds: supporterIds,
+      nextAction,
+      noFurtherActionReason: noFurtherReason,
+      lostReason: opp.lost_reason ?? "",
+      notes: opp.notes ?? "",
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    onSaved();
+  }
+
+  async function handleLogInteraction(e: React.FormEvent) {
+    e.preventDefault();
+    if (!intSummary.trim()) return;
+    const res = await logInteractionAction({
+      opportunityId: opp.id,
+      customerId: opp.customer_id,
+      leadId: opp.lead_id,
+      interactionType: intType,
+      summary: intSummary,
+    });
+    if (res.ok) {
+      setIntSummary("");
+      const fresh = await fetch(
+        `/api/crm/records?entityType=opportunity&entityId=${opp.id}`
+      );
+      if (fresh.ok) {
+        const d = await fresh.json();
+        setInteractions(d.interactions ?? []);
+      }
+    }
+  }
+
+  async function handleAddFollowUp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!followTitle.trim() || !followDue) return;
+    const res = await createFollowUpAction({
+      title: followTitle,
+      opportunityId: opp.id,
+      customerId: opp.customer_id,
+      assignedTo: ownerId,
+      dueAt: new Date(followDue).toISOString(),
+      priority: opp.priority,
+    });
+    if (res.ok) {
+      setFollowTitle("");
+      setFollowDue("");
+      onSaved();
+    }
+  }
+
+  return (
+    <>
+      <Dialog
+        open
+        onClose={onClose}
+        title={opp.title}
+        description={`${opp.opportunity_code}${
+          opp.customer ? ` · ${opp.customer.business_name}` : ""
+        }`}
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-5">
+          {error ? (
+            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {opp.customer ? (
+              <Link
+                href={`/customers/${opp.customer.id}`}
+                className="text-xs font-medium text-brand-accent hover:underline"
+              >
+                Open Customer 360 →
+              </Link>
+            ) : (
+              <span />
+            )}
+
+            {canSchedule ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setScheduleOpen(true)}
+              >
+                <CalendarPlus className="h-3.5 w-3.5" />
+                Schedule Meeting / Demo
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Stage</label>
+              <Select
+                value={stageCode}
+                disabled={!canEdit}
+                onChange={(e) => setStageCode(e.target.value)}
+              >
+                {stages.map((s) => (
+                  <option key={s.id} value={s.code}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">
+                Accountable Owner
+              </label>
+              <Select
+                value={ownerId}
+                disabled={!canEdit}
+                onChange={(e) => setOwnerId(e.target.value)}
+              >
+                {employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.full_name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">
+                Value ({currency})
+              </label>
+              <Input
+                type="number"
+                disabled={!canEdit}
+                value={estimatedValue}
+                onChange={(e) => setEstimatedValue(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">
+                Next Action
+              </label>
+              <Input
+                disabled={!canEdit}
+                value={nextAction}
+                onChange={(e) => setNextAction(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium">
+                Or Documented Reason If No Further Action Required
+              </label>
+              <Input
+                disabled={!canEdit}
+                value={noFurtherReason}
+                onChange={(e) => setNoFurtherReason(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium">
+              Supporting Employees
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {employees
+                .filter((e) => e.id !== ownerId)
+                .map((emp) => {
+                  const selected = supporterIds.includes(emp.id);
+                  return (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() =>
+                        setSupporterIds((prev) =>
+                          prev.includes(emp.id)
+                            ? prev.filter((x) => x !== emp.id)
+                            : [...prev, emp.id]
+                        )
+                      }
+                      className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
+                        selected
+                          ? "border-brand-accent bg-blue-50 text-blue-700"
+                          : "border-border-default text-text-secondary hover:bg-subtle"
+                      }`}
+                    >
+                      {emp.full_name}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          {canEdit ? (
+            <div className="flex justify-end">
+              <Button size="sm" onClick={handleSave} disabled={saving}>
+                {saving ? "Saving..." : "Save Opportunity"}
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="border-t border-border-default pt-4">
+            <h3 className="mb-2 text-xs font-semibold text-text-primary">
+              Sales Interactions ({interactions.length})
+            </h3>
+            <form
+              onSubmit={handleLogInteraction}
+              className="mb-3 flex flex-wrap gap-2"
+            >
+              <Select
+                value={intType}
+                onChange={(e) => setIntType(e.target.value as typeof intType)}
+                className="w-32"
+              >
+                <option value="call">Call</option>
+                <option value="meeting">Meeting</option>
+                <option value="visit">Visit</option>
+                <option value="demo">Demo</option>
+                <option value="discussion">Discussion</option>
+                <option value="note">Note</option>
+              </Select>
+              <Input
+                className="flex-1"
+                value={intSummary}
+                onChange={(e) => setIntSummary(e.target.value)}
+                placeholder="Record discussion, demo outcome, or pricing notes..."
+              />
+              <Button type="submit" size="sm" variant="secondary">
+                <MessageSquarePlus className="h-3.5 w-3.5" />
+                Log
+              </Button>
+            </form>
+            <div className="space-y-1.5">
+              {interactions.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded border border-border-default px-3 py-2 text-xs"
+                >
+                  <div className="flex justify-between">
+                    <Badge tone="slate" className="capitalize">
+                      {item.interaction_type}
+                    </Badge>
+                    <span className="text-text-muted">
+                      {formatDateTime(item.occurred_at)}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-medium text-text-primary">
+                    {item.summary}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="border-t border-border-default pt-4">
+            <h3 className="mb-2 text-xs font-semibold text-text-primary">
+              Add Follow-up
+            </h3>
+            <form onSubmit={handleAddFollowUp} className="flex flex-wrap gap-2">
+              <Input
+                className="flex-1"
+                value={followTitle}
+                onChange={(e) => setFollowTitle(e.target.value)}
+                placeholder="Follow-up task..."
+              />
+              <Input
+                type="datetime-local"
+                className="w-48"
+                value={followDue}
+                onChange={(e) => setFollowDue(e.target.value)}
+              />
+              <Button type="submit" size="sm" variant="secondary">
+                Add
+              </Button>
+            </form>
+          </div>
+
+          <div className="border-t border-border-default pt-4">
+            <AttachmentsPanel
+              entityType="opportunity"
+              entityId={opp.id}
+              attachments={attachments}
+              canUpload={canEdit}
+            />
+          </div>
+        </div>
+      </Dialog>
+
+      {scheduleOpen ? (
+        <EventModal
+          open={scheduleOpen}
+          onClose={() => setScheduleOpen(false)}
+          onSaved={() => {
+            setScheduleOpen(false);
+            onSaved();
+          }}
+          currentEmployeeId={currentEmployeeId}
+          categories={eventCategories}
+          employees={employees}
+          customers={customers}
+          canOverrideConflict={canOverrideConflict}
+          defaultCustomerId={opp.customer_id ?? ""}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function LostReasonDialog({
+  opp,
+  onClose,
+  onSaved,
+}: {
+  opp: OpportunityView;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [lostReason, setLostReason] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const res = await moveOpportunityStageAction({
+      opportunityId: opp.id,
+      stageCode: "lost",
+      lostReason,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Mark "${opp.title}" as Lost`}
+      description="Document why this opportunity was lost for management insights."
+    >
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {error ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </div>
+        ) : null}
+        <Textarea
+          required
+          rows={3}
+          value={lostReason}
+          onChange={(e) => setLostReason(e.target.value)}
+          placeholder="e.g., Price mismatch, competitor UV unit chosen, delayed capex..."
+        />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="danger" disabled={saving}>
+            {saving ? "Saving..." : "Confirm Lost"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
