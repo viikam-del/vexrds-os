@@ -101,6 +101,10 @@ export function MachinesClient({
       <PageHeader
         title="Machine Registry"
         description="Installed printing machinery by customer, serial number, warranty period, and complete service history."
+        breadcrumbs={[
+          { label: "Home", href: "/" },
+          { label: "Machine Registry" },
+        ]}
         actions={
           <div className="flex flex-wrap gap-2">
             <Link
@@ -172,7 +176,7 @@ export function MachinesClient({
 
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1">
+          <div className="relative w-full sm:min-w-[220px] sm:flex-1">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-text-muted" />
             <Input
               value={search}
@@ -181,7 +185,7 @@ export function MachinesClient({
               className="pl-9"
             />
           </div>
-          <div className="w-52">
+          <div className="w-full sm:w-52">
             <Select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -212,84 +216,150 @@ export function MachinesClient({
           }
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border-default bg-surface">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-border-default bg-subtle/60 text-text-secondary">
-              <tr>
-                <th className="px-4 py-3 font-medium">Machine ID / Serial</th>
-                <th className="px-4 py-3 font-medium">Model &amp; Brand</th>
-                <th className="px-4 py-3 font-medium">Customer &amp; Site</th>
-                <th className="px-4 py-3 font-medium">Installed</th>
-                <th className="px-4 py-3 font-medium">Warranty</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-default">
-              {filtered.map((m) => {
-                const w = getWarrantyStatus(m.warranty_end_date, now);
-                return (
-                  <tr key={m.id} className="hover:bg-subtle/40">
-                    <td className="px-4 py-3">
+        <div className="space-y-3">
+          {/* Mobile Machine Cards */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((m) => {
+              const w = getWarrantyStatus(m.warranty_end_date, now);
+              return (
+                <div
+                  key={m.id}
+                  className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
                       <Link
                         href={`/machines/${m.id}`}
-                        className="font-mono font-semibold text-brand-accent hover:underline"
+                        className="font-mono text-sm font-semibold text-brand-accent hover:underline"
                       >
                         {m.machine_code}
                       </Link>
-                      <p className="mt-0.5 font-mono text-[11px] text-text-muted">
-                        SN: {m.serial_number || "Not recorded"}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-text-primary">
+                      <p className="mt-0.5 font-medium text-text-primary">
+                        {m.brand ? `${m.brand} ` : ""}
                         {m.model_name}
                       </p>
-                      <p className="text-text-muted">{m.brand || "—"}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/customers/${m.customer_id}`}
-                        className="font-medium text-text-primary hover:underline"
-                      >
-                        {m.customer?.business_name ?? "Customer"}
-                      </Link>
-                      {m.location ? (
-                        <p className="text-text-muted">
-                          {m.location.location_name}, {m.location.city}
+                      <p className="font-mono text-[11px] text-text-muted">
+                        SN: {m.serial_number || "Not recorded"}
+                      </p>
+                    </div>
+                    <StatusBadge status={m.operational_status} />
+                  </div>
+                  <div className="mt-2.5 space-y-1 text-text-secondary">
+                    <Link
+                      href={`/customers/${m.customer_id}`}
+                      className="block font-medium text-text-primary hover:underline"
+                    >
+                      {m.customer?.business_name ?? "Customer"}
+                    </Link>
+                    {m.location ? (
+                      <p className="text-text-muted">
+                        {m.location.location_name}, {m.location.city}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-2.5">
+                    <span className="text-text-muted">
+                      Installed: {m.installation_date || "—"}
+                    </span>
+                    {w.status === "active" ? (
+                      <Badge tone="emerald">
+                        Valid ({w.daysRemaining}d left)
+                      </Badge>
+                    ) : w.status === "expiring_soon" ? (
+                      <Badge tone="amber">
+                        Expiring ({w.daysRemaining}d)
+                      </Badge>
+                    ) : w.status === "expired" ? (
+                      <Badge tone="rose">Expired</Badge>
+                    ) : (
+                      <Badge tone="slate">Unrecorded</Badge>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden overflow-x-auto rounded-lg border border-border-default bg-surface md:block">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border-default bg-subtle/60 text-text-secondary">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Machine ID / Serial</th>
+                  <th className="px-4 py-3 font-medium">Model &amp; Brand</th>
+                  <th className="px-4 py-3 font-medium">Customer &amp; Site</th>
+                  <th className="px-4 py-3 font-medium">Installed</th>
+                  <th className="px-4 py-3 font-medium">Warranty</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-default">
+                {filtered.map((m) => {
+                  const w = getWarrantyStatus(m.warranty_end_date, now);
+                  return (
+                    <tr key={m.id} className="hover:bg-subtle/40">
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/machines/${m.id}`}
+                          className="font-mono font-semibold text-brand-accent hover:underline"
+                        >
+                          {m.machine_code}
+                        </Link>
+                        <p className="mt-0.5 font-mono text-[11px] text-text-muted">
+                          SN: {m.serial_number || "Not recorded"}
                         </p>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3 text-text-secondary">
-                      <p>{m.installation_date || "—"}</p>
-                      {m.installation_engineer ? (
-                        <p className="text-[11px] text-text-muted">
-                          By {m.installation_engineer.full_name}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-text-primary">
+                          {m.model_name}
                         </p>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3">
-                      {w.status === "active" ? (
-                        <Badge tone="emerald">
-                          Valid ({w.daysRemaining}d left)
-                        </Badge>
-                      ) : w.status === "expiring_soon" ? (
-                        <Badge tone="amber">
-                          Expiring ({w.daysRemaining}d)
-                        </Badge>
-                      ) : w.status === "expired" ? (
-                        <Badge tone="rose">Expired</Badge>
-                      ) : (
-                        <Badge tone="slate">Unrecorded</Badge>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={m.operational_status} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        <p className="text-text-muted">{m.brand || "—"}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/customers/${m.customer_id}`}
+                          className="font-medium text-text-primary hover:underline"
+                        >
+                          {m.customer?.business_name ?? "Customer"}
+                        </Link>
+                        {m.location ? (
+                          <p className="text-text-muted">
+                            {m.location.location_name}, {m.location.city}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-text-secondary">
+                        <p>{m.installation_date || "—"}</p>
+                        {m.installation_engineer ? (
+                          <p className="text-[11px] text-text-muted">
+                            By {m.installation_engineer.full_name}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3">
+                        {w.status === "active" ? (
+                          <Badge tone="emerald">
+                            Valid ({w.daysRemaining}d left)
+                          </Badge>
+                        ) : w.status === "expiring_soon" ? (
+                          <Badge tone="amber">
+                            Expiring ({w.daysRemaining}d)
+                          </Badge>
+                        ) : w.status === "expired" ? (
+                          <Badge tone="rose">Expired</Badge>
+                        ) : (
+                          <Badge tone="slate">Unrecorded</Badge>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={m.operational_status} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

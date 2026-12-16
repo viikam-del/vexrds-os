@@ -1,6 +1,8 @@
 import { Shield } from "lucide-react";
 import { can, requirePageAuthContext } from "@/core/auth/context";
+import { createServerSupabaseClient } from "@/core/db/server";
 import { listCalendarEvents } from "@/modules/calendar/service";
+import { listProducts } from "@/modules/catalog/service";
 import {
   listEngineerVisits,
   listServiceTickets,
@@ -29,8 +31,9 @@ export default async function EngineerWorkspacePage({
   const now = new Date();
   const rangeStart = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
   const rangeEnd = new Date(now.getTime() + 14 * 24 * 3600 * 1000).toISOString();
+  const supabase = await createServerSupabaseClient();
 
-  const [visits, tickets, events] = await Promise.all([
+  const [visits, tickets, events, allProducts, compatRes] = await Promise.all([
     listEngineerVisits(auth, {
       engineerId: auth.employee.id,
       includeCompleted: true,
@@ -43,7 +46,22 @@ export default async function EngineerWorkspacePage({
           employeeId: auth.employee.id,
         })
       : Promise.resolve([]),
+    listProducts(auth, {}),
+    supabase
+      .from("product_compatibility")
+      .select("machine_product_id, compatible_product_id")
+      .eq("company_id", auth.company.id),
   ]);
+
+  const catalogParts = allProducts.filter((p) =>
+    ["spare_part", "consumable", "accessory"].includes(p.product_type)
+  );
+  const compatMap: Record<string, string[]> = {};
+  for (const row of compatRes.data ?? []) {
+    const arr = compatMap[row.machine_product_id] ?? [];
+    arr.push(row.compatible_product_id);
+    compatMap[row.machine_product_id] = arr;
+  }
 
   return (
     <div>
@@ -60,6 +78,8 @@ export default async function EngineerWorkspacePage({
         visits={visits}
         tickets={tickets}
         events={events}
+        catalogParts={catalogParts}
+        compatMap={compatMap}
         initialVisitId={sp.visit ?? ""}
       />
     </div>

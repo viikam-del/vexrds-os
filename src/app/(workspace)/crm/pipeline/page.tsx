@@ -1,6 +1,7 @@
 import { Shield } from "lucide-react";
 import { can, requirePageAuthContext } from "@/core/auth/context";
 import { listEmployees, listSystemConfigs } from "@/modules/admin/service";
+import { listProducts } from "@/modules/catalog/service";
 import { listOpportunities } from "@/modules/crm/service";
 import { listCustomers } from "@/modules/customers/service";
 import { PageHeader } from "@/components/shared/page-header";
@@ -25,14 +26,18 @@ export default async function CrmPipelinePage({
 
   const sp = await searchParams;
   const canViewCustomers = can(auth, "customers", "view");
+  const canViewCatalog = can(auth, "catalog", "view") || can(auth, "service", "view");
 
-  const [opportunities, stages, eventCategories, employees, customers] =
+  const [opportunities, stages, eventCategories, employees, customers, machineProducts] =
     await Promise.all([
       listOpportunities(auth),
       listSystemConfigs(auth.company.id, "pipeline_stage"),
       listSystemConfigs(auth.company.id, "event_category"),
       listEmployees(auth.company.id),
       canViewCustomers ? listCustomers(auth) : Promise.resolve([]),
+      canViewCatalog
+        ? listProducts(auth, { productType: "machine" })
+        : Promise.resolve([]),
     ]);
 
   return (
@@ -54,10 +59,15 @@ export default async function CrmPipelinePage({
         eventCategories={eventCategories}
         employees={employees}
         customers={customers}
+        machineProducts={machineProducts}
         canCreate={can(auth, "crm", "create")}
         canEdit={can(auth, "crm", "edit")}
         canSchedule={can(auth, "calendar", "create")}
         canOverrideConflict={can(auth, "calendar", "override_conflict")}
+        canCreateHandoff={
+          can(auth, "service", "create") &&
+          (can(auth, "catalog", "create") || can(auth, "service", "create"))
+        }
         initialOppId={sp.opp ?? ""}
         openNewOnLoad={sp.new === "1"}
         defaultCustomerId={sp.customerId ?? ""}

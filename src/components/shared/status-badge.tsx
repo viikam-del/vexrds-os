@@ -13,6 +13,11 @@ const STATUS_TONE_MAP: Record<string, BadgeTone> = {
   lost: "rose",
   escalated: "rose",
   resolved: "emerald",
+  expiring_soon: "amber",
+  expired: "rose",
+  pending_install: "sky",
+  under_repair: "amber",
+  decommissioned: "slate",
 };
 
 export function StatusBadge({

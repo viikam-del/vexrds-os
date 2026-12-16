@@ -149,14 +149,14 @@ export interface ExecEventInput {
   end_at: string;
   primary_employee_id: string;
   conflict_override_reason: string | null;
-  participant_statuses: Array<{ employee_id: string; response_status: string }>;
+  participant_statuses: Array<{ employee_id: string; invite_status: string }>;
 }
 
 export interface ExecUnavailabilityInput {
   employee_id: string;
   start_at: string;
   end_at: string;
-  reason_type: string;
+  type: string;
 }
 
 export interface ExecTaskInput {
@@ -398,7 +398,7 @@ export function computeExecutiveReport(params: {
   const pendingConfirmations = activeEvents.reduce(
     (sum, ev) =>
       sum +
-      ev.participant_statuses.filter((p) => p.response_status === "pending")
+      ev.participant_statuses.filter((p) => p.invite_status === "pending")
         .length,
     0
   );

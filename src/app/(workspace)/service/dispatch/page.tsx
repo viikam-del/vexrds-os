@@ -33,6 +33,8 @@ export default async function ServiceDispatchPage() {
     listUnavailabilities(auth, { rangeStart, rangeEnd }),
   ]);
 
+  const todayIso = now.toISOString().slice(0, 10);
+
   return (
     <div>
       <PageHeader
@@ -49,6 +51,7 @@ export default async function ServiceDispatchPage() {
         visits={visits}
         employees={employees}
         unavailabilities={unavailabilities}
+        todayIso={todayIso}
         canOverrideConflict={can(auth, "calendar", "override_conflict")}
       />
     </div>

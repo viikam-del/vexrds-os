@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { z } from "zod";
 import type { AuthContext } from "@/core/auth/context";
 import { requirePermission } from "@/core/auth/context";
@@ -9,8 +10,10 @@ import {
   createAdminSupabaseClient,
   createServerSupabaseClient,
 } from "@/core/db/server";
+import { generateNextScopedCode } from "@/core/db/code-generator";
 import type {
   AttachmentRow,
+  CustomerShareLinkRow,
   ServiceReportRow,
   ServiceTicketRow,
   ServiceVisitRow,
@@ -34,6 +37,7 @@ import { rankEngineerCandidates } from "./dispatch";
 import { buildServiceReportPdf } from "./pdf-report";
 import type {
   addVisitPartSchema,
+  createShareLinkSchema,
   createTicketSchema,
   dispatchVisitSchema,
   generateReportSchema,
@@ -54,6 +58,8 @@ export interface ServiceTicketView extends ServiceTicketRow {
     machine_code: string;
     model_name: string;
     serial_number: string | null;
+    product_id?: string | null;
+    warranty_end_date?: string | null;
   } | null;
   primary_engineer: { id: string; full_name: string; designation: string } | null;
   supporters: Array<{ employee: { id: string; full_name: string } | null }>;
@@ -70,12 +76,14 @@ export interface ServiceVisitView extends ServiceVisitRow {
 
 async function generateTicketNumber(companyId: string): Promise<string> {
   const supabase = await createServerSupabaseClient();
-  const { count } = await supabase
-    .from("service_tickets")
-    .select("id", { count: "exact", head: true })
-    .eq("company_id", companyId);
   const year = new Date().getFullYear();
-  return `TKT-${year}-${String((count ?? 0) + 1).padStart(4, "0")}`;
+  return generateNextScopedCode(supabase, {
+    table: "service_tickets",
+    column: "ticket_number",
+    companyId,
+    prefix: `TKT-${year}`,
+    padLength: 4,
+  });
 }
 
 export async function listServiceTickets(
@@ -99,7 +107,7 @@ export async function listServiceTickets(
       customer:customers!service_tickets_customer_id_fkey (id, business_name, customer_code, primary_phone),
       contact:customer_contacts!service_tickets_contact_id_fkey (id, full_name, phones),
       location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1),
-      machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number),
+      machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number, product_id, warranty_end_date),
       primary_engineer:employees!service_tickets_primary_engineer_id_fkey (id, full_name, designation),
       supporters:ticket_supporters (
         employee:employees!ticket_supporters_employee_id_fkey (id, full_name)
@@ -153,7 +161,7 @@ export async function getServiceTicketDetail(
       customer:customers!service_tickets_customer_id_fkey (id, business_name, customer_code, primary_phone),
       contact:customer_contacts!service_tickets_contact_id_fkey (id, full_name, phones),
       location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1),
-      machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number),
+      machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number, product_id, warranty_end_date),
       primary_engineer:employees!service_tickets_primary_engineer_id_fkey (id, full_name, designation),
       supporters:ticket_supporters (
         employee:employees!ticket_supporters_employee_id_fkey (id, full_name)
@@ -475,6 +483,7 @@ export async function dispatchServiceVisit(
     description: ticket.problem_description,
     customerId: ticket.customer_id,
     serviceTicketId: ticket.id,
+    serviceVisitId: visit.id,
     locationText,
     startAt: input.scheduledStartAt,
     endAt: input.scheduledEndAt,
@@ -536,7 +545,7 @@ export async function listEngineerVisits(
         customer:customers!service_tickets_customer_id_fkey (id, business_name, customer_code, primary_phone),
         contact:customer_contacts!service_tickets_contact_id_fkey (id, full_name, phones),
         location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1),
-        machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number)
+        machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number, product_id, warranty_end_date)
       )
     `
     )
@@ -626,6 +635,8 @@ export async function updateVisitFieldProgress(
         input.customerConfirmed && !visit.customer_acknowledged_at
           ? nowIso
           : visit.customer_acknowledged_at,
+      customer_signature_data_url:
+        input.customerSignatureDataUrl ?? visit.customer_signature_data_url,
       client_sync_id: input.clientSyncId ?? visit.client_sync_id,
       updated_by: ctx.employee.id,
     })
@@ -644,10 +655,13 @@ export async function updateVisitFieldProgress(
   }
   if (input.visitStatus === "in_progress") {
     ticketPatch.status_code = "in_progress";
+    ticketPatch.resolved_at = null;
   } else if (input.visitStatus === "waiting_parts") {
     ticketPatch.status_code = "waiting_parts";
+    ticketPatch.resolved_at = null;
   } else if (input.visitStatus === "escalated") {
     ticketPatch.status_code = "escalated";
+    ticketPatch.resolved_at = null;
   } else if (input.visitStatus === "completed") {
     ticketPatch.status_code = "resolved";
     ticketPatch.resolved_at = ticket.resolved_at ?? nowIso;
@@ -657,6 +671,20 @@ export async function updateVisitFieldProgress(
     .from("service_tickets")
     .update(ticketPatch)
     .eq("id", ticket.id);
+
+  // Sync linked Central Calendar service event status on completion/cancellation
+  if (input.visitStatus === "completed" || input.visitStatus === "cancelled") {
+    await supabase
+      .from("calendar_events")
+      .update({
+        status: input.visitStatus,
+        updated_by: ctx.employee.id,
+      })
+      .eq("company_id", ctx.company.id)
+      .eq("service_ticket_id", ticket.id)
+      .eq("module_source", "service")
+      .eq("status", "scheduled");
+  }
 
   await logActivity(ctx, {
     action: `service_visit.${input.visitStatus}`,
@@ -679,6 +707,29 @@ export async function addVisitPartUsed(
   requirePermission(ctx, "service", "edit");
   const supabase = await createServerSupabaseClient();
 
+  const { data: visit } = await supabase
+    .from("service_visits")
+    .select("id")
+    .eq("id", input.visitId)
+    .eq("company_id", ctx.company.id)
+    .maybeSingle();
+
+  if (!visit) {
+    throw new NotFoundError("Service visit");
+  }
+
+  if (input.clientSyncId) {
+    const { data: existingSynced } = await supabase
+      .from("visit_parts_used")
+      .select("*")
+      .eq("company_id", ctx.company.id)
+      .eq("client_sync_id", input.clientSyncId)
+      .maybeSingle<VisitPartUsedRow>();
+    if (existingSynced) {
+      return existingSynced;
+    }
+  }
+
   const { data, error } = await supabase
     .from("visit_parts_used")
     .insert({
@@ -689,6 +740,7 @@ export async function addVisitPartUsed(
       part_number: input.partNumber || null,
       quantity: input.quantity,
       notes: input.notes || null,
+      ...(input.clientSyncId ? { client_sync_id: input.clientSyncId } : {}),
     })
     .select("*")
     .single<VisitPartUsedRow>();
@@ -696,6 +748,85 @@ export async function addVisitPartUsed(
   if (error || !data) {
     throw new Error(`Failed to add part used: ${error?.message ?? "Unknown error"}`);
   }
+
+  // Decrement catalog stock atomically when linked to a catalog SKU
+  if (input.productId) {
+    let prod: {
+      id: string;
+      sku: string;
+      name: string;
+      stock_qty: number;
+      reorder_level: number;
+      unit_of_measure: string;
+    } | null = null;
+
+    const { data: rpcRows, error: rpcErr } = await supabase.rpc(
+      "decrement_product_stock",
+      {
+        p_product_id: input.productId,
+        p_quantity: input.quantity,
+      }
+    );
+
+    if (!rpcErr && Array.isArray(rpcRows) && rpcRows[0]) {
+      prod = rpcRows[0] as unknown as typeof prod;
+    } else {
+      const { data: currentProd } = await supabase
+        .from("products")
+        .select("id, sku, name, stock_qty, reorder_level, unit_of_measure")
+        .eq("company_id", ctx.company.id)
+        .eq("id", input.productId)
+        .is("deleted_at", null)
+        .maybeSingle();
+
+      if (currentProd) {
+        const nextStock = Math.max(
+          0,
+          Number(currentProd.stock_qty ?? 0) - input.quantity
+        );
+        await supabase
+          .from("products")
+          .update({ stock_qty: nextStock, updated_by: ctx.employee.id })
+          .eq("company_id", ctx.company.id)
+          .eq("id", currentProd.id);
+        prod = {
+          id: currentProd.id,
+          sku: currentProd.sku,
+          name: currentProd.name,
+          stock_qty: nextStock,
+          reorder_level: Number(currentProd.reorder_level ?? 0),
+          unit_of_measure: currentProd.unit_of_measure,
+        };
+      }
+    }
+
+    if (prod && Number(prod.stock_qty ?? 0) <= Number(prod.reorder_level ?? 0)) {
+      const { data: rpcApprovers } = await supabase.rpc(
+        "list_company_approver_ids"
+      );
+      const recipients = Array.from(
+        new Set([
+          ctx.employee.id,
+          ...((rpcApprovers ?? []) as string[]),
+        ])
+      );
+      await Promise.all(
+        recipients.map((empId) =>
+          createNotification({
+            companyId: ctx.company.id,
+            recipientEmployeeId: empId,
+            type: "low_stock_alert",
+            title: `Low Spare Stock: ${prod.sku}`,
+            body: `${prod.name} has ${Number(prod.stock_qty)} ${prod.unit_of_measure} remaining (reorder at ${prod.reorder_level}).`,
+            entityType: "product",
+            entityId: prod.id,
+            actionUrl: `/catalog/${prod.id}`,
+          })
+        )
+      );
+    }
+  }
+
   return data;
 }
 
@@ -737,13 +868,13 @@ export async function generateAndArchiveServiceReport(
   const eng = visit.lead_engineer as { full_name: string; designation: string } | null;
   const parts = (visit.parts_used ?? []) as VisitPartUsedRow[];
 
-  const { count } = await supabase
-    .from("service_reports")
-    .select("id", { count: "exact", head: true })
-    .eq("company_id", ctx.company.id);
-  const reportNumber = `SR-${new Date().getFullYear()}-${String(
-    (count ?? 0) + 1
-  ).padStart(4, "0")}`;
+  const reportNumber = await generateNextScopedCode(supabase, {
+    table: "service_reports",
+    column: "report_number",
+    companyId: ctx.company.id,
+    prefix: `SR-${new Date().getFullYear()}`,
+    padLength: 4,
+  });
 
   const locStr = ticket.location
     ? [ticket.location.location_name, ticket.location.address_line1, ticket.location.city]
@@ -751,8 +882,15 @@ export async function generateAndArchiveServiceReport(
         .join(", ")
     : "Customer Site";
 
+  const companyContactParts = [
+    ctx.company.contact_email,
+    ctx.company.contact_phone,
+    ctx.company.address,
+  ].filter(Boolean);
+
   const pdfBytes = await buildServiceReportPdf({
     companyName: ctx.company.name,
+    companyContactLine: companyContactParts.join("  |  "),
     reportNumber,
     ticketNumber: ticket.ticket_number,
     visitNumber: visit.visit_number,
@@ -799,6 +937,7 @@ export async function generateAndArchiveServiceReport(
     recommendations: input.recommendations,
     customerAcknowledgedBy: visit.customer_acknowledged_by ?? "",
     customerFeedback: visit.customer_feedback ?? "",
+    customerSignatureDataUrl: visit.customer_signature_data_url ?? "",
   });
 
   const storagePath = `${ctx.company.id}/service_ticket/${ticket.id}/${reportNumber}.pdf`;
@@ -908,4 +1047,73 @@ export async function getServiceDashboardData(ctx: AuthContext) {
     visits: visitsRes.data ?? [],
     now: new Date(),
   });
+}
+
+export async function createCustomerShareLink(
+  ctx: AuthContext,
+  input: z.infer<typeof createShareLinkSchema>
+): Promise<{
+  link: CustomerShareLinkRow;
+  sharePath: string;
+}> {
+  requirePermission(ctx, "service", "view");
+  const supabase = await createServerSupabaseClient();
+
+  let customerId: string | null = null;
+  if (input.entityType === "service_visit_report") {
+    const { data: visit } = await supabase
+      .from("service_visits")
+      .select("id, ticket_id")
+      .eq("company_id", ctx.company.id)
+      .eq("id", input.entityId)
+      .maybeSingle<{ id: string; ticket_id: string }>();
+    if (!visit) throw new NotFoundError("Service visit");
+    const { data: ticket } = await supabase
+      .from("service_tickets")
+      .select("customer_id")
+      .eq("id", visit.ticket_id)
+      .maybeSingle<{ customer_id: string }>();
+    customerId = ticket?.customer_id ?? null;
+  } else {
+    const { data: ticket } = await supabase
+      .from("service_tickets")
+      .select("id, customer_id")
+      .eq("company_id", ctx.company.id)
+      .eq("id", input.entityId)
+      .maybeSingle<{ id: string; customer_id: string }>();
+    if (!ticket) throw new NotFoundError("Service ticket");
+    customerId = ticket.customer_id;
+  }
+
+  const token = crypto.randomBytes(24).toString("base64url");
+  const expiresAt = new Date(
+    Date.now() + (input.expiresInDays ?? 14) * 24 * 60 * 60 * 1000
+  ).toISOString();
+
+  const { data: link, error } = await supabase
+    .from("customer_share_links")
+    .insert({
+      company_id: ctx.company.id,
+      entity_type: input.entityType,
+      entity_id: input.entityId,
+      token,
+      expires_at: expiresAt,
+      created_by: ctx.employee.id,
+    })
+    .select("*")
+    .single<CustomerShareLinkRow>();
+
+  if (error || !link) {
+    throw new Error(`Failed to create customer share link: ${error?.message ?? "Unknown"}`);
+  }
+
+  await logActivity(ctx, {
+    action: "customer_share_link.created",
+    summary: `Generated external customer link for ${input.entityType.replace("_", " ")}`,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    customerId: customerId ?? undefined,
+  });
+
+  return { link, sharePath: `/share/${link.token}` };
 }

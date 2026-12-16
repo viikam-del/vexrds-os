@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs } from "@/components/ui/tabs";
+import { formatNumber } from "@/lib/utils";
 
 interface Props {
   bundle: ManagementIntelligenceBundle;
@@ -151,20 +152,20 @@ export function ManagementDashboardClient({
 
           <form
             onSubmit={applyCustomDates}
-            className="flex flex-wrap items-center gap-2"
+            className="flex w-full flex-wrap items-center gap-2 sm:w-auto"
           >
             <Input
               type="date"
               value={customFrom}
               onChange={(e) => setCustomFrom(e.target.value)}
-              className="h-8 w-36 text-xs"
+              className="min-w-0 flex-1 sm:h-8 sm:w-36 sm:flex-none sm:text-xs"
             />
             <span className="text-xs text-text-muted">to</span>
             <Input
               type="date"
               value={customTo}
               onChange={(e) => setCustomTo(e.target.value)}
-              className="h-8 w-36 text-xs"
+              className="min-w-0 flex-1 sm:h-8 sm:w-36 sm:flex-none sm:text-xs"
             />
             <Button type="submit" size="sm" variant="secondary">
               Apply
@@ -179,7 +180,7 @@ export function ManagementDashboardClient({
           <CardContent>
             <p className="text-xs text-text-muted">Active Pipeline Value</p>
             <p className="mt-1 text-xl font-semibold text-text-primary">
-              {currency} {report.crm.pipelineValue.toLocaleString()}
+              {currency} {formatNumber(report.crm.pipelineValue)}
             </p>
             <p className="mt-1 text-[11px] text-text-secondary">
               {report.crm.activeOpportunities} active deals · {report.crm.conversionRatePct}% win rate
@@ -190,7 +191,7 @@ export function ManagementDashboardClient({
           <CardContent>
             <p className="text-xs text-text-muted">Won Deals ({preset.toUpperCase()})</p>
             <p className="mt-1 text-xl font-semibold text-emerald-700">
-              {currency} {report.crm.wonValue.toLocaleString()}
+              {currency} {formatNumber(report.crm.wonValue)}
             </p>
             <p className="mt-1 text-[11px] text-text-secondary">
               {report.crm.wonCount} won · {report.crm.totalLeads} leads captured
@@ -406,7 +407,7 @@ export function ManagementDashboardClient({
                 <CardTitle>Urgent &amp; Unassigned Tickets Drill-Down</CardTitle>
                 <Link
                   href="/service/dispatch"
-                  className="text-xs font-medium text-brand-accent hover:underline"
+                  className="shrink-0 text-xs font-medium text-brand-accent hover:underline"
                 >
                   Open Dispatch
                 </Link>
@@ -421,10 +422,10 @@ export function ManagementDashboardClient({
                     <Link
                       key={t.id}
                       href={`/service/tickets?ticket=${t.id}`}
-                      className="flex items-center justify-between gap-3 rounded-md border border-border-default p-2.5 hover:bg-subtle/60"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-default p-2.5 hover:bg-subtle/60"
                     >
-                      <div className="min-w-0">
-                        <p className="font-mono font-semibold text-text-primary">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-mono font-semibold text-text-primary">
                           {t.ticket_number} ·{" "}
                           <span className="font-sans">{t.customer_name}</span>
                         </p>
@@ -444,7 +445,7 @@ export function ManagementDashboardClient({
                 <CardTitle>Warranties Expiring Within 30 Days</CardTitle>
                 <Link
                   href="/machines"
-                  className="text-xs font-medium text-brand-accent hover:underline"
+                  className="shrink-0 text-xs font-medium text-brand-accent hover:underline"
                 >
                   Machine Registry
                 </Link>
@@ -459,16 +460,20 @@ export function ManagementDashboardClient({
                     <Link
                       key={m.id}
                       href={`/machines/${m.id}`}
-                      className="flex items-center justify-between gap-3 rounded-md border border-border-default p-2.5 hover:bg-subtle/60"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-default p-2.5 hover:bg-subtle/60"
                     >
-                      <div>
-                        <p className="font-mono font-semibold text-text-primary">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-mono font-semibold text-text-primary">
                           {m.machine_code} ·{" "}
                           <span className="font-sans">{m.model_name}</span>
                         </p>
-                        <p className="text-text-muted">{m.customer_name}</p>
+                        <p className="truncate text-text-muted">
+                          {m.customer_name}
+                        </p>
                       </div>
-                      <Badge tone="amber">Ends {m.warranty_end_date}</Badge>
+                      <Badge tone="amber" className="shrink-0">
+                        Ends {m.warranty_end_date}
+                      </Badge>
                     </Link>
                   ))
                 )}
@@ -504,7 +509,7 @@ export function ManagementDashboardClient({
                         {s.stageCode.replace(/_/g, " ")} ({s.count})
                       </span>
                       <span className="font-mono text-text-secondary">
-                        {currency} {s.value.toLocaleString()}
+                        {currency} {formatNumber(s.value)}
                       </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-subtle">

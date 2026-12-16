@@ -6,6 +6,7 @@ import {
   createAdminSupabaseClient,
   createServerSupabaseClient,
 } from "@/core/db/server";
+import { generateNextScopedCode } from "@/core/db/code-generator";
 import type {
   AuditLogRow,
   CapabilityRow,
@@ -41,7 +42,6 @@ export async function listEmployees(
     .select(
       `
       *,
-      reporting_manager:employees!employees_reporting_manager_id_fkey (id, full_name),
       employee_roles (role:roles (id, code, name)),
       employee_capabilities (capability:capabilities (id, code, name))
     `
@@ -60,9 +60,21 @@ export async function listEmployees(
     );
   }
 
-  const { data, error } = await query;
+  const [{ data, error }, { data: allNames }] = await Promise.all([
+    query,
+    supabase
+      .from("employees")
+      .select("id, full_name")
+      .eq("company_id", companyId)
+      .is("deleted_at", null),
+  ]);
   if (error) {
     throw new Error(`Failed to fetch employees: ${error.message}`);
+  }
+
+  const managerLookup = new Map<string, { id: string; full_name: string }>();
+  for (const m of (allNames ?? []) as Array<{ id: string; full_name: string }>) {
+    managerLookup.set(m.id, { id: m.id, full_name: m.full_name });
   }
 
   return ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
@@ -72,12 +84,13 @@ export async function listEmployees(
     const capJoins = (row.employee_capabilities ?? []) as Array<{
       capability: { id: string; code: string; name: string } | null;
     }>;
+    const empRow = row as unknown as EmployeeRow;
 
     return {
-      ...(row as unknown as EmployeeRow),
-      reporting_manager:
-        (row.reporting_manager as { id: string; full_name: string } | null) ??
-        null,
+      ...empRow,
+      reporting_manager: empRow.reporting_manager_id
+        ? (managerLookup.get(empRow.reporting_manager_id) ?? null)
+        : null,
       roles: roleJoins.map((r) => r.role).filter(Boolean) as Array<{
         id: string;
         code: string;
@@ -209,11 +222,13 @@ export async function upsertSystemConfig(
 
 async function generateEmployeeCode(companyId: string): Promise<string> {
   const supabase = await createServerSupabaseClient();
-  const { count } = await supabase
-    .from("employees")
-    .select("id", { count: "exact", head: true })
-    .eq("company_id", companyId);
-  return `EMP-${String((count ?? 0) + 1).padStart(3, "0")}`;
+  return generateNextScopedCode(supabase, {
+    table: "employees",
+    column: "employee_code",
+    companyId,
+    prefix: "EMP",
+    padLength: 3,
+  });
 }
 
 export async function inviteEmployee(

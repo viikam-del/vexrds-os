@@ -24,6 +24,7 @@ import {
   getNavigationGroups,
 } from "./nav-config";
 import { NotificationsDrawer } from "./notifications-drawer";
+import { QuickCreateModal, type QuickCreateMode } from "./quick-create-modal";
 import { UniversalSearchModal } from "./universal-search-modal";
 
 interface AppShellProps {
@@ -47,7 +48,16 @@ export function AppShell({
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [notificationsOpen, setNotificationsOpen] = React.useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = React.useState(false);
+  const [quickCreateMode, setQuickCreateMode] =
+    React.useState<QuickCreateMode>(null);
   const [unreadCount, setUnreadCount] = React.useState(initialUnreadCount);
+  const [navTarget, setNavTarget] = React.useState<string | null>(null);
+  const isNavigating = navTarget !== null && navTarget !== pathname;
+
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setNavTarget(null), 0);
+    return () => window.clearTimeout(t);
+  }, [pathname]);
 
   const navGroups = React.useMemo(
     () => getNavigationGroups(auth.permissions),
@@ -72,8 +82,7 @@ export function AppShell({
   async function handleSignOut() {
     const supabase = createBrowserSupabaseClient();
     await supabase.auth.signOut();
-    router.push("/login");
-    router.refresh();
+    window.location.href = "/login";
   }
 
   const canCreateCustomer = hasPermission(auth.permissions, "customers", "create");
@@ -87,20 +96,37 @@ export function AppShell({
   const canCreateKb =
     canCreateCatalog || hasPermission(auth.permissions, "service", "edit");
 
+  const EXACT_MATCH_ROUTES = new Set([
+    "/",
+    "/crm",
+    "/service",
+    "/admin",
+    "/management",
+  ]);
+
   function isActivePath(href: string): boolean {
-    if (href === "/") return pathname === "/";
-    return pathname === href || pathname.startsWith(`${href}/`);
+    const current = isNavigating && navTarget ? navTarget : pathname;
+    if (EXACT_MATCH_ROUTES.has(href)) return current === href;
+    return current === href || current.startsWith(`${href}/`);
   }
 
   const sidebarNavContent = (isCompact: boolean) => (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center justify-between border-b border-border-default px-3.5">
-        <Link href="/" className="flex items-center gap-2.5 min-w-0">
+      <div className="flex h-14 items-center justify-between gap-2 border-b border-border-default px-3.5">
+        <Link
+          href="/"
+          prefetch={false}
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setNavTarget("/");
+          }}
+          className="flex min-w-0 flex-1 items-center gap-2.5"
+        >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-primary text-xs font-bold text-white">
             CO
           </div>
           {!isCompact ? (
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-text-primary">
                 {auth.company.name}
               </p>
@@ -110,8 +136,16 @@ export function AppShell({
         </Link>
         <button
           type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="shrink-0 rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary lg:hidden cursor-pointer"
+          aria-label="Close navigation menu"
+        >
+          <X className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
           onClick={() => setCollapsed((c) => !c)}
-          className="hidden rounded-md p-1 text-text-muted hover:bg-subtle hover:text-text-primary lg:inline-flex cursor-pointer"
+          className="hidden shrink-0 rounded-md p-1 text-text-muted hover:bg-subtle hover:text-text-primary lg:inline-flex cursor-pointer"
           aria-label={isCompact ? "Expand sidebar" : "Collapse sidebar"}
         >
           {isCompact ? (
@@ -138,7 +172,14 @@ export function AppShell({
                   <Link
                     key={item.id}
                     href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
+                    prefetch={false}
+                    onMouseEnter={() => router.prefetch(item.href)}
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      if (item.href !== pathname) {
+                        setNavTarget(item.href);
+                      }
+                    }}
                     title={isCompact ? item.label : undefined}
                     className={cn(
                       "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
@@ -217,29 +258,21 @@ export function AppShell({
             className="fixed inset-0 bg-slate-950/40"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 h-full w-64 bg-surface shadow-xl">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="absolute right-3 top-3.5 rounded p-1 text-text-muted hover:bg-subtle"
-              aria-label="Close navigation menu"
-            >
-              <X className="h-4 w-4" />
-            </button>
+          <aside className="relative z-10 h-full w-72 max-w-[85vw] bg-surface pb-[env(safe-area-inset-bottom)] shadow-xl">
             {sidebarNavContent(false)}
           </aside>
         </div>
       ) : null}
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col pb-16 lg:pb-0">
+      <div className="flex min-w-0 flex-1 flex-col pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border-default bg-surface/95 px-4 backdrop-blur-xs sm:px-6">
-          <div className="flex items-center gap-2.5">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border-default bg-surface/95 px-3 backdrop-blur-xs sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="rounded-md p-1.5 text-text-secondary hover:bg-subtle lg:hidden cursor-pointer"
+              className="shrink-0 rounded-md p-2 text-text-secondary hover:bg-subtle lg:hidden cursor-pointer"
               aria-label="Open navigation"
             >
               <Menu className="h-5 w-5" />
@@ -248,11 +281,11 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="flex h-9 w-48 items-center justify-between gap-2 rounded-md border border-border-default bg-canvas px-3 text-xs text-text-muted transition-colors hover:border-border-strong sm:w-72 cursor-pointer"
+              className="flex h-10 min-w-0 flex-1 max-w-72 items-center justify-between gap-2 rounded-md border border-border-default bg-canvas px-3 text-xs text-text-muted transition-colors hover:border-border-strong sm:h-9 cursor-pointer"
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Search customers, team...</span>
+                <span className="truncate">Search...</span>
               </span>
               <kbd className="hidden rounded border border-border-default bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text-muted sm:inline">
                 Ctrl K
@@ -299,31 +332,40 @@ export function AppShell({
                         </Link>
                       ) : null}
                       {canCreateTask ? (
-                        <Link
-                          href="/tasks?new=1"
-                          onClick={() => setQuickCreateOpen(false)}
-                          className="block rounded-md px-3 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickCreateOpen(false);
+                            setQuickCreateMode("task");
+                          }}
+                          className="block w-full rounded-md px-3 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
                         >
                           New Task
-                        </Link>
+                        </button>
                       ) : null}
                       {canCreateLead ? (
-                        <Link
-                          href="/crm/leads?new=1"
-                          onClick={() => setQuickCreateOpen(false)}
-                          className="block rounded-md px-3 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickCreateOpen(false);
+                            setQuickCreateMode("lead");
+                          }}
+                          className="block w-full rounded-md px-3 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
                         >
                           New Lead
-                        </Link>
+                        </button>
                       ) : null}
                       {canCreateTicket ? (
-                        <Link
-                          href="/service/tickets?new=1"
-                          onClick={() => setQuickCreateOpen(false)}
-                          className="block rounded-md px-3 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickCreateOpen(false);
+                            setQuickCreateMode("ticket");
+                          }}
+                          className="block w-full rounded-md px-3 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
                         >
                           New Service Ticket
-                        </Link>
+                        </button>
                       ) : null}
                       {canCreateMachine ? (
                         <Link
@@ -383,14 +425,19 @@ export function AppShell({
           </div>
         </header>
 
+        {/* Top Navigation Progress Bar */}
+        {isNavigating ? (
+          <div className="fixed inset-x-0 top-0 z-50 h-0.5 bg-brand-accent animate-pulse" />
+        ) : null}
+
         {/* Main Workspace Canvas */}
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6">
+        <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 overflow-x-clip px-4 py-6 sm:px-6">
           {children}
         </main>
       </div>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 flex h-14 items-center justify-around border-t border-border-default bg-surface px-2 lg:hidden">
+      <nav className="fixed bottom-0 left-0 right-0 z-30 flex min-h-14 items-center justify-around border-t border-border-default bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs lg:hidden">
         {mobileBottomItems.map((item) => {
           const Icon = item.icon;
           const active = isActivePath(item.href);
@@ -398,8 +445,14 @@ export function AppShell({
             <Link
               key={item.id}
               href={item.href}
+              prefetch={false}
+              onClick={() => {
+                if (item.href !== pathname) {
+                  setNavTarget(item.href);
+                }
+              }}
               className={cn(
-                "flex flex-col items-center justify-center gap-0.5 px-3 py-1 text-[11px] font-medium",
+                "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium",
                 active ? "text-brand-accent" : "text-text-muted"
               )}
             >
@@ -413,6 +466,11 @@ export function AppShell({
       <UniversalSearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
+      />
+      <QuickCreateModal
+        mode={quickCreateMode}
+        currentEmployeeId={auth.employee.id}
+        onClose={() => setQuickCreateMode(null)}
       />
       <NotificationsDrawer
         open={notificationsOpen}

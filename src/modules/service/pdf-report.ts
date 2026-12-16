@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 export interface ServiceReportPdfPayload {
   companyName: string;
+  companyContactLine?: string;
   reportNumber: string;
   ticketNumber: string;
   visitNumber: number;
@@ -27,6 +28,7 @@ export interface ServiceReportPdfPayload {
   recommendations: string;
   customerAcknowledgedBy: string;
   customerFeedback: string;
+  customerSignatureDataUrl?: string;
 }
 
 function wrapText(text: string, maxChars = 88): string[] {
@@ -143,7 +145,17 @@ export async function buildServiceReportPdf(
     font: bold,
     color: rgb(0.15, 0.39, 0.92),
   });
-  y -= 18;
+  if (payload.companyContactLine) {
+    y -= 14;
+    page.drawText(payload.companyContactLine, {
+      x: margin,
+      y,
+      size: 8.5,
+      font,
+      color: rgb(0.39, 0.45, 0.55),
+    });
+  }
+  y -= 16;
   page.drawText(
     `Report: ${payload.reportNumber}   |   Ticket: ${payload.ticketNumber}   |   Visit #${payload.visitNumber}`,
     {
@@ -237,6 +249,45 @@ export async function buildServiceReportPdf(
   );
   drawKeyValue("Generated At", payload.generatedAt, 260);
   y -= 28;
+  if (payload.customerSignatureDataUrl?.startsWith("data:image/png;base64,")) {
+    try {
+      const base64 = payload.customerSignatureDataUrl.replace(
+        /^data:image\/png;base64,/,
+        ""
+      );
+      const pngBytes = Buffer.from(base64, "base64");
+      const pngImage = await doc.embedPng(pngBytes);
+      ensureSpace(84);
+      const sigWidth = 170;
+      const sigHeight = 56;
+      page.drawText("CUSTOMER SIGNATURE", {
+        x: margin,
+        y,
+        size: 7.5,
+        font: bold,
+        color: rgb(0.45, 0.5, 0.58),
+      });
+      y -= 6;
+      page.drawRectangle({
+        x: margin,
+        y: y - sigHeight,
+        width: sigWidth,
+        height: sigHeight,
+        borderColor: rgb(0.82, 0.86, 0.91),
+        borderWidth: 0.75,
+        color: rgb(0.99, 0.995, 1),
+      });
+      page.drawImage(pngImage, {
+        x: margin + 6,
+        y: y - sigHeight + 4,
+        width: sigWidth - 12,
+        height: sigHeight - 8,
+      });
+      y -= sigHeight + 14;
+    } catch {
+      // Ignore malformed PNG payload so PDF generation never fails
+    }
+  }
   if (payload.customerFeedback) {
     drawBlock("Customer Feedback", payload.customerFeedback);
   }

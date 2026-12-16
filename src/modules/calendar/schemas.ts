@@ -11,6 +11,7 @@ export const createCalendarEventSchema = z
     customerId: z.string().uuid().nullable().optional(),
     opportunityId: z.string().uuid().nullable().optional(),
     serviceTicketId: z.string().uuid().nullable().optional(),
+    serviceVisitId: z.string().uuid().nullable().optional(),
     locationText: z.string().trim().max(240).optional().default(""),
     startAt: z.string().datetime({ offset: true }),
     endAt: z.string().datetime({ offset: true }),
@@ -19,6 +20,8 @@ export const createCalendarEventSchema = z
     priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
     reminderMinutes: z.number().int().min(0).max(10080).nullable().default(30),
     conflictOverrideReason: z.string().trim().max(500).optional().default(""),
+    recurrenceRule: z.enum(["none", "weekly", "monthly"]).optional().default("none"),
+    recurrenceCount: z.number().int().min(1).max(12).optional().default(1),
   })
   .refine((data) => new Date(data.endAt) > new Date(data.startAt), {
     message: "End time must be after start time.",

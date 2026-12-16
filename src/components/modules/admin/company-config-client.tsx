@@ -5,6 +5,7 @@ import { Plus, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { CompanyRow, SystemConfigRow } from "@/core/db/types";
 import {
+  seedDemoDataAction,
   updateCompanyProfileAction,
   upsertSystemConfigAction,
 } from "@/modules/admin/actions";
@@ -51,6 +52,17 @@ export function CompanyConfigClient({
 
   const [activeType, setActiveType] = React.useState(CONFIG_TYPES[0].code);
   const [addOpen, setAddOpen] = React.useState(false);
+  const [seeding, setSeeding] = React.useState(false);
+  const [seedMsg, setSeedMsg] = React.useState<string | null>(null);
+
+  async function handleSeedDemo() {
+    setSeeding(true);
+    setSeedMsg(null);
+    const res = await seedDemoDataAction();
+    setSeeding(false);
+    setSeedMsg(res.ok ? res.data.summary : `Error: ${res.error}`);
+    if (res.ok) router.refresh();
+  }
 
   async function handleSaveCompany(e: React.FormEvent) {
     e.preventDefault();
@@ -166,6 +178,32 @@ export function CompanyConfigClient({
           </form>
         </CardContent>
       </Card>
+
+      {canEdit ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Sample Printing Company Onboarding Data</CardTitle>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={seeding}
+              onClick={handleSeedDemo}
+            >
+              {seeding ? "Seeding Workspace..." : "Seed Sample Team & Demo Data"}
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs text-text-secondary">
+            <p>
+              Idempotently populates 9 team member profiles (Ops, Sales, Head Engineer, Field Engineers), DTF/UV/Sublimation products with spare parts stock, customers, machines, AMC contract, tickets, calendar event, and KB error-code SOPs. Safe to click even if partial data exists.
+            </p>
+            {seedMsg ? (
+              <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-blue-900">
+                {seedMsg}
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>

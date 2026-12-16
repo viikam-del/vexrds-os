@@ -4,9 +4,13 @@ import { requirePermission } from "@/core/auth/context";
 import { hasPermission } from "@/core/auth/permissions";
 import { logActivity } from "@/core/activity/activity-service";
 import { writeAuditLog } from "@/core/audit/audit-service";
-import { createAdminSupabaseClient, createServerSupabaseClient } from "@/core/db/server";
+import { createServerSupabaseClient } from "@/core/db/server";
 import type { ApprovalRequestRow } from "@/core/db/types";
-import { NotFoundError, PermissionError } from "@/core/errors/app-error";
+import {
+  NotFoundError,
+  PermissionError,
+  ValidationError,
+} from "@/core/errors/app-error";
 import { createNotification } from "@/core/notifications/notification-service";
 import type { createApprovalRequestSchema, decideApprovalSchema } from "./schemas";
 
@@ -74,39 +78,11 @@ export async function createApprovalRequest(
     throw new Error(`Failed to submit approval request: ${error?.message ?? "Unknown error"}`);
   }
 
-  // Notify managers / reporting manager if configured
-  const adminDb = createAdminSupabaseClient();
-  const { data: managers } = await adminDb
-    .from("employees")
-    .select(
-      "id, employee_roles!inner(role:roles!inner(role_permissions!inner(permission:permissions!inner(module, action))))"
-    )
-    .eq("company_id", ctx.company.id)
-    .eq("status", "active")
-    .is("deleted_at", null);
-
-  const approverIds = new Set<string>();
-  for (const row of (managers ?? []) as unknown as Array<{
-    id: string;
-    employee_roles: Array<{
-      role: {
-        role_permissions: Array<{
-          permission: { module: string; action: string };
-        }>;
-      };
-    }>;
-  }>) {
-    const canApp = row.employee_roles?.some((er) =>
-      er.role?.role_permissions?.some(
-        (rp) =>
-          rp.permission?.module === "admin" &&
-          rp.permission?.action === "approve"
-      )
-    );
-    if (canApp && row.id !== ctx.employee.id) {
-      approverIds.add(row.id);
-    }
-  }
+  // Discover active approvers via SECURITY INVOKER RPC (no service role key needed)
+  const { data: rpcApprovers } = await supabase.rpc("list_company_approver_ids");
+  const approverIds = new Set<string>(
+    ((rpcApprovers ?? []) as string[]).filter((id) => id !== ctx.employee.id)
+  );
 
   await Promise.all([
     ...Array.from(approverIds).map((empId) =>
@@ -158,6 +134,12 @@ export async function decideApprovalRequest(
     throw new NotFoundError("Approval request");
   }
 
+  if (existing.status !== "pending") {
+    throw new ValidationError(
+      `This approval request has already been ${existing.status}.`
+    );
+  }
+
   if (input.decision === "cancelled") {
     if (
       existing.requested_by !== ctx.employee.id &&
@@ -180,11 +162,116 @@ export async function decideApprovalRequest(
     })
     .eq("company_id", ctx.company.id)
     .eq("id", existing.id)
+    .eq("status", "pending")
     .select("*")
     .single<ApprovalRequestRow>();
 
   if (error || !updated) {
     throw new Error(`Failed to update approval request: ${error?.message ?? "Unknown error"}`);
+  }
+
+  let notificationActionUrl: string | null = null;
+
+  if (
+    existing.request_type === "conflict_override" &&
+    input.decision === "approved" &&
+    typeof existing.payload?.startAt === "string" &&
+    typeof existing.payload?.endAt === "string" &&
+    typeof existing.payload?.primaryEmployeeId === "string"
+  ) {
+    const { data: alreadyCreated } = await supabase
+      .from("calendar_events")
+      .select("id")
+      .eq("company_id", ctx.company.id)
+      .eq("id", existing.entity_id)
+      .maybeSingle();
+
+    if (!alreadyCreated) {
+      const supportingIds = Array.isArray(existing.payload?.supportingIds)
+        ? (existing.payload.supportingIds as unknown[]).filter(
+            (id): id is string =>
+              typeof id === "string" &&
+              id !== existing.payload.primaryEmployeeId
+          )
+        : [];
+      const eventTitle =
+        typeof existing.payload?.title === "string" &&
+        existing.payload.title.trim()
+          ? existing.payload.title.trim()
+          : "Approved Schedule Event";
+      const priority =
+        typeof existing.payload?.priority === "string" &&
+        ["low", "medium", "high", "urgent"].includes(existing.payload.priority)
+          ? (existing.payload.priority as "low" | "medium" | "high" | "urgent")
+          : "medium";
+      const reminderMinutes =
+        typeof existing.payload?.reminderMinutes === "number" &&
+        Number.isFinite(existing.payload.reminderMinutes)
+          ? existing.payload.reminderMinutes
+          : 30;
+
+      const { data: createdEvent } = await supabase
+        .from("calendar_events")
+        .insert({
+          id: existing.entity_id,
+          company_id: ctx.company.id,
+          title: eventTitle,
+          category_code:
+            typeof existing.payload?.categoryCode === "string"
+              ? existing.payload.categoryCode
+              : "sales_meeting",
+          module_source: "calendar",
+          description:
+            typeof existing.payload?.description === "string" &&
+            existing.payload.description.trim()
+              ? existing.payload.description.trim()
+              : null,
+          customer_id:
+            typeof existing.payload?.customerId === "string" &&
+            existing.payload.customerId
+              ? existing.payload.customerId
+              : null,
+          location_text:
+            typeof existing.payload?.locationText === "string" &&
+            existing.payload.locationText.trim()
+              ? existing.payload.locationText.trim()
+              : null,
+          start_at: existing.payload.startAt,
+          end_at: existing.payload.endAt,
+          primary_employee_id: existing.payload.primaryEmployeeId,
+          priority,
+          reminder_minutes: reminderMinutes,
+          status: "scheduled",
+          conflict_override_reason: existing.reason,
+          conflict_overridden_by: ctx.employee.id,
+          created_by: existing.requested_by,
+          updated_by: ctx.employee.id,
+        })
+        .select("id")
+        .single<{ id: string }>();
+
+      if (createdEvent) {
+        notificationActionUrl = `/calendar?event=${createdEvent.id}`;
+        await supabase.from("event_participants").insert([
+          {
+            event_id: createdEvent.id,
+            employee_id: existing.payload.primaryEmployeeId,
+            role_type: "primary",
+            invite_status: "accepted",
+            responded_at: nowIso,
+          },
+          ...supportingIds.map((empId) => ({
+            event_id: createdEvent.id,
+            employee_id: empId,
+            role_type: "supporting",
+            invite_status: "pending",
+            responded_at: null,
+          })),
+        ]);
+      }
+    } else {
+      notificationActionUrl = `/calendar?event=${alreadyCreated.id}`;
+    }
   }
 
   await Promise.all([
@@ -197,6 +284,7 @@ export async function decideApprovalRequest(
           body: input.decisionNote || existing.reason,
           entityType: existing.entity_type,
           entityId: existing.entity_id,
+          actionUrl: notificationActionUrl,
         })
       : Promise.resolve(),
     logActivity(ctx, {

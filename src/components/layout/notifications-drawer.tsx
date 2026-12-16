@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createBrowserSupabaseClient } from "@/core/db/client";
 import type { NotificationRow } from "@/core/db/types";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { formatDateTime } from "@/lib/utils";
 
 interface NotificationsDrawerProps {
@@ -24,6 +25,7 @@ export function NotificationsDrawer({
   onUnreadCountChange,
 }: NotificationsDrawerProps) {
   const router = useRouter();
+  const { toast } = useToast();
   const [items, setItems] = React.useState<NotificationRow[]>(initialItems);
   const [filter, setFilter] = React.useState<"all" | "unread">("all");
 
@@ -70,8 +72,19 @@ export function NotificationsDrawer({
             table: "notifications",
             filter: `recipient_employee_id=eq.${employeeId}`,
           },
-          () => {
+          (payload) => {
             refreshInbox();
+            if (payload.eventType === "INSERT" && payload.new) {
+              const row = payload.new as Partial<NotificationRow>;
+              if (row.title) {
+                toast({
+                  tone: "info",
+                  title: row.title,
+                  description: row.body ?? undefined,
+                  href: row.action_url ?? undefined,
+                });
+              }
+            }
           }
         )
         .subscribe();
@@ -82,7 +95,7 @@ export function NotificationsDrawer({
     } catch {
       return undefined;
     }
-  }, [employeeId, refreshInbox]);
+  }, [employeeId, refreshInbox, toast]);
 
   async function markRead(notificationId: string, isRead: boolean) {
     const res = await fetch("/api/notifications", {

@@ -55,6 +55,7 @@ export const updateVisitFieldSchema = z.object({
   customerFeedback: z.string().trim().max(2000).optional(),
   customerConfirmed: z.boolean().optional(),
   customerAcknowledgedBy: z.string().trim().max(140).optional(),
+  customerSignatureDataUrl: z.string().max(500_000).optional(),
   clientSyncId: z.string().uuid().optional(),
 });
 
@@ -65,10 +66,17 @@ export const addVisitPartSchema = z.object({
   partNumber: z.string().trim().max(80).optional().default(""),
   quantity: z.number().positive("Quantity must be greater than 0"),
   notes: z.string().trim().max(500).optional().default(""),
+  clientSyncId: z.string().uuid().optional(),
 });
 
 export const generateReportSchema = z.object({
   visitId: z.string().uuid(),
   resolutionStatus: z.string().trim().min(2).max(100),
   recommendations: z.string().trim().max(3000).optional().default(""),
+});
+
+export const createShareLinkSchema = z.object({
+  entityType: z.enum(["service_visit_report", "service_ticket"]),
+  entityId: z.string().uuid(),
+  expiresInDays: z.number().int().min(1).max(90).optional().default(14),
 });

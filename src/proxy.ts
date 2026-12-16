@@ -5,7 +5,9 @@ const PUBLIC_PATHS = [
   "/login",
   "/auth/callback",
   "/auth/accept-invite",
+  "/share",
   "/api/health",
+  "/api/cron",
   "/manifest.webmanifest",
   "/sw.js",
 ];
@@ -30,6 +32,25 @@ export async function proxy(request: NextRequest) {
     }
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("setup", "env_missing");
+    return NextResponse.redirect(loginUrl);
+  }
+
+  const hasAuthCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith("sb-") && c.name.includes("auth-token"));
+
+  if (!hasAuthCookie) {
+    if (isPublicPath(pathname)) {
+      return NextResponse.next();
+    }
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    }
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -60,11 +81,17 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let userId: string | null = null;
+  try {
+    const { data, error } = await supabase.auth.getClaims();
+    if (!error && data?.claims?.sub) {
+      userId = data.claims.sub;
+    }
+  } catch {
+    userId = null;
+  }
 
-  if (!user && !isPublicPath(pathname)) {
+  if (!userId && !isPublicPath(pathname)) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
         { error: "Authentication required" },
@@ -76,7 +103,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && pathname === "/login") {
+  if (userId && pathname === "/login") {
     return NextResponse.redirect(new URL("/", request.url));
   }
 

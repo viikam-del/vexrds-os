@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { z } from "zod";
 import type { AuthContext } from "@/core/auth/context";
 import { requirePermission } from "@/core/auth/context";
@@ -21,6 +22,7 @@ import {
   type ExistingUnavailabilitySlot,
   type ScheduleConflict,
 } from "./conflict-check";
+import { expandRecurrenceSeries } from "./recurrence";
 import type {
   createCalendarEventSchema,
   createUnavailabilitySchema,
@@ -231,7 +233,13 @@ export async function checkEmployeeConflicts(
 
 export async function createCalendarEvent(
   ctx: AuthContext,
-  input: z.infer<typeof createCalendarEventSchema>
+  input: Omit<
+    z.infer<typeof createCalendarEventSchema>,
+    "recurrenceRule" | "recurrenceCount"
+  > & {
+    recurrenceRule?: "none" | "weekly" | "monthly";
+    recurrenceCount?: number;
+  }
 ): Promise<CalendarEventRow> {
   requirePermission(ctx, "calendar", "create");
 
@@ -249,20 +257,34 @@ export async function createCalendarEvent(
     throw new PermissionError("calendar", "assign");
   }
 
-  const conflicts = await checkEmployeeConflicts(ctx, {
-    employeeIds: allEmployees,
+  const recurrenceRule = input.recurrenceRule ?? "none";
+  const occurrences = expandRecurrenceSeries({
     startAt: input.startAt,
     endAt: input.endAt,
+    recurrenceRule,
+    recurrenceCount: input.recurrenceCount ?? 1,
   });
+
+  const allConflicts: ScheduleConflict[] = [];
+  for (const occ of occurrences) {
+    const c = await checkEmployeeConflicts(ctx, {
+      employeeIds: allEmployees,
+      startAt: occ.startAt,
+      endAt: occ.endAt,
+    });
+    allConflicts.push(...c);
+  }
 
   let overrideReason: string | null = null;
   let overriddenBy: string | null = null;
 
-  if (conflicts.length > 0) {
+  if (allConflicts.length > 0) {
     if (!input.conflictOverrideReason?.trim()) {
       throw new ConflictError(
-        `Scheduling conflict detected for ${conflicts.map((c) => c.employeeName).join(", ")}.`,
-        { conflicts }
+        `Scheduling conflict detected for ${Array.from(
+          new Set(allConflicts.map((c) => c.employeeName))
+        ).join(", ")}.`,
+        { conflicts: allConflicts }
       );
     }
     if (!hasPermission(ctx.permissions, "calendar", "override_conflict")) {
@@ -272,57 +294,71 @@ export async function createCalendarEvent(
     overriddenBy = ctx.employee.id;
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data: created, error } = await supabase
-    .from("calendar_events")
-    .insert({
-      company_id: ctx.company.id,
-      title: input.title,
-      category_code: input.categoryCode,
-      module_source: input.moduleSource,
-      description: input.description || null,
-      customer_id: input.customerId ?? null,
-      opportunity_id: input.opportunityId ?? null,
-      service_ticket_id: input.serviceTicketId ?? null,
-      location_text: input.locationText || null,
-      start_at: input.startAt,
-      end_at: input.endAt,
-      primary_employee_id: input.primaryEmployeeId,
-      priority: input.priority,
-      reminder_minutes: input.reminderMinutes,
-      status: "scheduled",
-      conflict_override_reason: overrideReason,
-      conflict_overridden_by: overriddenBy,
-      created_by: ctx.employee.id,
-      updated_by: ctx.employee.id,
-    })
-    .select("*")
-    .single<CalendarEventRow>();
+  const recurrenceGroupId =
+    recurrenceRule !== "none" && occurrences.length > 1
+      ? crypto.randomUUID()
+      : null;
 
-  if (error || !created) {
+  const supabase = await createServerSupabaseClient();
+  const { data: createdList, error } = await supabase
+    .from("calendar_events")
+    .insert(
+      occurrences.map((occ) => ({
+        company_id: ctx.company.id,
+        title: input.title,
+        category_code: input.categoryCode,
+        module_source: input.moduleSource,
+        description: input.description || null,
+        customer_id: input.customerId ?? null,
+        opportunity_id: input.opportunityId ?? null,
+        service_ticket_id: input.serviceTicketId ?? null,
+        service_visit_id: input.serviceVisitId ?? null,
+        location_text: input.locationText || null,
+        start_at: occ.startAt,
+        end_at: occ.endAt,
+        primary_employee_id: input.primaryEmployeeId,
+        priority: input.priority,
+        reminder_minutes: input.reminderMinutes,
+        status: "scheduled" as const,
+        conflict_override_reason: overrideReason,
+        conflict_overridden_by: overriddenBy,
+        recurrence_rule: recurrenceRule,
+        recurrence_group_id: recurrenceGroupId,
+        created_by: ctx.employee.id,
+        updated_by: ctx.employee.id,
+      }))
+    )
+    .select("*")
+    .returns<CalendarEventRow[]>();
+
+  const created = createdList?.[0];
+  if (error || !created || !createdList) {
     throw new Error(
       `Failed to create calendar event: ${error?.message ?? "Unknown error"}`
     );
   }
 
-  const participantRows = [
+  const nowResponded = new Date().toISOString();
+  const participantRows = createdList.flatMap((ev) => [
     {
-      event_id: created.id,
+      event_id: ev.id,
       employee_id: input.primaryEmployeeId,
       role_type: "primary" as const,
       invite_status: "accepted" as const,
-      responded_at: new Date().toISOString(),
+      responded_at: nowResponded,
     },
     ...supporterIds.map((empId) => ({
-      event_id: created.id,
+      event_id: ev.id,
       employee_id: empId,
       role_type: "supporting" as const,
       invite_status: "pending" as const,
       responded_at: null,
     })),
-  ];
+  ]);
 
   await supabase.from("event_participants").insert(participantRows);
+
+  const conflicts = allConflicts;
 
   // Notify supporting invitees & primary assignee (if assigned by someone else)
   const notificationsToSend = [
@@ -333,7 +369,10 @@ export async function createCalendarEvent(
             recipientEmployeeId: input.primaryEmployeeId,
             type: "event_assigned",
             title: `Scheduled: ${created.title}`,
-            body: `${ctx.employee.full_name} scheduled you as primary owner.`,
+            body:
+              createdList.length > 1
+                ? `${ctx.employee.full_name} scheduled ${createdList.length} recurring ${recurrenceRule} sessions.`
+                : `${ctx.employee.full_name} scheduled you as primary owner.`,
             entityType: "calendar_event",
             entityId: created.id,
             actionUrl: `/calendar?event=${created.id}`,
@@ -358,7 +397,10 @@ export async function createCalendarEvent(
     ...notificationsToSend,
     logActivity(ctx, {
       action: "calendar_event.created",
-      summary: `Scheduled "${created.title}" (${created.category_code})`,
+      summary:
+        createdList.length > 1
+          ? `Scheduled ${createdList.length} ${recurrenceRule} events for "${created.title}"`
+          : `Scheduled "${created.title}" (${created.category_code})`,
       entityType: "calendar_event",
       entityId: created.id,
       customerId: created.customer_id,
@@ -387,6 +429,8 @@ export async function createCalendarEvent(
         title: created.title,
         start_at: created.start_at,
         end_at: created.end_at,
+        recurrence_rule: recurrenceRule,
+        occurrences: createdList.length,
         conflict_override_reason: overrideReason,
       },
     }),
@@ -502,6 +546,61 @@ export async function updateCalendarEvent(
 
   const timeChanged =
     existing.start_at !== updated.start_at || existing.end_at !== updated.end_at;
+  const assigneeChanged =
+    existing.primary_employee_id !== updated.primary_employee_id;
+
+  // Two-way sync: rescheduling/cancelling a Service event updates linked visit & ticket
+  if (
+    updated.module_source === "service" &&
+    (updated.service_visit_id || updated.service_ticket_id) &&
+    (timeChanged || assigneeChanged || updated.status === "cancelled")
+  ) {
+    const visitQuery = updated.service_visit_id
+      ? supabase
+          .from("service_visits")
+          .select("id, ticket_id, visit_status")
+          .eq("company_id", ctx.company.id)
+          .eq("id", updated.service_visit_id)
+          .maybeSingle()
+      : supabase
+          .from("service_visits")
+          .select("id, ticket_id, visit_status")
+          .eq("company_id", ctx.company.id)
+          .eq("ticket_id", updated.service_ticket_id!)
+          .neq("visit_status", "completed")
+          .neq("visit_status", "cancelled")
+          .order("visit_number", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+    const { data: linkedVisit } = await visitQuery;
+    if (linkedVisit) {
+      await supabase
+        .from("service_visits")
+        .update({
+          scheduled_start_at: updated.start_at,
+          scheduled_end_at: updated.end_at,
+          lead_engineer_id: updated.primary_employee_id,
+          ...(updated.status === "cancelled"
+            ? { visit_status: "cancelled" as const }
+            : {}),
+          updated_by: ctx.employee.id,
+        })
+        .eq("company_id", ctx.company.id)
+        .eq("id", linkedVisit.id);
+
+      await supabase
+        .from("service_tickets")
+        .update({
+          scheduled_at: updated.status === "cancelled" ? null : updated.start_at,
+          primary_engineer_id: updated.primary_employee_id,
+          updated_by: ctx.employee.id,
+        })
+        .eq("company_id", ctx.company.id)
+        .eq("id", linkedVisit.ticket_id);
+    }
+  }
+
   if (timeChanged || updated.status === "cancelled") {
     await Promise.all(
       supporterIds.map((empId) =>

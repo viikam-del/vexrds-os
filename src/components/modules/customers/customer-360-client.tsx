@@ -17,6 +17,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type {
+  AmcContractRow,
   AttachmentRow,
   CustomerContactRow,
   CustomerLocationRow,
@@ -47,6 +48,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { formatDate, formatDateTime, formatNumber } from "@/lib/utils";
 
 interface Props {
   data: {
@@ -123,6 +125,7 @@ interface Props {
       warranty_end_date: string | null;
       installation_date: string | null;
     }>;
+    amcContracts: AmcContractRow[];
     attachments: Array<AttachmentRow & { signedUrl: string | null }>;
     comments: CommentWithAuthor[];
     activity: ActivityTimelineItem[];
@@ -241,8 +244,8 @@ export function Customer360Client({
           },
           {
             id: "service",
-            label: "Service",
-            count: serviceTickets.length,
+            label: "Service & AMCs",
+            count: serviceTickets.length + data.amcContracts.length,
           },
           { id: "documents", label: "Documents", count: attachments.length },
           { id: "notes", label: "Notes", count: comments.length },
@@ -263,12 +266,40 @@ export function Customer360Client({
                   <p className="font-medium text-text-primary">
                     {customer.primary_phone || "—"}
                   </p>
+                  {customer.primary_phone ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <a
+                        href={`tel:${customer.primary_phone}`}
+                        className="inline-flex items-center gap-1 rounded bg-subtle px-2 py-0.5 text-[11px] font-medium text-brand-accent hover:underline"
+                      >
+                        <Phone className="h-3 w-3" />
+                        Call
+                      </a>
+                      <a
+                        href={`https://wa.me/${customer.primary_phone.replace(/\D/g, "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:underline"
+                      >
+                        WhatsApp
+                      </a>
+                    </div>
+                  ) : null}
                 </div>
                 <div>
                   <p className="text-xs text-text-muted">Primary Email</p>
                   <p className="font-medium text-text-primary">
                     {customer.primary_email || "—"}
                   </p>
+                  {customer.primary_email ? (
+                    <a
+                      href={`mailto:${customer.primary_email}`}
+                      className="mt-1.5 inline-flex items-center gap-1 rounded bg-subtle px-2 py-0.5 text-[11px] font-medium text-brand-accent hover:underline"
+                    >
+                      <Mail className="h-3 w-3" />
+                      Email
+                    </a>
+                  ) : null}
                 </div>
                 <div>
                   <p className="text-xs text-text-muted">GST / Tax ID</p>
@@ -293,33 +324,54 @@ export function Customer360Client({
 
             <Card>
               <CardHeader>
-                <CardTitle>Connected Modules (Roadmap Ready)</CardTitle>
+                <CardTitle>Connected Operations Summary</CardTitle>
               </CardHeader>
               <CardContent className="grid gap-3 text-xs sm:grid-cols-3">
-                <div className="rounded-md border border-border-default bg-canvas p-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("sales")}
+                  className="rounded-md border border-border-default bg-canvas p-3 text-left transition-colors hover:border-brand-accent cursor-pointer"
+                >
                   <p className="font-semibold text-text-primary">
                     Sales Opportunities
                   </p>
-                  <p className="mt-1 text-text-secondary">
-                    Linked deals & quotes appear here in Phase 3 (Sales CRM).
+                  <p className="mt-1 text-lg font-semibold text-brand-accent">
+                    {opportunities.length}
                   </p>
-                </div>
-                <div className="rounded-md border border-border-default bg-canvas p-3">
+                  <p className="mt-0.5 text-text-muted">
+                    {followUps.length} follow-up(s) · View Sales →
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("machines")}
+                  className="rounded-md border border-border-default bg-canvas p-3 text-left transition-colors hover:border-brand-accent cursor-pointer"
+                >
                   <p className="font-semibold text-text-primary">
                     Installed Machines
                   </p>
-                  <p className="mt-1 text-text-secondary">
-                    DTF/UV/Sublimation units & warranties appear in Phase 5.
+                  <p className="mt-1 text-lg font-semibold text-brand-accent">
+                    {machines.length}
                   </p>
-                </div>
-                <div className="rounded-md border border-border-default bg-canvas p-3">
+                  <p className="mt-0.5 text-text-muted">
+                    Warranties &amp; serials · View Machines →
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("service")}
+                  className="rounded-md border border-border-default bg-canvas p-3 text-left transition-colors hover:border-brand-accent cursor-pointer"
+                >
                   <p className="font-semibold text-text-primary">
-                    Service Tickets
+                    Service &amp; AMCs
                   </p>
-                  <p className="mt-1 text-text-secondary">
-                    Field visits & service reports appear in Phase 4.
+                  <p className="mt-1 text-lg font-semibold text-brand-accent">
+                    {serviceTickets.length + data.amcContracts.length}
                   </p>
-                </div>
+                  <p className="mt-0.5 text-text-muted">
+                    {serviceTickets.length} ticket(s) · {data.amcContracts.length} AMC(s) →
+                  </p>
+                </button>
               </CardContent>
             </Card>
           </div>
@@ -552,7 +604,7 @@ export function Customer360Client({
                         <p className="mt-0.5 text-text-muted">
                           <span className="font-mono">{opp.opportunity_code}</span>{" "}
                           · {opp.owner?.full_name ?? "Owner"} · {opp.currency}{" "}
-                          {Number(opp.estimated_value).toLocaleString()}
+                          {formatNumber(opp.estimated_value)}
                         </p>
                       </div>
                       <StatusBadge status={opp.stage_code} />
@@ -589,7 +641,7 @@ export function Customer360Client({
                         </p>
                         <p className="mt-0.5 text-text-muted">
                           {f.assignee?.full_name} · Due{" "}
-                          {new Date(f.due_at).toLocaleString()}
+                          {formatDateTime(f.due_at)}
                         </p>
                       </div>
                       <StatusBadge status={f.status} />
@@ -622,7 +674,7 @@ export function Customer360Client({
                         {item.interaction_type}
                       </Badge>
                       <span className="text-text-muted">
-                        {new Date(item.occurred_at).toLocaleString()}
+                        {formatDateTime(item.occurred_at)}
                       </span>
                     </div>
                     <p className="mt-1.5 font-medium text-text-primary">
@@ -670,7 +722,7 @@ export function Customer360Client({
                       <p className="font-semibold text-text-primary">{t.title}</p>
                       <p className="mt-0.5 text-text-muted">
                         Owner: {t.owner?.full_name ?? "Unassigned"}
-                        {t.due_at ? ` · Due ${new Date(t.due_at).toLocaleDateString()}` : ""}
+                        {t.due_at ? ` · Due ${formatDate(t.due_at)}` : ""}
                       </p>
                     </div>
                     <StatusBadge status={t.status} />
@@ -708,7 +760,7 @@ export function Customer360Client({
                     <div>
                       <p className="font-semibold text-text-primary">{ev.title}</p>
                       <p className="mt-0.5 text-text-muted">
-                        {new Date(ev.start_at).toLocaleString()} ·{" "}
+                        {formatDateTime(ev.start_at)} ·{" "}
                         {ev.primary_employee?.full_name ?? "Staff"}
                       </p>
                     </div>
@@ -769,55 +821,101 @@ export function Customer360Client({
       ) : null}
 
       {activeTab === "service" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Wrench className="h-4 w-4 text-text-muted" />
-              Service &amp; Engineering Tickets ({serviceTickets.length})
-            </CardTitle>
-            <Link
-              href={`/service/tickets?new=1&customerId=${customer.id}`}
-              className="text-xs font-medium text-brand-accent hover:underline"
-            >
-              + New Service Ticket
-            </Link>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            {serviceTickets.length === 0 ? (
-              <p className="text-xs text-text-muted">
-                No service tickets recorded for this customer yet.
-              </p>
-            ) : (
-              serviceTickets.map((t) => (
-                <Link
-                  key={t.id}
-                  href={`/service/tickets?ticket=${t.id}`}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs hover:bg-subtle/60"
-                >
-                  <div>
-                    <p className="font-mono font-semibold text-text-primary">
-                      {t.ticket_number} ·{" "}
-                      <span className="font-sans">
-                        {t.service_category_code.replace(/_/g, " ")}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 text-text-muted">
-                      Reported {new Date(t.reported_at).toLocaleDateString()} ·{" "}
-                      {t.machine_serial_snapshot
-                        ? `SN ${t.machine_serial_snapshot} · `
-                        : ""}
-                      Engineer: {t.primary_engineer?.full_name ?? "Unassigned"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge tone="slate">{t.priority}</Badge>
-                    <StatusBadge status={t.status_code} />
-                  </div>
-                </Link>
-              ))
-            )}
-          </CardContent>
-        </Card>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Wrench className="h-4 w-4 text-text-muted" />
+                Service &amp; Engineering Tickets ({serviceTickets.length})
+              </CardTitle>
+              <Link
+                href={`/service/tickets?new=1&customerId=${customer.id}`}
+                className="text-xs font-medium text-brand-accent hover:underline"
+              >
+                + New Service Ticket
+              </Link>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {serviceTickets.length === 0 ? (
+                <p className="text-xs text-text-muted">
+                  No service tickets recorded for this customer yet.
+                </p>
+              ) : (
+                serviceTickets.map((t) => (
+                  <Link
+                    key={t.id}
+                    href={`/service/tickets?ticket=${t.id}`}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs hover:bg-subtle/60"
+                  >
+                    <div>
+                      <p className="font-mono font-semibold text-text-primary">
+                        {t.ticket_number} ·{" "}
+                        <span className="font-sans">
+                          {t.service_category_code.replace(/_/g, " ")}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-text-muted">
+                        Reported {formatDate(t.reported_at)} ·{" "}
+                        {t.machine_serial_snapshot
+                          ? `SN ${t.machine_serial_snapshot} · `
+                          : ""}
+                        Engineer: {t.primary_engineer?.full_name ?? "Unassigned"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="slate">{t.priority}</Badge>
+                      <StatusBadge status={t.status_code} />
+                    </div>
+                  </Link>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Printer className="h-4 w-4 text-text-muted" />
+                AMC / Preventive Maintenance Contracts ({data.amcContracts.length})
+              </CardTitle>
+              <Link
+                href="/intelligence/amc"
+                className="text-xs font-medium text-brand-accent hover:underline"
+              >
+                Manage AMCs →
+              </Link>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {data.amcContracts.length === 0 ? (
+                <p className="text-xs text-text-muted">
+                  No AMC contracts active for this customer yet.
+                </p>
+              ) : (
+                data.amcContracts.map((amc) => (
+                  <Link
+                    key={amc.id}
+                    href="/intelligence/amc"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-default p-3 text-xs hover:bg-subtle/60"
+                  >
+                    <div>
+                      <p className="font-mono font-semibold text-text-primary">
+                        {amc.contract_number} ·{" "}
+                        <span className="font-sans capitalize">
+                          {amc.contract_type.replace(/_/g, " ")}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-text-muted">
+                        {amc.visits_used}/{amc.visits_included} PM visits · Ends{" "}
+                        {amc.end_date} · Next PM: {amc.next_pm_due_date ?? "—"}
+                      </p>
+                    </div>
+                    <StatusBadge status={amc.status} />
+                  </Link>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
       ) : null}
 
       {activeTab === "documents" ? (

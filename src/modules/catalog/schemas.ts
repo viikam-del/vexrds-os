@@ -39,11 +39,21 @@ export const createProductSchema = z.object({
   specifications: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .default({}),
+  stockQty: z.number().min(0).default(0),
+  reorderLevel: z.number().min(0).default(2),
+  unitOfMeasure: z.string().trim().min(1).max(30).default("pcs"),
+  unitPrice: z.number().min(0).default(0),
   isActive: z.boolean().default(true),
 });
 
 export const updateProductSchema = createProductSchema.partial().extend({
   id: z.string().uuid(),
+});
+
+export const adjustStockSchema = z.object({
+  productId: z.string().uuid(),
+  delta: z.number().refine((v) => v !== 0, "Adjustment cannot be zero"),
+  reason: z.string().trim().max(240).optional().default(""),
 });
 
 export const linkCompatibilitySchema = z

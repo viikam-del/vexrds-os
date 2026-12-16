@@ -19,6 +19,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { formatDateTime } from "@/lib/utils";
 
 interface Props {
   requests: ApprovalRequestView[];
@@ -67,6 +68,7 @@ export function ApprovalsClient({
         title="Approval Workflows"
         description="Review assignment approvals, calendar conflict overrides, important record changes, and administrative requests."
         breadcrumbs={[
+          { label: "Home", href: "/" },
           { label: "Management", href: "/management" },
           { label: "Approvals" },
         ]}
@@ -135,7 +137,7 @@ export function ApprovalsClient({
                     <p className="mt-0.5 text-text-muted">
                       Requested by{" "}
                       <strong>{req.requester?.full_name ?? "Employee"}</strong> on{" "}
-                      {new Date(req.created_at).toLocaleString()}
+                      {formatDateTime(req.created_at)}
                     </p>
                   </div>
                   <StatusBadge status={req.status} />
@@ -161,7 +163,7 @@ export function ApprovalsClient({
                             }))
                           }
                           placeholder="Optional decision note..."
-                          className="h-8 max-w-xs text-xs"
+                          className="w-full sm:h-8 sm:max-w-xs sm:text-xs"
                         />
                         <Button
                           size="sm"

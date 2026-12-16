@@ -29,6 +29,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -60,6 +61,7 @@ export function TasksBoardClient({
   initialTaskId = "",
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const [scope, setScope] = React.useState<TaskScope>("mine");
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("all");
@@ -70,10 +72,20 @@ export function TasksBoardClient({
   );
 
   const [nowMs] = React.useState(() => Date.now());
+  const [optimisticTasks, addOptimisticTaskStatus] = React.useOptimistic(
+    tasks,
+    (
+      state: TaskView[],
+      update: { id: string; status: TaskRow["status"] }
+    ): TaskView[] =>
+      state.map((t) =>
+        t.id === update.id ? { ...t, status: update.status } : t
+      )
+  );
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tasks.filter((t) => {
+    return optimisticTasks.filter((t) => {
       if (scope === "mine") {
         const mine =
           t.owner_id === currentEmployeeId ||
@@ -104,7 +116,7 @@ export function TasksBoardClient({
       );
     });
   }, [
-    tasks,
+    optimisticTasks,
     scope,
     currentEmployeeId,
     nowMs,
@@ -113,18 +125,34 @@ export function TasksBoardClient({
     search,
   ]);
 
-  async function toggleDone(task: TaskView) {
+  function toggleDone(task: TaskView) {
     const nextStatus: TaskRow["status"] =
       task.status === "done" ? "todo" : "done";
-    const res = await setTaskStatusAction(task.id, nextStatus);
-    if (res.ok) router.refresh();
+    React.startTransition(async () => {
+      addOptimisticTaskStatus({ id: task.id, status: nextStatus });
+      const res = await setTaskStatusAction(task.id, nextStatus);
+      if (!res.ok) {
+        toast({
+          tone: "error",
+          title: "Failed to update task",
+          description: res.error,
+        });
+        return;
+      }
+      toast({
+        tone: "success",
+        title: nextStatus === "done" ? "Task completed" : "Task reopened",
+        description: task.title,
+      });
+      router.refresh();
+    });
   }
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 rounded-lg border border-border-default bg-surface p-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md border border-border-default bg-canvas p-0.5">
+          <div className="flex flex-wrap rounded-md border border-border-default bg-canvas p-0.5">
             {(
               [
                 { id: "mine", label: "My Tasks" },

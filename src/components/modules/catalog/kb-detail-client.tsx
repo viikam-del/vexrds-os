@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { KbArticleFormDialog } from "./knowledge-client";
+import { formatDateTime } from "@/lib/utils";
 
 interface Props {
   detail: {
@@ -210,7 +211,7 @@ export function KbDetailClient({
               <div>
                 <p className="text-text-muted">Last Updated</p>
                 <p className="text-text-secondary">
-                  {new Date(article.updated_at).toLocaleString()}
+                  {formatDateTime(article.updated_at)}
                 </p>
               </div>
             </CardContent>

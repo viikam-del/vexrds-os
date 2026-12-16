@@ -4,7 +4,9 @@ import { logActivity, listCustomerActivity } from "@/core/activity/activity-serv
 import { writeAuditLog } from "@/core/audit/audit-service";
 import { listEntityComments } from "@/core/comments/comments-service";
 import { createServerSupabaseClient } from "@/core/db/server";
+import { generateNextScopedCode } from "@/core/db/code-generator";
 import type {
+  AmcContractRow,
   CustomerContactRow,
   CustomerLocationRow,
   CustomerRow,
@@ -120,12 +122,13 @@ export async function checkCustomerDuplicates(
 
 async function generateCustomerCode(companyId: string): Promise<string> {
   const supabase = await createServerSupabaseClient();
-  const { count } = await supabase
-    .from("customers")
-    .select("id", { count: "exact", head: true })
-    .eq("company_id", companyId);
-  const nextNum = (count ?? 0) + 1;
-  return `CUST-${String(nextNum).padStart(4, "0")}`;
+  return generateNextScopedCode(supabase, {
+    table: "customers",
+    column: "customer_code",
+    companyId,
+    prefix: "CUST",
+    padLength: 4,
+  });
 }
 
 export async function createCustomer(
@@ -375,6 +378,7 @@ export async function getCustomer360(ctx: AuthContext, customerId: string) {
     followUpsRes,
     serviceTicketsRes,
     machinesRes,
+    amcRes,
     attachments,
     comments,
     activity,
@@ -464,6 +468,14 @@ export async function getCustomer360(ctx: AuthContext, customerId: string) {
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(25),
+    supabase
+      .from("amc_contracts")
+      .select("*")
+      .eq("company_id", ctx.company.id)
+      .eq("customer_id", customerId)
+      .is("deleted_at", null)
+      .order("end_date", { ascending: false })
+      .limit(20),
     listEntityAttachments(ctx.company.id, "customer", customerId),
     listEntityComments(ctx.company.id, "customer", customerId),
     listCustomerActivity(ctx.company.id, customerId),
@@ -543,6 +555,7 @@ export async function getCustomer360(ctx: AuthContext, customerId: string) {
       warranty_end_date: string | null;
       installation_date: string | null;
     }>,
+    amcContracts: (amcRes.data ?? []) as AmcContractRow[],
     attachments,
     comments,
     activity,

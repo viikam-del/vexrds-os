@@ -6,6 +6,7 @@ import { addEntityComment } from "@/core/comments/comments-service";
 import { toActionError, type ActionResult } from "@/core/errors/app-error";
 import {
   addVisitPartSchema,
+  createShareLinkSchema,
   createTicketSchema,
   dispatchVisitSchema,
   generateReportSchema,
@@ -13,6 +14,7 @@ import {
 } from "./schemas";
 import {
   addVisitPartUsed,
+  createCustomerShareLink,
   createServiceTicket,
   dispatchServiceVisit,
   generateAndArchiveServiceReport,
@@ -26,6 +28,8 @@ function revalidateServicePaths(customerId?: string | null) {
   revalidatePath("/service/dispatch");
   revalidatePath("/service/my-day");
   revalidatePath("/calendar");
+  revalidatePath("/catalog");
+  revalidatePath("/machines");
   revalidatePath("/");
   if (customerId) {
     revalidatePath(`/customers/${customerId}`);
@@ -142,6 +146,32 @@ export async function addTicketCommentAction(input: {
     });
     revalidateServicePaths(input.customerId);
     return { ok: true, data: { id: comment.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function createCustomerShareLinkAction(
+  raw: unknown
+): Promise<ActionResult<{ token: string; sharePath: string; whatsappUrl: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = createShareLinkSchema.parse(raw);
+    const created = await createCustomerShareLink(ctx, parsed);
+    const appUrl =
+      process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "http://localhost:3000";
+    const fullUrl = `${appUrl}${created.sharePath}`;
+    const whatsappText = encodeURIComponent(
+      `Hello, please find your ${ctx.company.name} service report & status link here: ${fullUrl}`
+    );
+    return {
+      ok: true,
+      data: {
+        token: created.link.token,
+        sharePath: created.sharePath,
+        whatsappUrl: `https://wa.me/?text=${whatsappText}`,
+      },
+    };
   } catch (err) {
     return toActionError(err);
   }

@@ -27,6 +27,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
 import { EmptyState } from "@/components/shared/empty-state";
 import { formatDateTime } from "@/lib/utils";
 
@@ -54,13 +55,24 @@ export function FollowUpsClient({
   openNewOnLoad = false,
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const [nowMs] = React.useState(() => Date.now());
   const [filter, setFilter] = React.useState<"pending" | "overdue" | "completed" | "all">("pending");
   const [ownerFilter, setOwnerFilter] = React.useState("all");
   const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
+  const [optimisticFollowUps, addOptimisticFollowUp] = React.useOptimistic(
+    followUps,
+    (
+      state: FollowUpView[],
+      update: { id: string; status: "pending" | "completed" | "cancelled" }
+    ): FollowUpView[] =>
+      state.map((f) =>
+        f.id === update.id ? { ...f, status: update.status } : f
+      )
+  );
 
   const visible = React.useMemo(() => {
-    return followUps.filter((f) => {
+    return optimisticFollowUps.filter((f) => {
       if (ownerFilter !== "all" && f.assigned_to !== ownerFilter) return false;
       const isOverdue =
         f.status === "pending" && new Date(f.due_at).getTime() < nowMs;
@@ -69,23 +81,39 @@ export function FollowUpsClient({
       if (filter === "completed") return f.status === "completed";
       return true;
     });
-  }, [followUps, filter, ownerFilter, nowMs]);
+  }, [optimisticFollowUps, filter, ownerFilter, nowMs]);
 
-  const overdueCount = followUps.filter(
+  const overdueCount = optimisticFollowUps.filter(
     (f) => f.status === "pending" && new Date(f.due_at).getTime() < nowMs
   ).length;
 
-  async function toggleFollowUp(item: FollowUpView) {
+  function toggleFollowUp(item: FollowUpView) {
     const next = item.status === "completed" ? "pending" : "completed";
-    const res = await setFollowUpStatusAction(item.id, next);
-    if (res.ok) router.refresh();
+    React.startTransition(async () => {
+      addOptimisticFollowUp({ id: item.id, status: next });
+      const res = await setFollowUpStatusAction(item.id, next);
+      if (!res.ok) {
+        toast({
+          tone: "error",
+          title: "Follow-up update failed",
+          description: res.error,
+        });
+        return;
+      }
+      toast({
+        tone: "success",
+        title: next === "completed" ? "Follow-up completed" : "Follow-up reopened",
+        description: item.title,
+      });
+      router.refresh();
+    });
   }
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md border border-border-default bg-surface p-0.5">
+          <div className="flex flex-wrap rounded-md border border-border-default bg-surface p-0.5">
             {(
               [
                 { id: "pending", label: "Pending" },

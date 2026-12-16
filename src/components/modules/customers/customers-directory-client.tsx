@@ -147,9 +147,58 @@ export function CustomersDirectoryClient({
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border-default bg-surface">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+        <div className="space-y-3">
+          {/* Mobile Card List */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((customer) => (
+              <div
+                key={customer.id}
+                className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <Link
+                    href={`/customers/${customer.id}`}
+                    className="text-sm font-semibold text-brand-accent hover:underline"
+                  >
+                    {customer.business_name}
+                  </Link>
+                  <StatusBadge status={customer.status} />
+                </div>
+                <p className="mt-0.5 font-mono text-text-muted">
+                  {customer.customer_code} ·{" "}
+                  <span className="font-sans">
+                    {categoryLabels.get(customer.category) ?? customer.category}
+                  </span>
+                </p>
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-2.5">
+                  <div>
+                    <p className="text-text-secondary">
+                      RM: {customer.relationship_manager?.full_name ?? "Unassigned"}
+                    </p>
+                    {customer.primary_phone ? (
+                      <a
+                        href={`tel:${customer.primary_phone}`}
+                        className="mt-0.5 inline-block font-medium text-brand-accent"
+                      >
+                        {customer.primary_phone}
+                      </a>
+                    ) : null}
+                  </div>
+                  <Link
+                    href={`/customers/${customer.id}`}
+                    className="inline-flex h-9 items-center rounded-md border border-border-default bg-canvas px-3 font-medium text-text-primary hover:bg-subtle"
+                  >
+                    Open 360 →
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden overflow-hidden rounded-lg border border-border-default bg-surface md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
               <thead className="border-b border-border-default bg-subtle/70 text-xs font-medium text-text-secondary">
                 <tr>
                   <th className="px-4 py-3">Customer</th>
@@ -198,6 +247,7 @@ export function CustomersDirectoryClient({
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}

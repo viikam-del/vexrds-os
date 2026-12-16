@@ -127,7 +127,7 @@ describe("Management Intelligence executive analytics engine", () => {
           end_at: "2026-12-12T14:00:00.000Z",
           primary_employee_id: "e2",
           conflict_override_reason: "Customer urgent priority",
-          participant_statuses: [{ employee_id: "e2", response_status: "pending" }],
+          participant_statuses: [{ employee_id: "e2", invite_status: "pending" }],
         },
       ],
       unavailability: [
@@ -135,7 +135,7 @@ describe("Management Intelligence executive analytics engine", () => {
           employee_id: "e1",
           start_at: "2026-12-12T00:00:00.000Z",
           end_at: "2026-12-12T23:59:00.000Z",
-          reason_type: "leave",
+          type: "leave",
         },
       ],
       tasks: [

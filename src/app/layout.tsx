@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { ToastProvider } from "@/components/ui/toast";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -8,12 +9,19 @@ export const metadata: Metadata = {
   },
   description:
     "Unified business operating platform for industrial printing machinery sales, field engineering, customers, and management.",
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
+  viewportFit: "cover",
   themeColor: "#0f172a",
 };
 
@@ -24,7 +32,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full bg-canvas text-text-primary">{children}</body>
+      <body className="min-h-full bg-canvas text-text-primary">
+        <ToastProvider>{children}</ToastProvider>
+      </body>
     </html>
   );
 }

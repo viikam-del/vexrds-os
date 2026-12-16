@@ -428,6 +428,10 @@ export interface ProductRow {
   description: string | null;
   specifications: Record<string, string | number | boolean>;
   image_urls: string[];
+  stock_qty: number;
+  reorder_level: number;
+  unit_of_measure: string;
+  unit_price: number;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -516,6 +520,7 @@ export interface ServiceVisitRow {
   customer_confirmed: boolean;
   customer_acknowledged_by: string | null;
   customer_acknowledged_at: string | null;
+  customer_signature_data_url: string | null;
   client_sync_id: string | null;
   created_at: string;
   updated_at: string;
@@ -646,5 +651,42 @@ export interface AiInteractionLogRow {
   provider: string;
   prompt_summary: string;
   citations: Array<{ kind: string; code: string; title: string; href: string }>;
+  created_at: string;
+}
+
+export type AmcContractType = "comprehensive" | "non_comprehensive" | "pm_only";
+export type AmcContractStatus = "active" | "expiring_soon" | "expired" | "cancelled";
+
+export interface AmcContractRow {
+  id: string;
+  company_id: string;
+  contract_number: string;
+  customer_id: string;
+  machine_id: string;
+  contract_type: AmcContractType;
+  start_date: string;
+  end_date: string;
+  pm_frequency_days: number;
+  visits_included: number;
+  visits_used: number;
+  sla_response_hours: number;
+  annual_value: number;
+  status: AmcContractStatus;
+  next_pm_due_date: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface CustomerShareLinkRow {
+  id: string;
+  company_id: string;
+  token: string;
+  entity_type: "service_visit_report" | "service_ticket";
+  entity_id: string;
+  expires_at: string;
+  view_count: number;
+  created_by: string | null;
   created_at: string;
 }

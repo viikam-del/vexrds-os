@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
 import { requireActionAuthContext } from "@/core/auth/context";
 import { toActionError } from "@/core/errors/app-error";
 import {
@@ -7,19 +8,38 @@ import {
   softDeleteAttachment,
 } from "@/core/files/storage-service";
 
+const attachmentPayloadSchema = z.object({
+  mode: z.enum(["sign", "register"]),
+  entityType: z.string().trim().min(1).max(60),
+  entityId: z.string().uuid(),
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().min(1).max(160),
+  sizeBytes: z.number().int().positive(),
+  bucketName: z
+    .enum(["company-attachments", "knowledge-base", "avatars"])
+    .optional(),
+  storagePath: z.string().trim().min(1).max(500).optional(),
+});
+
+function statusForErrorCode(code?: string): number {
+  switch (code) {
+    case "UNAUTHORIZED":
+      return 401;
+    case "FORBIDDEN":
+      return 403;
+    case "NOT_FOUND":
+      return 404;
+    case "VALIDATION_ERROR":
+      return 400;
+    default:
+      return 500;
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const ctx = await requireActionAuthContext();
-    const body = (await request.json()) as {
-      mode: "sign" | "register";
-      entityType: string;
-      entityId: string;
-      fileName: string;
-      mimeType: string;
-      sizeBytes: number;
-      bucketName?: "company-attachments" | "knowledge-base" | "avatars";
-      storagePath?: string;
-    };
+    const body = attachmentPayloadSchema.parse(await request.json());
 
     if (body.mode === "sign") {
       const signed = await createSignedAttachmentUpload(ctx, body);
@@ -46,30 +66,27 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ attachment: record });
   } catch (err) {
     const errRes = toActionError(err);
-    const status =
-      errRes.code === "UNAUTHORIZED"
-        ? 401
-        : errRes.code === "VALIDATION_ERROR"
-          ? 400
-          : 500;
-    return NextResponse.json({ error: errRes.error }, { status });
+    return NextResponse.json(
+      { error: errRes.error },
+      { status: statusForErrorCode(errRes.code) }
+    );
   }
 }
 
 export async function DELETE(request: NextRequest) {
   try {
     const ctx = await requireActionAuthContext();
-    const id = request.nextUrl.searchParams.get("id");
-    if (!id) {
-      return NextResponse.json({ error: "Missing attachment id" }, { status: 400 });
-    }
+    const id = z
+      .string()
+      .uuid()
+      .parse(request.nextUrl.searchParams.get("id"));
     await softDeleteAttachment(ctx, id);
     return NextResponse.json({ ok: true });
   } catch (err) {
     const errRes = toActionError(err);
     return NextResponse.json(
       { error: errRes.error },
-      { status: errRes.code === "UNAUTHORIZED" ? 401 : 500 }
+      { status: statusForErrorCode(errRes.code) }
     );
   }
 }

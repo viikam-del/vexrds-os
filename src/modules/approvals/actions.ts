@@ -15,6 +15,7 @@ export async function createApprovalRequestAction(
     const created = await createApprovalRequest(ctx, parsed);
     revalidatePath("/management");
     revalidatePath("/management/approvals");
+    revalidatePath("/calendar");
     revalidatePath("/");
     return { ok: true, data: { id: created.id } };
   } catch (err) {
@@ -31,6 +32,7 @@ export async function decideApprovalRequestAction(
     const updated = await decideApprovalRequest(ctx, parsed);
     revalidatePath("/management");
     revalidatePath("/management/approvals");
+    revalidatePath("/calendar");
     revalidatePath("/");
     return { ok: true, data: { id: updated.id, status: updated.status } };
   } catch (err) {

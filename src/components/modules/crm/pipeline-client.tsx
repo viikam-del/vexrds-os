@@ -7,10 +7,12 @@ import {
   CalendarPlus,
   MessageSquarePlus,
   Plus,
+  Printer,
   Search,
 } from "lucide-react";
 import type { AttachmentRow, SystemConfigRow } from "@/core/db/types";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
+import type { ProductListItem } from "@/modules/catalog/service";
 import type { InteractionView, OpportunityView } from "@/modules/crm/service";
 import type { CustomerListItem } from "@/modules/customers/service";
 import {
@@ -19,6 +21,7 @@ import {
   logInteractionAction,
   moveOpportunityStageAction,
   updateOpportunityAction,
+  wonDealHandoffAction,
 } from "@/modules/crm/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,9 +29,10 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EventModal } from "@/components/modules/calendar/event-modal";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, formatNumber } from "@/lib/utils";
 
 interface Props {
   currentEmployeeId: string;
@@ -38,10 +42,12 @@ interface Props {
   eventCategories: SystemConfigRow[];
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
+  machineProducts: ProductListItem[];
   canCreate: boolean;
   canEdit: boolean;
   canSchedule: boolean;
   canOverrideConflict: boolean;
+  canCreateHandoff: boolean;
   initialOppId?: string;
   openNewOnLoad?: boolean;
   defaultCustomerId?: string;
@@ -55,15 +61,18 @@ export function PipelineClient({
   eventCategories,
   employees,
   customers,
+  machineProducts,
   canCreate,
   canEdit,
   canSchedule,
   canOverrideConflict,
+  canCreateHandoff,
   initialOppId = "",
   openNewOnLoad = false,
   defaultCustomerId = "",
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const [search, setSearch] = React.useState("");
   const [ownerFilter, setOwnerFilter] = React.useState("all");
   const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
@@ -76,10 +85,21 @@ export function PipelineClient({
     stageCode: string;
   } | null>(null);
   const [draggedOppId, setDraggedOppId] = React.useState<string | null>(null);
+  const [stageError, setStageError] = React.useState<string | null>(null);
+  const [optimisticOpportunities, addOptimisticStageMove] = React.useOptimistic(
+    opportunities,
+    (
+      state: OpportunityView[],
+      update: { id: string; stageCode: string }
+    ): OpportunityView[] =>
+      state.map((o) =>
+        o.id === update.id ? { ...o, stage_code: update.stageCode } : o
+      )
+  );
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return opportunities.filter((opp) => {
+    return optimisticOpportunities.filter((opp) => {
       if (ownerFilter !== "all" && opp.owner_id !== ownerFilter) return false;
       if (!q) return true;
       return (
@@ -88,23 +108,57 @@ export function PipelineClient({
         (opp.customer?.business_name ?? "").toLowerCase().includes(q)
       );
     });
-  }, [opportunities, search, ownerFilter]);
+  }, [optimisticOpportunities, search, ownerFilter]);
 
-  async function handleStageMove(opp: OpportunityView, nextStageCode: string) {
+  function handleStageMove(opp: OpportunityView, nextStageCode: string) {
     if (opp.stage_code === nextStageCode) return;
+    setStageError(null);
     if (nextStageCode === "lost") {
       setLostTarget({ opp, stageCode: nextStageCode });
       return;
     }
-    const res = await moveOpportunityStageAction({
-      opportunityId: opp.id,
-      stageCode: nextStageCode,
+
+    const stageLabel =
+      stages.find((s) => s.code === nextStageCode)?.label ?? nextStageCode;
+
+    React.startTransition(async () => {
+      addOptimisticStageMove({ id: opp.id, stageCode: nextStageCode });
+      const res = await moveOpportunityStageAction({
+        opportunityId: opp.id,
+        stageCode: nextStageCode,
+      });
+      if (!res.ok) {
+        setStageError(res.error);
+        toast({
+          tone: "error",
+          title: "Could not move deal",
+          description: res.error,
+        });
+        return;
+      }
+      toast({
+        tone: "success",
+        title: `Moved to ${stageLabel}`,
+        description: opp.title,
+      });
+      router.refresh();
     });
-    if (res.ok) router.refresh();
   }
 
   return (
     <div className="space-y-4">
+      {stageError ? (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <span>{stageError}</span>
+          <button
+            type="button"
+            onClick={() => setStageError(null)}
+            className="font-semibold hover:underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-64">
@@ -138,8 +192,8 @@ export function PipelineClient({
         ) : null}
       </div>
 
-      {/* Horizontal Kanban Board */}
-      <div className="flex gap-3 overflow-x-auto pb-4">
+      {/* Horizontal Kanban Board (touch swipe snap on mobile) */}
+      <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-4">
         {stages.map((stage) => {
           const cards = filtered.filter((o) => o.stage_code === stage.code);
           const stageSum = cards.reduce(
@@ -157,7 +211,7 @@ export function PipelineClient({
                 setDraggedOppId(null);
                 if (opp) handleStageMove(opp, stage.code);
               }}
-              className="flex w-72 shrink-0 flex-col rounded-lg border border-border-default bg-subtle/60"
+              className="flex w-[84vw] shrink-0 snap-start flex-col rounded-lg border border-border-default bg-subtle/60 sm:w-72"
             >
               <div className="border-b border-border-default bg-surface px-3.5 py-2.5 rounded-t-lg">
                 <div className="flex items-center justify-between gap-2">
@@ -167,7 +221,7 @@ export function PipelineClient({
                   <Badge tone="slate">{cards.length}</Badge>
                 </div>
                 <p className="mt-0.5 font-mono text-[11px] text-text-muted">
-                  {currency} {stageSum.toLocaleString()}
+                  {currency} {formatNumber(stageSum)}
                 </p>
               </div>
 
@@ -185,7 +239,7 @@ export function PipelineClient({
                         {opp.title}
                       </p>
                       <span className="font-mono text-[11px] text-text-muted shrink-0">
-                        {currency} {Number(opp.estimated_value).toLocaleString()}
+                        {currency} {formatNumber(opp.estimated_value)}
                       </span>
                     </div>
                     {opp.customer ? (
@@ -202,6 +256,25 @@ export function PipelineClient({
                       <span>{opp.owner?.full_name}</span>
                       <span className="font-mono">{opp.opportunity_code}</span>
                     </div>
+                    {canEdit || opp.owner_id === currentEmployeeId ? (
+                      <div
+                        className="mt-2 border-t border-border-default pt-2 lg:hidden"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <select
+                          aria-label={`Move stage for ${opp.title}`}
+                          value={opp.stage_code}
+                          onChange={(e) => handleStageMove(opp, e.target.value)}
+                          className="h-9 w-full rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
+                        >
+                          {stages.map((st) => (
+                            <option key={st.id} value={st.code}>
+                              Stage: {st.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -234,9 +307,11 @@ export function PipelineClient({
           eventCategories={eventCategories}
           employees={employees}
           customers={customers}
+          machineProducts={machineProducts}
           canEdit={canEdit || selectedOpp.owner_id === currentEmployeeId}
           canSchedule={canSchedule}
           canOverrideConflict={canOverrideConflict}
+          canCreateHandoff={canCreateHandoff}
           onClose={() => setSelectedOpp(null)}
           onRequestLost={(opp) => {
             setSelectedOpp(null);
@@ -452,9 +527,11 @@ function OpportunityDetailDialog({
   eventCategories,
   employees,
   customers,
+  machineProducts,
   canEdit,
   canSchedule,
   canOverrideConflict,
+  canCreateHandoff,
   onClose,
   onRequestLost,
   onSaved,
@@ -466,9 +543,11 @@ function OpportunityDetailDialog({
   eventCategories: SystemConfigRow[];
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
+  machineProducts: ProductListItem[];
   canEdit: boolean;
   canSchedule: boolean;
   canOverrideConflict: boolean;
+  canCreateHandoff: boolean;
   onClose: () => void;
   onRequestLost: (opp: OpportunityView) => void;
   onSaved: () => void;
@@ -489,6 +568,27 @@ function OpportunityDetailDialog({
   );
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  const [handoffOpen, setHandoffOpen] = React.useState(false);
+  const [handoffProductId, setHandoffProductId] = React.useState(
+    machineProducts[0]?.id ?? ""
+  );
+  const [handoffModel, setHandoffModel] = React.useState(
+    machineProducts[0]?.model || machineProducts[0]?.name || ""
+  );
+  const [handoffBrand, setHandoffBrand] = React.useState(
+    machineProducts[0]?.brand || ""
+  );
+  const [handoffSerial, setHandoffSerial] = React.useState("");
+  const [handoffWarrantyMonths, setHandoffWarrantyMonths] = React.useState("12");
+  const [handoffNotes, setHandoffNotes] = React.useState("");
+  const [handoffSaving, setHandoffSaving] = React.useState(false);
+  const [handoffDone, setHandoffDone] = React.useState<{
+    machineId: string;
+    machineCode: string;
+    ticketId: string;
+    ticketNumber: string;
+  } | null>(null);
 
   const [scheduleOpen, setScheduleOpen] = React.useState(false);
   const [interactions, setInteractions] = React.useState<InteractionView[]>([]);
@@ -618,17 +718,170 @@ function OpportunityDetailDialog({
               <span />
             )}
 
-            {canSchedule ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setScheduleOpen(true)}
-              >
-                <CalendarPlus className="h-3.5 w-3.5" />
-                Schedule Meeting / Demo
-              </Button>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {canCreateHandoff && opp.customer_id && stageCode === "won" ? (
+                <Button
+                  size="sm"
+                  variant="accent"
+                  onClick={() => setHandoffOpen((v) => !v)}
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  {handoffOpen
+                    ? "Close Handoff"
+                    : "Register Machine & Schedule Install"}
+                </Button>
+              ) : null}
+              {canSchedule ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setScheduleOpen(true)}
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" />
+                  Schedule Meeting / Demo
+                </Button>
+              ) : null}
+            </div>
           </div>
+
+          {handoffDone ? (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
+              <p className="font-semibold">
+                Machine Registered &amp; Installation Ticket Created!
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-3">
+                <Link
+                  href={`/machines/${handoffDone.machineId}`}
+                  className="font-medium text-emerald-800 underline"
+                >
+                  View Machine {handoffDone.machineCode} →
+                </Link>
+                <Link
+                  href={`/service/tickets?ticket=${handoffDone.ticketId}`}
+                  className="font-medium text-emerald-800 underline"
+                >
+                  Dispatch Ticket {handoffDone.ticketNumber} →
+                </Link>
+              </div>
+            </div>
+          ) : null}
+
+          {handoffOpen ? (
+            <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 text-xs">
+              <p className="font-semibold text-text-primary">
+                Sales → Engineering Installation Handoff
+              </p>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {machineProducts.length > 0 ? (
+                  <div>
+                    <label className="mb-1 block font-medium">
+                      Catalog Machine Model
+                    </label>
+                    <Select
+                      value={handoffProductId}
+                      onChange={(e) => {
+                        const pid = e.target.value;
+                        setHandoffProductId(pid);
+                        const found = machineProducts.find((p) => p.id === pid);
+                        if (found) {
+                          setHandoffModel(found.model || found.name);
+                          setHandoffBrand(found.brand || "");
+                        }
+                      }}
+                    >
+                      <option value="">Custom machine model...</option>
+                      {machineProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.sku})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                ) : null}
+                <div>
+                  <label className="mb-1 block font-medium">
+                    Model Name *
+                  </label>
+                  <Input
+                    value={handoffModel}
+                    onChange={(e) => setHandoffModel(e.target.value)}
+                    placeholder="e.g., Roland TrueVIS VG3-640"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">
+                    Serial Number (optional)
+                  </label>
+                  <Input
+                    value={handoffSerial}
+                    onChange={(e) => setHandoffSerial(e.target.value)}
+                    placeholder="e.g., RVG3-2026-8841"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">
+                    Warranty Duration (months)
+                  </label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="60"
+                    value={handoffWarrantyMonths}
+                    onChange={(e) => setHandoffWarrantyMonths(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">
+                  Site / Installation Readiness Notes
+                </label>
+                <Input
+                  value={handoffNotes}
+                  onChange={(e) => setHandoffNotes(e.target.value)}
+                  placeholder="Power supply verified, operator training included..."
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setHandoffOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="accent"
+                  disabled={handoffSaving || !handoffModel.trim()}
+                  onClick={async () => {
+                    setHandoffSaving(true);
+                    setError(null);
+                    const res = await wonDealHandoffAction({
+                      opportunityId: opp.id,
+                      productId: handoffProductId || null,
+                      brand: handoffBrand,
+                      modelName: handoffModel,
+                      serialNumber: handoffSerial,
+                      warrantyMonths: Number(handoffWarrantyMonths || 12),
+                      installationNotes: handoffNotes,
+                    });
+                    setHandoffSaving(false);
+                    if (!res.ok) {
+                      setError(res.error);
+                      return;
+                    }
+                    setHandoffDone(res.data);
+                    setHandoffOpen(false);
+                    onSaved();
+                  }}
+                >
+                  {handoffSaving
+                    ? "Creating Handoff..."
+                    : "Confirm Register & Create Ticket"}
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>

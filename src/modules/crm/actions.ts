@@ -11,6 +11,7 @@ import {
   moveOpportunityStageSchema,
   opportunitySchema,
   updateLeadSchema,
+  wonDealHandoffSchema,
 } from "./schemas";
 import {
   completeFollowUp,
@@ -22,6 +23,7 @@ import {
   moveOpportunityStage,
   updateLead,
   updateOpportunity,
+  wonDealHandoff,
 } from "./service";
 
 function revalidateCrmPaths(customerId?: string | null) {
@@ -159,6 +161,30 @@ export async function setFollowUpStatusAction(
     await completeFollowUp(ctx, followUpId, status);
     revalidateCrmPaths();
     return { ok: true, data: undefined };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function wonDealHandoffAction(
+  raw: unknown
+): Promise<
+  ActionResult<{
+    machineId: string;
+    machineCode: string;
+    ticketId: string;
+    ticketNumber: string;
+  }>
+> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = wonDealHandoffSchema.parse(raw);
+    const result = await wonDealHandoff(ctx, parsed);
+    revalidateCrmPaths();
+    revalidatePath("/machines");
+    revalidatePath("/service/tickets");
+    revalidatePath("/service/dispatch");
+    return { ok: true, data: result };
   } catch (err) {
     return toActionError(err);
   }

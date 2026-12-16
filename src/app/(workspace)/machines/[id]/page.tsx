@@ -27,7 +27,7 @@ export default async function MachineDetailPage({
     await Promise.all([
       getMachineDetail(auth, id),
       listProducts(auth, { productType: "machine" }),
-      listCustomers(auth),
+      can(auth, "customers", "view") ? listCustomers(auth) : Promise.resolve([]),
       listEmployees(auth.company.id),
       supabase
         .from("customer_locations")

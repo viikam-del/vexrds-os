@@ -5,7 +5,9 @@ import { logActivity } from "@/core/activity/activity-service";
 import { writeAuditLog } from "@/core/audit/audit-service";
 import { listEntityComments, type CommentWithAuthor } from "@/core/comments/comments-service";
 import { createServerSupabaseClient } from "@/core/db/server";
+import { generateNextScopedCode } from "@/core/db/code-generator";
 import type {
+  AmcContractRow,
   AttachmentRow,
   KbArticleRow,
   MachineInstanceRow,
@@ -257,6 +259,10 @@ export async function createProduct(
       product_type: input.productType,
       description: input.description || null,
       specifications: input.specifications,
+      stock_qty: input.stockQty ?? 0,
+      reorder_level: input.reorderLevel ?? 2,
+      unit_of_measure: input.unitOfMeasure ?? "pcs",
+      unit_price: input.unitPrice ?? 0,
       is_active: input.isActive,
       created_by: ctx.employee.id,
       updated_by: ctx.employee.id,
@@ -305,6 +311,10 @@ export async function updateProduct(
   if (input.productType !== undefined) updates.product_type = input.productType;
   if (input.description !== undefined) updates.description = input.description || null;
   if (input.specifications !== undefined) updates.specifications = input.specifications;
+  if (input.stockQty !== undefined) updates.stock_qty = input.stockQty;
+  if (input.reorderLevel !== undefined) updates.reorder_level = input.reorderLevel;
+  if (input.unitOfMeasure !== undefined) updates.unit_of_measure = input.unitOfMeasure;
+  if (input.unitPrice !== undefined) updates.unit_price = input.unitPrice;
   if (input.isActive !== undefined) updates.is_active = input.isActive;
 
   const { data, error } = await supabase
@@ -331,6 +341,53 @@ export async function updateProduct(
   });
 
   return data;
+}
+
+export async function adjustProductStock(
+  ctx: AuthContext,
+  input: { productId: string; delta: number; reason?: string }
+): Promise<ProductRow> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "edit" },
+    { module: "service", action: "edit" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  const { data: current } = await supabase
+    .from("products")
+    .select("*")
+    .eq("company_id", ctx.company.id)
+    .eq("id", input.productId)
+    .is("deleted_at", null)
+    .maybeSingle<ProductRow>();
+
+  if (!current) {
+    throw new NotFoundError("Product");
+  }
+
+  const nextQty = Math.max(0, Number(current.stock_qty ?? 0) + input.delta);
+  const { data: updated, error } = await supabase
+    .from("products")
+    .update({ stock_qty: nextQty, updated_by: ctx.employee.id })
+    .eq("company_id", ctx.company.id)
+    .eq("id", current.id)
+    .select("*")
+    .single<ProductRow>();
+
+  if (error || !updated) {
+    throw new Error(`Failed to adjust stock: ${error?.message ?? "Unknown error"}`);
+  }
+
+  await logActivity(ctx, {
+    action: "adjusted_stock",
+    entityType: "product",
+    entityId: updated.id,
+    summary: `Stock ${input.delta > 0 ? `+${input.delta}` : input.delta} ${updated.unit_of_measure} on ${updated.sku} (now ${nextQty})${
+      input.reason ? ` — ${input.reason}` : ""
+    }`,
+  });
+
+  return updated;
 }
 
 export async function linkCompatibleProduct(
@@ -390,12 +447,14 @@ export async function unlinkCompatibleProduct(
 
 async function generateMachineCode(companyId: string): Promise<string> {
   const supabase = await createServerSupabaseClient();
-  const { count } = await supabase
-    .from("machine_instances")
-    .select("id", { count: "exact", head: true })
-    .eq("company_id", companyId);
   const year = new Date().getFullYear();
-  return `MCH-${year}-${String((count ?? 0) + 1).padStart(4, "0")}`;
+  return generateNextScopedCode(supabase, {
+    table: "machine_instances",
+    column: "machine_code",
+    companyId,
+    prefix: `MCH-${year}`,
+    padLength: 4,
+  });
 }
 
 export async function listMachines(
@@ -515,7 +574,7 @@ export async function getMachineDetail(ctx: AuthContext, machineId: string) {
     ticketsQuery = ticketsQuery.eq("machine_id", machineTyped.id);
   }
 
-  const [ticketsRes, attachments, comments, kbRes, compatRes] = await Promise.all([
+  const [ticketsRes, attachments, comments, kbRes, compatRes, amcRes] = await Promise.all([
     ticketsQuery,
     listEntityAttachments(ctx.company.id, "machine", machineTyped.id),
     listEntityComments(ctx.company.id, "machine", machineTyped.id),
@@ -543,6 +602,13 @@ export async function getMachineDetail(ctx: AuthContext, machineId: string) {
           .eq("company_id", ctx.company.id)
           .eq("machine_product_id", machineTyped.product_id)
       : Promise.resolve({ data: [] }),
+    supabase
+      .from("amc_contracts")
+      .select("*")
+      .eq("company_id", ctx.company.id)
+      .eq("machine_id", machineTyped.id)
+      .is("deleted_at", null)
+      .order("end_date", { ascending: false }),
   ]);
 
   const tickets = (ticketsRes.data ?? []) as unknown as Array<
@@ -590,6 +656,7 @@ export async function getMachineDetail(ctx: AuthContext, machineId: string) {
     tickets,
     visits,
     partsReplaced: allPartsReplaced,
+    amcContracts: (amcRes.data ?? []) as AmcContractRow[],
     attachments: attachments as Array<AttachmentRow & { signedUrl: string | null }>,
     comments: comments as CommentWithAuthor[],
     kbArticles: (kbRes.data ?? []) as Array<{
@@ -763,11 +830,13 @@ export async function updateMachine(
 
 async function generateKbCode(companyId: string): Promise<string> {
   const supabase = await createServerSupabaseClient();
-  const { count } = await supabase
-    .from("kb_articles")
-    .select("id", { count: "exact", head: true })
-    .eq("company_id", companyId);
-  return `KB-${String((count ?? 0) + 1).padStart(4, "0")}`;
+  return generateNextScopedCode(supabase, {
+    table: "kb_articles",
+    column: "article_code",
+    companyId,
+    prefix: "KB",
+    padLength: 4,
+  });
 }
 
 export async function listKbArticles(

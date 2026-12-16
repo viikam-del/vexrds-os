@@ -6,9 +6,12 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CalendarPlus,
+  Copy,
   FileDown,
+  MessageCircle,
   Plus,
   Search,
+  Share2,
   Sparkles,
   Ticket,
 } from "lucide-react";
@@ -21,8 +24,10 @@ import type {
   ServiceTicketView,
   ServiceVisitView,
 } from "@/modules/service/service";
+import { assessMachineWarranty } from "@/modules/service/warranty";
 import {
   addTicketCommentAction,
+  createCustomerShareLinkAction,
   createServiceTicketAction,
   dispatchServiceVisitAction,
   getDispatchSuggestionsAction,
@@ -41,9 +46,27 @@ import { formatDateTime } from "@/lib/utils";
 interface MachineOption {
   id: string;
   customer_id: string;
+  location_id: string | null;
   machine_code: string;
   model_name: string;
   serial_number: string | null;
+  warranty_end_date: string | null;
+}
+
+interface LocationOption {
+  id: string;
+  customer_id: string;
+  location_name: string;
+  city: string;
+  is_primary: boolean;
+}
+
+interface ContactOption {
+  id: string;
+  customer_id: string;
+  full_name: string;
+  designation: string | null;
+  is_primary: boolean;
 }
 
 interface Props {
@@ -53,6 +76,9 @@ interface Props {
   customers: CustomerListItem[];
   employees: EmployeeDirectoryItem[];
   machines: MachineOption[];
+  locations: LocationOption[];
+  contacts: ContactOption[];
+  todayIso: string;
   canCreate: boolean;
   canAssign: boolean;
   canEdit: boolean;
@@ -69,6 +95,9 @@ export function TicketsClient({
   customers,
   employees,
   machines,
+  locations,
+  contacts,
+  todayIso,
   canCreate,
   canAssign,
   canEdit,
@@ -171,9 +200,120 @@ export function TicketsClient({
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border-default bg-surface">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+        <div className="space-y-3">
+          {/* Mobile Card List */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((t) => {
+              const warranty = t.machine?.warranty_end_date
+                ? assessMachineWarranty(t.machine.warranty_end_date, todayIso)
+                : null;
+              return (
+                <div
+                  key={t.id}
+                  className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTicket(t)}
+                      className="font-mono text-sm font-semibold text-brand-accent hover:underline cursor-pointer"
+                    >
+                      {t.ticket_number}
+                    </button>
+                    <StatusBadge
+                      status={t.status_code}
+                      label={statusLabels.get(t.status_code)}
+                    />
+                  </div>
+                  <p className="mt-1.5 font-medium text-text-primary">
+                    {t.customer?.business_name ?? "Customer"}
+                  </p>
+                  <p className="mt-0.5 text-text-secondary line-clamp-2">
+                    {t.problem_description}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      tone={
+                        t.priority === "urgent"
+                          ? "rose"
+                          : t.priority === "high"
+                            ? "amber"
+                            : "slate"
+                      }
+                      className="capitalize"
+                    >
+                      {t.priority} ·{" "}
+                      {catLabels.get(t.service_category_code) ??
+                        t.service_category_code}
+                    </Badge>
+                    {warranty && warranty.state !== "none" ? (
+                      <Badge tone={warranty.tone}>{warranty.label}</Badge>
+                    ) : null}
+                  </div>
+                  <p className="mt-2 text-text-muted">
+                    {t.machine
+                      ? `${t.machine.model_name} (${t.machine.serial_number ?? t.machine.machine_code})`
+                      : t.machine_serial_snapshot
+                        ? `SN: ${t.machine_serial_snapshot}`
+                        : "No machine linked"}{" "}
+                    · {t.primary_engineer?.full_name ?? "Unassigned"}
+                  </p>
+                  {(t.contact?.phones?.[0] || t.customer?.primary_phone || t.location) ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {(t.contact?.phones?.[0] || t.customer?.primary_phone) ? (
+                        <a
+                          href={`tel:${t.contact?.phones?.[0] || t.customer?.primary_phone}`}
+                          className="inline-flex items-center rounded bg-subtle px-2 py-1 text-[11px] font-medium text-brand-accent hover:underline"
+                        >
+                          Call Site
+                        </a>
+                      ) : null}
+                      {t.location ? (
+                        <a
+                          href={`https://maps.google.com/?q=${encodeURIComponent(
+                            [t.location.address_line1, t.location.city]
+                              .filter(Boolean)
+                              .join(", ")
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center rounded bg-subtle px-2 py-1 text-[11px] font-medium text-brand-accent hover:underline"
+                        >
+                          Maps
+                        </a>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="mt-3 flex gap-2">
+                    {canAssign ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="flex-1"
+                        onClick={() => setDispatchTicket(t)}
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
+                        Dispatch
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      className="flex-1"
+                      onClick={() => setSelectedTicket(t)}
+                    >
+                      Open Ticket
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden overflow-hidden rounded-lg border border-border-default bg-surface md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
               <thead className="border-b border-border-default bg-subtle/70 text-xs font-medium text-text-secondary">
                 <tr>
                   <th className="px-4 py-3">Ticket</th>
@@ -204,12 +344,26 @@ export function TicketsClient({
                         {t.customer?.business_name ?? "Customer"}
                       </p>
                       <p className="text-text-muted">
+                        {t.location ? `${t.location.location_name} · ` : ""}
                         {t.machine
                           ? `${t.machine.model_name} (${t.machine.serial_number ?? t.machine.machine_code})`
                           : t.machine_serial_snapshot
                             ? `Serial: ${t.machine_serial_snapshot}`
                             : "No machine linked"}
                       </p>
+                      {t.machine?.warranty_end_date ? (
+                        <div className="mt-1">
+                          {(() => {
+                            const w = assessMachineWarranty(
+                              t.machine.warranty_end_date,
+                              todayIso
+                            );
+                            return w.state !== "none" ? (
+                              <Badge tone={w.tone}>{w.label}</Badge>
+                            ) : null;
+                          })()}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3 text-xs">
                       <p className="text-text-primary">
@@ -269,6 +423,7 @@ export function TicketsClient({
               </tbody>
             </table>
           </div>
+          </div>
         </div>
       )}
 
@@ -278,6 +433,9 @@ export function TicketsClient({
         categories={categories}
         customers={customers}
         machines={machines}
+        locations={locations}
+        contacts={contacts}
+        todayIso={todayIso}
         defaultCustomerId={defaultCustomerId}
         onSaved={() => {
           setCreateOpen(false);
@@ -303,6 +461,7 @@ export function TicketsClient({
           ticket={selectedTicket}
           canAssign={canAssign}
           canEdit={canEdit}
+          todayIso={todayIso}
           onClose={() => setSelectedTicket(null)}
           onDispatch={() => {
             setDispatchTicket(selectedTicket);
@@ -320,6 +479,9 @@ function CreateTicketDialog({
   categories,
   customers,
   machines,
+  locations,
+  contacts,
+  todayIso,
   defaultCustomerId = "",
   onSaved,
 }: {
@@ -328,10 +490,15 @@ function CreateTicketDialog({
   categories: SystemConfigRow[];
   customers: CustomerListItem[];
   machines: MachineOption[];
+  locations: LocationOption[];
+  contacts: ContactOption[];
+  todayIso: string;
   defaultCustomerId?: string;
   onSaved: () => void;
 }) {
   const [customerId, setCustomerId] = React.useState(defaultCustomerId);
+  const [locationId, setLocationId] = React.useState("");
+  const [contactId, setContactId] = React.useState("");
   const [machineId, setMachineId] = React.useState("");
   const [serialSnapshot, setSerialSnapshot] = React.useState("");
   const [serviceCategoryCode, setServiceCategoryCode] = React.useState(
@@ -346,6 +513,32 @@ function CreateTicketDialog({
   const [error, setError] = React.useState<string | null>(null);
 
   const customerMachines = machines.filter((m) => m.customer_id === customerId);
+  const customerLocations = locations.filter((l) => l.customer_id === customerId);
+  const customerContacts = contacts.filter((c) => c.customer_id === customerId);
+  const selectedMachine = customerMachines.find((m) => m.id === machineId) ?? null;
+
+  function handleCustomerChange(nextCustomerId: string) {
+    setCustomerId(nextCustomerId);
+    setMachineId("");
+    setSerialSnapshot("");
+    const locs = locations.filter((l) => l.customer_id === nextCustomerId);
+    const primaryLoc = locs.find((l) => l.is_primary) ?? locs[0];
+    setLocationId(primaryLoc?.id ?? "");
+    const ctcs = contacts.filter((c) => c.customer_id === nextCustomerId);
+    const primaryCtc = ctcs.find((c) => c.is_primary) ?? ctcs[0];
+    setContactId(primaryCtc?.id ?? "");
+  }
+
+  function handleMachineChange(nextMachineId: string) {
+    setMachineId(nextMachineId);
+    const chosen = customerMachines.find((m) => m.id === nextMachineId);
+    if (chosen) {
+      setSerialSnapshot(chosen.serial_number ?? chosen.machine_code);
+      if (chosen.location_id) {
+        setLocationId(chosen.location_id);
+      }
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -353,6 +546,8 @@ function CreateTicketDialog({
     setError(null);
     const res = await createServiceTicketAction({
       customerId,
+      locationId: locationId || null,
+      contactId: contactId || null,
       machineId: machineId || null,
       machineSerialSnapshot: serialSnapshot,
       serviceCategoryCode,
@@ -389,10 +584,7 @@ function CreateTicketDialog({
           <Select
             required
             value={customerId}
-            onChange={(e) => {
-              setCustomerId(e.target.value);
-              setMachineId("");
-            }}
+            onChange={(e) => handleCustomerChange(e.target.value)}
           >
             <option value="">Select customer...</option>
             {customers.map((c) => (
@@ -404,6 +596,43 @@ function CreateTicketDialog({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
+          {customerLocations.length > 0 ? (
+            <div>
+              <label className="mb-1 block text-xs font-medium">Site Location</label>
+              <Select
+                value={locationId}
+                onChange={(e) => setLocationId(e.target.value)}
+              >
+                <option value="">Select location...</option>
+                {customerLocations.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.location_name} ({loc.city})
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+
+          {customerContacts.length > 0 ? (
+            <div>
+              <label className="mb-1 block text-xs font-medium">
+                Contact Person
+              </label>
+              <Select
+                value={contactId}
+                onChange={(e) => setContactId(e.target.value)}
+              >
+                <option value="">Select contact...</option>
+                {customerContacts.map((ctc) => (
+                  <option key={ctc.id} value={ctc.id}>
+                    {ctc.full_name}
+                    {ctc.designation ? ` · ${ctc.designation}` : ""}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+
           <div>
             <label className="mb-1 block text-xs font-medium">
               Service Category *
@@ -441,7 +670,7 @@ function CreateTicketDialog({
               </label>
               <Select
                 value={machineId}
-                onChange={(e) => setMachineId(e.target.value)}
+                onChange={(e) => handleMachineChange(e.target.value)}
               >
                 <option value="">Select machine...</option>
                 {customerMachines.map((m) => (
@@ -450,6 +679,17 @@ function CreateTicketDialog({
                   </option>
                 ))}
               </Select>
+              {selectedMachine ? (
+                <div className="mt-1">
+                  {(() => {
+                    const w = assessMachineWarranty(
+                      selectedMachine.warranty_end_date,
+                      todayIso
+                    );
+                    return <Badge tone={w.tone}>{w.label}</Badge>;
+                  })()}
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -770,12 +1010,14 @@ function TicketDetailDialog({
   ticket,
   canAssign,
   canEdit,
+  todayIso,
   onClose,
   onDispatch,
 }: {
   ticket: ServiceTicketView;
   canAssign: boolean;
   canEdit: boolean;
+  todayIso: string;
   onClose: () => void;
   onDispatch: () => void;
 }) {
@@ -785,6 +1027,12 @@ function TicketDetailDialog({
   >([]);
   const [comments, setComments] = React.useState<CommentWithAuthor[]>([]);
   const [commentBody, setCommentBody] = React.useState("");
+  const [sharing, setSharing] = React.useState(false);
+  const [shareData, setShareData] = React.useState<{
+    shareUrl: string;
+    whatsappUrl: string;
+  } | null>(null);
+  const [copiedShare, setCopiedShare] = React.useState(false);
 
   React.useEffect(() => {
     let active = true;
@@ -801,6 +1049,19 @@ function TicketDetailDialog({
       active = false;
     };
   }, [ticket.id]);
+
+  async function handleShareCustomerLink() {
+    setSharing(true);
+    const res = await createCustomerShareLinkAction({
+      entityType: "service_ticket",
+      entityId: ticket.id,
+    });
+    setSharing(false);
+    if (res.ok) {
+      const shareUrl = `${window.location.origin}${res.data.sharePath}`;
+      setShareData({ shareUrl, whatsappUrl: res.data.whatsappUrl });
+    }
+  }
 
   async function handleComment(e: React.FormEvent) {
     e.preventDefault();
@@ -820,6 +1081,11 @@ function TicketDetailDialog({
     }
   }
 
+  const warrantyInfo = assessMachineWarranty(
+    ticket.machine?.warranty_end_date,
+    todayIso
+  );
+
   return (
     <Dialog
       open
@@ -832,11 +1098,14 @@ function TicketDetailDialog({
     >
       <div className="space-y-5 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={ticket.status_code} />
             <Badge tone="slate" className="capitalize">
               {ticket.priority}
             </Badge>
+            {warrantyInfo.state !== "none" ? (
+              <Badge tone={warrantyInfo.tone}>{warrantyInfo.label}</Badge>
+            ) : null}
             {ticket.customer ? (
               <Link
                 href={`/customers/${ticket.customer.id}`}
@@ -846,13 +1115,52 @@ function TicketDetailDialog({
               </Link>
             ) : null}
           </div>
-          {canAssign ? (
-            <Button size="sm" onClick={onDispatch}>
-              <CalendarPlus className="h-3.5 w-3.5" />
-              Schedule Visit #{visits.length + 1}
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={sharing}
+              onClick={handleShareCustomerLink}
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              {sharing ? "Creating..." : "Share Portal Link"}
             </Button>
-          ) : null}
+            {canAssign ? (
+              <Button size="sm" onClick={onDispatch}>
+                <CalendarPlus className="h-3.5 w-3.5" />
+                Schedule Visit #{visits.length + 1}
+              </Button>
+            ) : null}
+          </div>
         </div>
+
+        {shareData ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-950">
+            <span className="truncate font-mono">{shareData.shareUrl}</span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  void navigator.clipboard.writeText(shareData.shareUrl);
+                  setCopiedShare(true);
+                }}
+              >
+                <Copy className="h-3 w-3" />
+                {copiedShare ? "Copied" : "Copy"}
+              </Button>
+              <a
+                href={shareData.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-8 items-center gap-1 rounded bg-emerald-600 px-2.5 font-medium text-white hover:bg-emerald-700"
+              >
+                <MessageCircle className="h-3 w-3" />
+                WhatsApp
+              </a>
+            </div>
+          </div>
+        ) : null}
 
         <div className="rounded-md border border-border-default bg-canvas p-3">
           <p className="font-semibold text-text-primary">Reported Problem</p>

@@ -90,7 +90,68 @@ export function EmployeesDirectoryClient({
         ) : null}
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-border-default bg-surface">
+      {/* Mobile Employee Cards */}
+      <div className="space-y-3 md:hidden">
+        {filtered.length === 0 ? (
+          <div className="rounded-lg border border-border-default bg-surface px-4 py-8 text-center text-xs text-text-muted">
+            No employees match the current filters.
+          </div>
+        ) : (
+          filtered.map((emp) => (
+            <div
+              key={emp.id}
+              className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-primary text-xs font-semibold text-white">
+                    {getInitials(emp.full_name)}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-text-primary">
+                      {emp.full_name}
+                    </p>
+                    <p className="truncate text-text-muted">
+                      <span className="font-mono">{emp.employee_code}</span> ·{" "}
+                      {emp.designation}
+                    </p>
+                  </div>
+                </div>
+                <StatusBadge status={emp.status} />
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap gap-1">
+                {emp.roles.map((r) => (
+                  <Badge key={r.id} tone="blue">
+                    {r.name}
+                  </Badge>
+                ))}
+                {emp.capabilities.map((c) => (
+                  <Badge key={c.id} tone="slate">
+                    {c.name}
+                  </Badge>
+                ))}
+              </div>
+
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border-default pt-2.5">
+                <span className="truncate text-text-muted">{emp.email}</span>
+                {canEdit ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setEditTarget(emp)}
+                  >
+                    Manage
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden overflow-hidden rounded-lg border border-border-default bg-surface md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border-default bg-subtle/70 text-xs font-medium text-text-secondary">

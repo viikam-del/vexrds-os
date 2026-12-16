@@ -1,49 +1,67 @@
 "use client";
 
 import * as React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { AlertCircle, Building2, Lock } from "lucide-react";
 import { createBrowserSupabaseClient } from "@/core/db/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const setupParam = searchParams.get("setup");
   const nextPath = searchParams.get("next") || "/";
+  const safeNext =
+    nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [loading, setLoading] = React.useState(false);
+  const [statusLabel, setStatusLabel] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const loading = statusLabel !== null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    setLoading(true);
+    setStatusLabel("Verifying credentials...");
     try {
       const supabase = createBrowserSupabaseClient();
-      const { error: signInError } = await supabase.auth.signInWithPassword({
+      const signInPromise = supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        window.setTimeout(
+          () =>
+            reject(
+              new Error(
+                "Sign-in timed out reaching Supabase. Check your network/DNS and try again."
+              )
+            ),
+          15000
+        )
+      );
 
-      if (signInError) {
-        setError(signInError.message);
+      const { data, error: signInError } = await Promise.race([
+        signInPromise,
+        timeoutPromise,
+      ]);
+
+      if (signInError || !data.session) {
+        setError(signInError?.message ?? "Unable to establish a session.");
+        setStatusLabel(null);
         return;
       }
 
-      router.push(nextPath);
-      router.refresh();
+      setStatusLabel("Opening workspace...");
+      window.location.assign(safeNext);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : "Unable to sign in. Verify Supabase environment configuration."
       );
-    } finally {
-      setLoading(false);
+      setStatusLabel(null);
     }
   }
 
@@ -123,7 +141,7 @@ function LoginForm() {
 
           <Button type="submit" className="w-full" disabled={loading}>
             <Lock className="h-3.5 w-3.5" />
-            {loading ? "Signing in..." : "Sign In"}
+            {statusLabel ?? "Sign In"}
           </Button>
         </form>
 

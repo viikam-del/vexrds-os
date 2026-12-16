@@ -117,13 +117,13 @@ export async function getManagementIntelligenceData(
     supabase
       .from("calendar_events")
       .select(
-        "id, title, category_code, module_source, status, start_at, end_at, primary_employee_id, conflict_override_reason, participants:event_participants (employee_id, response_status)"
+        "id, title, category_code, module_source, status, start_at, end_at, primary_employee_id, conflict_override_reason, participants:event_participants (employee_id, invite_status)"
       )
       .eq("company_id", ctx.company.id)
       .is("deleted_at", null),
     supabase
       .from("employee_unavailability")
-      .select("employee_id, start_at, end_at, reason_type")
+      .select("employee_id, start_at, end_at, type")
       .eq("company_id", ctx.company.id),
     supabase
       .from("tasks")
@@ -144,6 +144,27 @@ export async function getManagementIntelligenceData(
       .eq("status", "pending"),
   ]);
 
+  const queryErrors = [
+    employeesRes.error,
+    customersRes.error,
+    leadsRes.error,
+    oppsRes.error,
+    followUpsRes.error,
+    interactionsRes.error,
+    ticketsRes.error,
+    visitsRes.error,
+    eventsRes.error,
+    unavailRes.error,
+    tasksRes.error,
+    machinesRes.error,
+    approvalsCountRes.error,
+  ].filter(Boolean);
+  if (queryErrors.length > 0) {
+    throw new Error(
+      `Failed to load management analytics: ${queryErrors[0]!.message}`
+    );
+  }
+
   const customers = (customersRes.data ?? []) as ExecCustomerInput[];
   const customerNameMap = new Map(customers.map((c) => [c.id, c.business_name]));
 
@@ -157,7 +178,7 @@ export async function getManagementIntelligenceData(
     end_at: string;
     primary_employee_id: string;
     conflict_override_reason: string | null;
-    participants: Array<{ employee_id: string; response_status: string }>;
+    participants: Array<{ employee_id: string; invite_status: string }>;
   }>;
 
   const events: ExecEventInput[] = eventsRaw.map((e) => ({

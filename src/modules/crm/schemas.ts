@@ -126,3 +126,13 @@ export const createFollowUpSchema = z.object({
   reminderAt: z.string().datetime({ offset: true }).nullable().optional(),
   priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
 });
+
+export const wonDealHandoffSchema = z.object({
+  opportunityId: z.string().uuid(),
+  productId: z.string().uuid().nullable().optional(),
+  brand: z.string().trim().max(120).optional().default(""),
+  modelName: z.string().trim().min(2, "Machine model name is required").max(160),
+  serialNumber: z.string().trim().max(120).optional().default(""),
+  warrantyMonths: z.number().int().min(0).max(60).optional().default(12),
+  installationNotes: z.string().trim().max(1000).optional().default(""),
+});

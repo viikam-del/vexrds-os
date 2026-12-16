@@ -12,6 +12,7 @@ import {
   createCalendarEventAction,
   updateCalendarEventAction,
 } from "@/modules/calendar/actions";
+import { createApprovalRequestAction } from "@/modules/approvals/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -101,6 +102,15 @@ export function EventModal({
   const [overrideReason, setOverrideReason] = React.useState(
     existingEvent?.conflict_override_reason ?? ""
   );
+  const [recurrenceRule, setRecurrenceRule] = React.useState<
+    "none" | "weekly" | "monthly"
+  >("none");
+  const [recurrenceCount, setRecurrenceCount] = React.useState("4");
+  const [overrideEscalationReason, setOverrideEscalationReason] =
+    React.useState("");
+  const [submittingOverrideReq, setSubmittingOverrideReq] =
+    React.useState(false);
+  const [overrideReqSent, setOverrideReqSent] = React.useState(false);
 
   const [conflicts, setConflicts] = React.useState<ScheduleConflict[]>([]);
   const [saving, setSaving] = React.useState(false);
@@ -152,6 +162,41 @@ export function EventModal({
     );
   }
 
+  async function handleRequestOverrideApproval() {
+    if (!overrideEscalationReason.trim() || overrideEscalationReason.trim().length < 5) {
+      setError("Enter a brief justification (at least 5 characters) to request conflict override.");
+      return;
+    }
+    setSubmittingOverrideReq(true);
+    setError(null);
+    const res = await createApprovalRequestAction({
+      requestType: "conflict_override",
+      entityType: "calendar_event",
+      entityId: existingEvent?.id ?? crypto.randomUUID(),
+      reason: overrideEscalationReason.trim(),
+      payload: {
+        title: title || "Scheduled Event",
+        categoryCode,
+        customerId: customerId || null,
+        locationText: locationText || null,
+        description: description || null,
+        priority,
+        reminderMinutes,
+        startAt: startIso,
+        endAt: endIso,
+        primaryEmployeeId,
+        supportingIds,
+        conflicts,
+      },
+    });
+    setSubmittingOverrideReq(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setOverrideReqSent(true);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -175,6 +220,9 @@ export function EventModal({
       priority,
       reminderMinutes,
       conflictOverrideReason: overrideReason,
+      recurrenceRule: isEdit ? ("none" as const) : recurrenceRule,
+      recurrenceCount:
+        isEdit || recurrenceRule === "none" ? 1 : Number(recurrenceCount || 1),
     };
 
     const res =
@@ -253,10 +301,38 @@ export function EventModal({
                 />
               </div>
             ) : (
-              <p className="mt-2 font-medium text-red-800">
-                Choose a non-conflicting time or ask a manager with override
-                permission.
-              </p>
+              <div className="mt-2.5 space-y-2 border-t border-amber-200 pt-2">
+                <p className="font-medium text-red-800">
+                  Choose a non-conflicting slot or escalate to Management / Head
+                  Engineer for conflict override approval:
+                </p>
+                {overrideReqSent ? (
+                  <div className="rounded bg-emerald-100 px-2.5 py-1.5 font-medium text-emerald-900">
+                    Override approval request sent to Management! You will be
+                    notified once reviewed.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      className="flex-1 bg-white"
+                      value={overrideEscalationReason}
+                      onChange={(e) => setOverrideEscalationReason(e.target.value)}
+                      placeholder="Urgency justification for conflict override..."
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={submittingOverrideReq}
+                      onClick={handleRequestOverrideApproval}
+                    >
+                      {submittingOverrideReq
+                        ? "Sending..."
+                        : "Request Conflict Override"}
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         ) : null}
@@ -389,6 +465,42 @@ export function EventModal({
               <option value="1440">1 day before</option>
             </Select>
           </div>
+
+          {!isEdit ? (
+            <>
+              <div>
+                <label className="mb-1 block text-xs font-medium">
+                  Recurrence
+                </label>
+                <Select
+                  value={recurrenceRule}
+                  onChange={(e) =>
+                    setRecurrenceRule(
+                      e.target.value as "none" | "weekly" | "monthly"
+                    )
+                  }
+                >
+                  <option value="none">One-time event</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                </Select>
+              </div>
+              {recurrenceRule !== "none" ? (
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Repeat Count (2–12)
+                  </label>
+                  <Input
+                    type="number"
+                    min="2"
+                    max="12"
+                    value={recurrenceCount}
+                    onChange={(e) => setRecurrenceCount(e.target.value)}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : null}
         </div>
 
         <div>

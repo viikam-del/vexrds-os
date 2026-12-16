@@ -17,6 +17,7 @@ import type {
   SystemConfigRow,
 } from "@/core/db/types";
 import {
+  adjustProductStockAction,
   linkCompatibleProductAction,
   unlinkCompatibleProductAction,
 } from "@/modules/catalog/actions";
@@ -30,6 +31,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProductFormDialog } from "./catalog-client";
+import { formatNumber } from "@/lib/utils";
 
 interface Props {
   detail: {
@@ -107,10 +109,34 @@ export function ProductDetailClient({
   const [compatNotes, setCompatNotes] = React.useState("");
   const [linking, setLinking] = React.useState(false);
   const [compatError, setCompatError] = React.useState<string | null>(null);
+  const [stockDelta, setStockDelta] = React.useState("5");
+  const [stockReason, setStockReason] = React.useState("");
+  const [adjustingStock, setAdjustingStock] = React.useState(false);
+  const [stockMsg, setStockMsg] = React.useState<string | null>(null);
 
   const categoryLabel =
     categories.find((c) => c.code === product.category_code)?.label ??
     product.category_code;
+
+  async function handleAdjustStock(sign: 1 | -1) {
+    const num = Math.abs(Number(stockDelta) || 0);
+    if (num <= 0) return;
+    setAdjustingStock(true);
+    setStockMsg(null);
+    const res = await adjustProductStockAction({
+      productId: product.id,
+      delta: sign * num,
+      reason: stockReason,
+    });
+    setAdjustingStock(false);
+    if (!res.ok) {
+      setStockMsg(`Error: ${res.error}`);
+      return;
+    }
+    setStockReason("");
+    setStockMsg(`Updated stock to ${res.data.stockQty} ${product.unit_of_measure}`);
+    router.refresh();
+  }
 
   async function handleAddCompatibility(e: React.FormEvent) {
     e.preventDefault();
@@ -190,6 +216,88 @@ export function ProductDetailClient({
               )}
 
               <div>
+                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-muted">
+                  Stock &amp; Pricing
+                </h4>
+                <div className="mb-4 grid gap-2 sm:grid-cols-4">
+                  <div className="rounded-md border border-border-default bg-canvas px-3 py-2 text-xs">
+                    <p className="text-text-muted">On Hand</p>
+                    <p className="mt-0.5 text-sm font-semibold text-text-primary">
+                      {product.stock_qty ?? 0} {product.unit_of_measure ?? "pcs"}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-border-default bg-canvas px-3 py-2 text-xs">
+                    <p className="text-text-muted">Reorder Level</p>
+                    <p className="mt-0.5 font-semibold text-text-primary">
+                      {product.reorder_level ?? 2} {product.unit_of_measure ?? "pcs"}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-border-default bg-canvas px-3 py-2 text-xs">
+                    <p className="text-text-muted">Unit Price</p>
+                    <p className="mt-0.5 font-semibold text-text-primary">
+                      {formatNumber(product.unit_price ?? 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-border-default bg-canvas px-3 py-2 text-xs">
+                    <p className="text-text-muted">Stock Health</p>
+                    <Badge
+                      tone={
+                        Number(product.stock_qty ?? 0) <= 0
+                          ? "rose"
+                          : Number(product.stock_qty ?? 0) <=
+                              Number(product.reorder_level ?? 0)
+                            ? "amber"
+                            : "emerald"
+                      }
+                    >
+                      {Number(product.stock_qty ?? 0) <= 0
+                        ? "Out of Stock"
+                        : Number(product.stock_qty ?? 0) <=
+                            Number(product.reorder_level ?? 0)
+                          ? "Low Stock"
+                          : "In Stock"}
+                    </Badge>
+                  </div>
+                </div>
+
+                {canEdit ? (
+                  <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-border-default bg-canvas p-2.5 text-xs">
+                    <Input
+                      type="number"
+                      min="0.5"
+                      step="0.5"
+                      value={stockDelta}
+                      onChange={(e) => setStockDelta(e.target.value)}
+                      className="h-8 w-20"
+                    />
+                    <Input
+                      value={stockReason}
+                      onChange={(e) => setStockReason(e.target.value)}
+                      placeholder="Adjustment note (e.g. PO #102 received)"
+                      className="h-8 min-w-[180px] flex-1"
+                    />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={adjustingStock}
+                      onClick={() => handleAdjustStock(1)}
+                    >
+                      + Stock In
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={adjustingStock}
+                      onClick={() => handleAdjustStock(-1)}
+                    >
+                      - Deduct
+                    </Button>
+                    {stockMsg ? (
+                      <span className="text-text-secondary">{stockMsg}</span>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-muted">
                   Specifications
                 </h4>

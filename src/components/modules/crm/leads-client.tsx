@@ -33,7 +33,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { formatDate, formatDateTime } from "@/lib/utils";
+import { formatDate, formatDateTime, formatNumber } from "@/lib/utils";
 
 interface Props {
   currentEmployeeId: string;
@@ -155,9 +155,51 @@ export function LeadsClient({
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border-default bg-surface">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+        <div className="space-y-3">
+          {/* Mobile Cards */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((lead) => (
+              <div
+                key={lead.id}
+                onClick={() => setSelectedLead(lead)}
+                className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs active:bg-canvas cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-text-primary">
+                      {lead.lead_name}
+                    </p>
+                    <p className="font-mono text-text-muted">
+                      {lead.lead_code}
+                      {lead.business_name ? ` · ${lead.business_name}` : ""}
+                    </p>
+                  </div>
+                  <StatusBadge status={lead.status_code} />
+                </div>
+                {lead.product_interest ? (
+                  <p className="mt-2 text-text-secondary">
+                    Interest: {lead.product_interest}
+                  </p>
+                ) : null}
+                <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border-default pt-2.5">
+                  <span className="text-text-muted">
+                    {lead.assignee?.full_name ?? "Unassigned"} ·{" "}
+                    {lead.phone || lead.email || "No contact"}
+                  </span>
+                  <span className="font-mono font-semibold text-text-primary">
+                    {lead.estimated_value
+                      ? `${currency} ${formatNumber(lead.estimated_value)}`
+                      : "—"}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden overflow-hidden rounded-lg border border-border-default bg-surface md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
               <thead className="border-b border-border-default bg-subtle/70 text-xs font-medium text-text-secondary">
                 <tr>
                   <th className="px-4 py-3">Lead</th>
@@ -203,13 +245,14 @@ export function LeadsClient({
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-xs text-text-primary">
                       {lead.estimated_value
-                        ? `${currency} ${Number(lead.estimated_value).toLocaleString()}`
+                        ? `${currency} ${formatNumber(lead.estimated_value)}`
                         : "—"}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}

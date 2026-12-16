@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Clock,
+  FileCheck2,
   Home,
   Kanban,
   Printer,
@@ -145,6 +146,13 @@ export function getNavigationGroups(
           icon: Calendar,
           requiredPermission: { module: "service", action: "assign" },
         },
+        {
+          id: "service-amc",
+          label: "AMC Contracts",
+          href: "/intelligence/amc",
+          icon: FileCheck2,
+          requiredPermission: { module: "service", action: "view" },
+        },
       ],
     },
     {
@@ -266,12 +274,19 @@ export function getMobileBottomNavItems(
     });
   }
 
-  if (hasPermission(permSet, "tasks", "view")) {
+  if (hasPermission(permSet, "service", "view")) {
     items.push({
-      id: "tasks",
-      label: "Tasks",
-      href: "/tasks",
-      icon: CheckSquare,
+      id: "service-my-day",
+      label: "Field",
+      href: "/service/my-day",
+      icon: Wrench,
+    });
+  } else if (hasPermission(permSet, "crm", "view")) {
+    items.push({
+      id: "crm-pipeline",
+      label: "Pipeline",
+      href: "/crm/pipeline",
+      icon: Kanban,
     });
   }
 
@@ -284,29 +299,21 @@ export function getMobileBottomNavItems(
     });
   }
 
-  if (hasPermission(permSet, "service", "view")) {
+  if (hasPermission(permSet, "tasks", "view")) {
     items.push({
-      id: "service-my-day",
-      label: "Field",
-      href: "/service/my-day",
-      icon: Wrench,
+      id: "tasks",
+      label: "Tasks",
+      href: "/tasks",
+      icon: CheckSquare,
     });
-  }
-
-  if (hasPermission(permSet, "admin", "view")) {
+  } else if (hasPermission(permSet, "service", "view")) {
     items.push({
-      id: "admin-employees",
-      label: "Team",
-      href: "/admin/employees",
-      icon: Users,
-    });
-    items.push({
-      id: "admin-company",
-      label: "Config",
-      href: "/admin/company",
+      id: "service-tickets",
+      label: "Tickets",
+      href: "/service/tickets",
       icon: ClipboardList,
     });
   }
 
-  return items;
+  return items.slice(0, 5);
 }

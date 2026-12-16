@@ -14,6 +14,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type {
+  AmcContractRow,
   AttachmentRow,
   ProductCompatibilityRow,
   ProductRow,
@@ -33,6 +34,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MachineFormDialog } from "./machines-client";
+import { formatDate } from "@/lib/utils";
 
 interface Props {
   detail: {
@@ -76,6 +78,7 @@ interface Props {
         ticket_id: string;
       }
     >;
+    amcContracts: AmcContractRow[];
     attachments: Array<AttachmentRow & { signedUrl: string | null }>;
     comments: CommentWithAuthor[];
     kbArticles: Array<{
@@ -208,6 +211,24 @@ export function MachineDetailClient({
                 <p className="text-text-muted">
                   {machine.customer?.primary_phone || "—"}
                 </p>
+                {machine.customer?.primary_phone ? (
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    <a
+                      href={`tel:${machine.customer.primary_phone}`}
+                      className="inline-flex items-center rounded bg-subtle px-2 py-0.5 text-[11px] font-medium text-brand-accent hover:underline"
+                    >
+                      Call Customer
+                    </a>
+                    <a
+                      href={`https://wa.me/${machine.customer.primary_phone.replace(/\D/g, "")}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:underline"
+                    >
+                      WhatsApp
+                    </a>
+                  </div>
+                ) : null}
               </div>
               <div>
                 <p className="text-text-muted">Installation Location</p>
@@ -219,6 +240,18 @@ export function MachineDetailClient({
                     ? `${machine.location.address_line1}, ${machine.location.city}`
                     : "—"}
                 </p>
+                {machine.location ? (
+                  <a
+                    href={`https://maps.google.com/?q=${encodeURIComponent(
+                      `${machine.location.address_line1}, ${machine.location.city}`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 inline-flex items-center rounded bg-subtle px-2 py-0.5 text-[11px] font-medium text-brand-accent hover:underline"
+                  >
+                    Open in Maps
+                  </a>
+                ) : null}
               </div>
               <div>
                 <p className="text-text-muted">Catalogue Product Model</p>
@@ -302,7 +335,7 @@ export function MachineDetailClient({
                         {t.problem_description}
                       </p>
                       <p className="mt-1 text-[11px] text-text-muted">
-                        Reported {new Date(t.reported_at).toLocaleDateString()} ·
+                        Reported {formatDate(t.reported_at)} ·
                         Engineer: {t.primary_engineer?.full_name ?? "Unassigned"}
                       </p>
 
@@ -317,10 +350,7 @@ export function MachineDetailClient({
                                 <span className="font-semibold text-text-primary">
                                   Visit #{v.visit_number} ·{" "}
                                   {v.lead_engineer?.full_name ?? "Engineer"} (
-                                  {new Date(
-                                    v.scheduled_start_at
-                                  ).toLocaleDateString()}
-                                  )
+                                  {formatDate(v.scheduled_start_at)})
                                 </span>
                                 <div className="flex items-center gap-2">
                                   <StatusBadge status={v.visit_status} />
@@ -400,7 +430,7 @@ export function MachineDetailClient({
                           </td>
                           <td className="py-2 pr-3">{p.quantity}</td>
                           <td className="py-2 pr-3 text-text-muted">
-                            {new Date(p.visit_date).toLocaleDateString()}
+                            {formatDate(p.visit_date)}
                           </td>
                           <td className="py-2 text-text-secondary">
                             {p.notes || "—"}
@@ -423,8 +453,52 @@ export function MachineDetailClient({
           />
         </div>
 
-        {/* Sidebar: Compatible Consumables & Relevant Manuals */}
+        {/* Sidebar: AMC Contracts, Compatible Consumables & Relevant Manuals */}
         <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-text-muted" />
+                AMC Contracts ({detail.amcContracts.length})
+              </CardTitle>
+              <Link
+                href="/intelligence/amc"
+                className="text-xs font-medium text-brand-accent hover:underline"
+              >
+                Manage
+              </Link>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              {detail.amcContracts.length === 0 ? (
+                <p className="text-text-muted">
+                  No AMC / Preventive Maintenance contract linked to this machine.
+                </p>
+              ) : (
+                detail.amcContracts.map((amc) => (
+                  <Link
+                    key={amc.id}
+                    href="/intelligence/amc"
+                    className="block rounded-md border border-border-default p-2.5 hover:bg-subtle/60"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-text-primary">
+                        {amc.contract_number}
+                      </span>
+                      <StatusBadge status={amc.status} />
+                    </div>
+                    <p className="mt-1 text-text-muted capitalize">
+                      {amc.contract_type.replace(/_/g, " ")} ·{" "}
+                      {amc.visits_used}/{amc.visits_included} PM visits
+                    </p>
+                    <p className="text-[11px] text-text-muted">
+                      Ends: {amc.end_date} · Next PM: {amc.next_pm_due_date ?? "—"}
+                    </p>
+                  </Link>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

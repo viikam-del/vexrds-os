@@ -320,7 +320,7 @@ export function CalendarWorkspaceClient({
             <Select
               value={selectedEmployeeId}
               onChange={(e) => setSelectedEmployeeId(e.target.value)}
-              className="w-48"
+              className="w-full sm:w-48"
             >
               {employees.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -333,7 +333,7 @@ export function CalendarWorkspaceClient({
           <Select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="w-44"
+            className="w-full sm:w-44"
           >
             <option value="all">All Categories</option>
             {categories.map((c) => (
@@ -346,7 +346,7 @@ export function CalendarWorkspaceClient({
           <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-36"
+            className="w-full sm:w-36"
           >
             <option value="all">All Statuses</option>
             <option value="scheduled">Scheduled</option>
@@ -359,7 +359,7 @@ export function CalendarWorkspaceClient({
             <Select
               value={customerFilter}
               onChange={(e) => setCustomerFilter(e.target.value)}
-              className="w-44"
+              className="w-full sm:w-44"
             >
               <option value="all">All Customers</option>
               {customers.map((c) => (
@@ -479,7 +479,7 @@ export function CalendarWorkspaceClient({
             return (
               <div
                 key={day.toISOString()}
-                className={`flex min-h-[220px] flex-col rounded-lg border bg-surface p-2.5 ${
+                className={`flex min-h-[120px] flex-col rounded-lg border bg-surface p-2.5 md:min-h-[220px] ${
                   isToday ? "border-brand-accent ring-1 ring-brand-accent/20" : "border-border-default"
                 }`}
               >
@@ -522,51 +522,55 @@ export function CalendarWorkspaceClient({
               year: "numeric",
             })}
           </div>
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-text-muted">
-            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-              <div key={d} className="py-1">
-                {d}
+          <div className="overflow-x-auto pb-1">
+            <div className="min-w-[640px]">
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-text-muted">
+                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+                  <div key={d} className="py-1">
+                    {d}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-7 gap-1">
-            {monthDays.map((day) => {
-              const inMonth = day.getMonth() === anchorDate.getMonth();
-              const dayEvents = filteredEvents.filter((ev) =>
-                sameLocalDay(new Date(ev.start_at), day)
-              );
-              return (
-                <div
-                  key={day.toISOString()}
-                  className={`min-h-[96px] rounded border p-1.5 ${
-                    inMonth
-                      ? "border-border-default bg-surface"
-                      : "border-transparent bg-canvas/60 opacity-60"
-                  }`}
-                >
-                  <div className="mb-1 text-right text-[11px] font-medium text-text-secondary">
-                    {day.getDate()}
-                  </div>
-                  <div className="space-y-1">
-                    {dayEvents.slice(0, 3).map((ev) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={() => setSelectedEvent(ev)}
-                        className="block w-full truncate rounded bg-blue-50 px-1.5 py-0.5 text-left text-[10px] font-medium text-blue-900 hover:bg-blue-100 cursor-pointer"
-                      >
-                        {ev.title}
-                      </button>
-                    ))}
-                    {dayEvents.length > 3 ? (
-                      <span className="block text-[10px] text-text-muted">
-                        +{dayEvents.length - 3} more
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })}
+              <div className="grid grid-cols-7 gap-1">
+                {monthDays.map((day) => {
+                  const inMonth = day.getMonth() === anchorDate.getMonth();
+                  const dayEvents = filteredEvents.filter((ev) =>
+                    sameLocalDay(new Date(ev.start_at), day)
+                  );
+                  return (
+                    <div
+                      key={day.toISOString()}
+                      className={`min-h-[96px] rounded border p-1.5 ${
+                        inMonth
+                          ? "border-border-default bg-surface"
+                          : "border-transparent bg-canvas/60 opacity-60"
+                      }`}
+                    >
+                      <div className="mb-1 text-right text-[11px] font-medium text-text-secondary">
+                        {day.getDate()}
+                      </div>
+                      <div className="space-y-1">
+                        {dayEvents.slice(0, 3).map((ev) => (
+                          <button
+                            key={ev.id}
+                            type="button"
+                            onClick={() => setSelectedEvent(ev)}
+                            className="block w-full truncate rounded bg-blue-50 px-1.5 py-0.5 text-left text-[10px] font-medium text-blue-900 hover:bg-blue-100 cursor-pointer"
+                          >
+                            {ev.title}
+                          </button>
+                        ))}
+                        {dayEvents.length > 3 ? (
+                          <span className="block text-[10px] text-text-muted">
+                            +{dayEvents.length - 3} more
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       ) : null}

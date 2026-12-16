@@ -26,6 +26,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { formatDate } from "@/lib/utils";
 
 interface Props {
   articles: KbArticleView[];
@@ -215,7 +216,7 @@ export function KnowledgeClient({
                       {a.product?.name ?? categoryLabel(a.product_category_code)}
                     </span>
                     <span>
-                      Updated {new Date(a.updated_at).toLocaleDateString()}
+                      Updated {formatDate(a.updated_at)}
                     </span>
                   </div>
                 </CardContent>

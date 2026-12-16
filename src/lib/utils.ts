@@ -32,6 +32,29 @@ export function formatDate(
   }).format(date);
 }
 
+export function formatTime(
+  value: string | Date | null | undefined,
+  timeZone = "Asia/Kolkata"
+): string {
+  if (!value) return "—";
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone,
+  }).format(date);
+}
+
+export function formatNumber(
+  value: number | string | null | undefined,
+  locale = "en-IN"
+): string {
+  const num = typeof value === "string" ? Number(value) : (value ?? 0);
+  if (typeof num !== "number" || Number.isNaN(num)) return "0";
+  return new Intl.NumberFormat(locale).format(num);
+}
+
 export function getInitials(name: string): string {
   return name
     .trim()

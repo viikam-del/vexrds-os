@@ -42,12 +42,12 @@ export function Dialog({
       <div className="fixed inset-0" onClick={onClose} />
       <div
         className={cn(
-          "relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-xl border border-border-default bg-surface shadow-lg sm:rounded-xl",
+          "relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-border-default bg-surface pb-[env(safe-area-inset-bottom)] shadow-lg sm:rounded-xl sm:pb-0",
           maxWidthClass
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border-default px-5 py-4">
-          <div>
+        <div className="flex items-start justify-between gap-4 border-b border-border-default px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="min-w-0">
             <h2 className="text-base font-semibold text-text-primary">{title}</h2>
             {description ? (
               <p className="mt-0.5 text-xs text-text-secondary">{description}</p>
@@ -56,13 +56,13 @@ export function Dialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-text-muted hover:bg-subtle hover:text-text-primary cursor-pointer"
+            className="shrink-0 rounded-md p-2 text-text-muted hover:bg-subtle hover:text-text-primary sm:p-1 cursor-pointer"
             aria-label="Close dialog"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div className="overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
       </div>
     </div>
   );

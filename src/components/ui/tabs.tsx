@@ -20,7 +20,7 @@ export function Tabs({ items, activeTab, onChange, className }: TabsProps) {
   return (
     <div
       className={cn(
-        "flex items-center gap-1 overflow-x-auto border-b border-border-default",
+        "flex w-full max-w-full min-w-0 items-center gap-1 overflow-x-auto border-b border-border-default",
         className
       )}
       role="tablist"

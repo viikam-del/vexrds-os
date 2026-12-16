@@ -9,6 +9,7 @@ import type {
   ServiceTicketView,
   ServiceVisitView,
 } from "@/modules/service/service";
+import { assessMachineWarranty } from "@/modules/service/warranty";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,6 +26,7 @@ interface Props {
       employee: { id: string; full_name: string } | null;
     }
   >;
+  todayIso: string;
   canOverrideConflict: boolean;
 }
 
@@ -33,6 +35,7 @@ export function DispatchBoardClient({
   visits,
   employees,
   unavailabilities,
+  todayIso,
   canOverrideConflict,
 }: Props) {
   const router = useRouter();
@@ -89,6 +92,23 @@ export function DispatchBoardClient({
                   <p className="mt-1.5 line-clamp-2 text-text-secondary">
                     {t.problem_description}
                   </p>
+                  {t.machine ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Badge tone="slate">
+                        {t.machine.model_name}
+                        {t.machine.serial_number ? ` · ${t.machine.serial_number}` : ""}
+                      </Badge>
+                      {(() => {
+                        const w = assessMachineWarranty(
+                          t.machine?.warranty_end_date,
+                          todayIso
+                        );
+                        return w.state !== "none" ? (
+                          <Badge tone={w.tone}>{w.label}</Badge>
+                        ) : null;
+                      })()}
+                    </div>
+                  ) : null}
                   <div className="mt-3 flex items-center justify-between gap-2">
                     <Badge
                       tone={
@@ -127,8 +147,13 @@ export function DispatchBoardClient({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {engineers.map((eng) => {
-              const engVisits = visits.filter(
+            {engineers.length === 0 ? (
+              <p className="py-8 text-center text-xs text-text-muted">
+                No field-eligible engineers found. Mark engineers as field-eligible in Employees or seed demo data.
+              </p>
+            ) : (
+              engineers.map((eng) => {
+                const engVisits = visits.filter(
                 (v) =>
                   v.visit_status !== "completed" &&
                   v.visit_status !== "cancelled" &&
@@ -199,7 +224,8 @@ export function DispatchBoardClient({
                   ) : null}
                 </div>
               );
-            })}
+            })
+            )}
           </CardContent>
         </Card>
       </div>

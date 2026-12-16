@@ -31,19 +31,41 @@ export default async function ServiceTicketsPage({
   const sp = await searchParams;
   const supabase = await createServerSupabaseClient();
 
-  const [tickets, categories, statuses, customers, employees, machinesRes] =
-    await Promise.all([
-      listServiceTickets(auth),
-      listSystemConfigs(auth.company.id, "service_category"),
-      listSystemConfigs(auth.company.id, "ticket_status"),
-      can(auth, "customers", "view") ? listCustomers(auth) : Promise.resolve([]),
-      listEmployees(auth.company.id),
-      supabase
-        .from("machine_instances")
-        .select("id, customer_id, machine_code, model_name, serial_number")
-        .eq("company_id", auth.company.id)
-        .is("deleted_at", null),
-    ]);
+  const [
+    tickets,
+    categories,
+    statuses,
+    customers,
+    employees,
+    machinesRes,
+    locationsRes,
+    contactsRes,
+  ] = await Promise.all([
+    listServiceTickets(auth),
+    listSystemConfigs(auth.company.id, "service_category"),
+    listSystemConfigs(auth.company.id, "ticket_status"),
+    can(auth, "customers", "view") ? listCustomers(auth) : Promise.resolve([]),
+    listEmployees(auth.company.id),
+    supabase
+      .from("machine_instances")
+      .select(
+        "id, customer_id, location_id, machine_code, model_name, serial_number, warranty_end_date"
+      )
+      .eq("company_id", auth.company.id)
+      .is("deleted_at", null),
+    supabase
+      .from("customer_locations")
+      .select("id, customer_id, location_name, city, is_primary")
+      .eq("company_id", auth.company.id)
+      .is("deleted_at", null),
+    supabase
+      .from("customer_contacts")
+      .select("id, customer_id, full_name, designation, is_primary")
+      .eq("company_id", auth.company.id)
+      .is("deleted_at", null),
+  ]);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   return (
     <div>
@@ -63,6 +85,9 @@ export default async function ServiceTicketsPage({
         customers={customers}
         employees={employees}
         machines={machinesRes.data ?? []}
+        locations={locationsRes.data ?? []}
+        contacts={contactsRes.data ?? []}
+        todayIso={todayIso}
         canCreate={can(auth, "service", "create")}
         canAssign={can(auth, "service", "assign")}
         canEdit={can(auth, "service", "edit")}

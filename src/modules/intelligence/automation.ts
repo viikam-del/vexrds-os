@@ -2,7 +2,7 @@ import type { AuthContext } from "@/core/auth/context";
 import { requirePermission } from "@/core/auth/context";
 import { hasPermission } from "@/core/auth/permissions";
 import { logActivity } from "@/core/activity/activity-service";
-import { createServerSupabaseClient } from "@/core/db/server";
+import { createAdminSupabaseClient, createServerSupabaseClient } from "@/core/db/server";
 import type { AutomationRuleRow } from "@/core/db/types";
 import { PermissionError } from "@/core/errors/app-error";
 import { createNotification } from "@/core/notifications/notification-service";
@@ -290,4 +290,141 @@ export async function runAutomationRulesNow(
   });
 
   return { rulesEvaluated: rules.length, notificationsCreated };
+}
+
+export async function runAutomationRulesForAllCompanies(): Promise<{
+  ok: boolean;
+  companiesChecked: number;
+  notificationsCreated: number;
+  reason?: string;
+}> {
+  let admin;
+  try {
+    admin = createAdminSupabaseClient();
+  } catch {
+    return {
+      ok: false,
+      companiesChecked: 0,
+      notificationsCreated: 0,
+      reason: "SUPABASE_SECRET_KEY is not configured for scheduled cron runs.",
+    };
+  }
+
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const in14Days = new Date(now.getTime() + 14 * 86400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  const { data: companies } = await admin
+    .from("companies")
+    .select("id")
+    .limit(50);
+
+  let notificationsCreated = 0;
+
+  for (const company of companies ?? []) {
+    const [{ data: approverRoleRows }, { data: fallbackRows }, { data: dueAmcs }, { data: lowStockProducts }] =
+      await Promise.all([
+        admin
+          .from("employees")
+          .select(
+            "id, employee_roles!inner(role:roles!inner(role_permissions!inner(permission:permissions!inner(module, action))))"
+          )
+          .eq("company_id", company.id)
+          .eq("status", "active")
+          .is("deleted_at", null)
+          .eq("employee_roles.role.role_permissions.permission.module", "admin")
+          .eq("employee_roles.role.role_permissions.permission.action", "approve")
+          .limit(3),
+        admin
+          .from("employees")
+          .select("id")
+          .eq("company_id", company.id)
+          .eq("status", "active")
+          .is("deleted_at", null)
+          .limit(1),
+        admin
+          .from("amc_contracts")
+          .select("id, contract_number, next_pm_due_date, end_date")
+          .eq("company_id", company.id)
+          .eq("status", "active")
+          .is("deleted_at", null)
+          .lte("next_pm_due_date", in14Days),
+        admin
+          .from("products")
+          .select("id, name, sku, stock_qty, reorder_level")
+          .eq("company_id", company.id)
+          .is("deleted_at", null)
+          .in("product_type", ["spare_part", "consumable"]),
+      ]);
+
+    const recipientIds = Array.from(
+      new Set(
+        [
+          ...((approverRoleRows ?? []).map((r) => r.id)),
+          ...((approverRoleRows?.length ? [] : (fallbackRows ?? []).map((r) => r.id))),
+        ].filter(Boolean)
+      )
+    );
+    if (recipientIds.length === 0) continue;
+
+    for (const amc of dueAmcs ?? []) {
+      const { count } = await admin
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("company_id", company.id)
+        .eq("type", "amc_pm_due")
+        .eq("entity_id", amc.id)
+        .gte("created_at", `${todayIso}T00:00:00Z`);
+      if ((count ?? 0) === 0) {
+        await admin.from("notifications").insert(
+          recipientIds.map((recipientId) => ({
+            company_id: company.id,
+            recipient_employee_id: recipientId,
+            type: "amc_pm_due",
+            title: `PM Visit Due: ${amc.contract_number}`,
+            body: `Preventive maintenance visit is due on or before ${amc.next_pm_due_date}.`,
+            entity_type: "amc_contract",
+            entity_id: amc.id,
+            action_url: "/intelligence/amc",
+          }))
+        );
+        notificationsCreated += recipientIds.length;
+      }
+    }
+
+    for (const prod of lowStockProducts ?? []) {
+      if (Number(prod.stock_qty) <= Number(prod.reorder_level)) {
+        const { count } = await admin
+          .from("notifications")
+          .select("id", { count: "exact", head: true })
+          .eq("company_id", company.id)
+          .eq("type", "low_stock_alert")
+          .eq("entity_id", prod.id)
+          .gte("created_at", `${todayIso}T00:00:00Z`);
+        if ((count ?? 0) === 0) {
+          await admin.from("notifications").insert(
+            recipientIds.map((recipientId) => ({
+              company_id: company.id,
+              recipient_employee_id: recipientId,
+              type: "low_stock_alert",
+              title: `Low Spare Stock: ${prod.name}`,
+              body: `${prod.sku} has ${prod.stock_qty} remaining (reorder level: ${prod.reorder_level}).`,
+              entity_type: "product",
+              entity_id: prod.id,
+              action_url: "/catalog",
+            }))
+          );
+          notificationsCreated += recipientIds.length;
+        }
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    companiesChecked: (companies ?? []).length,
+    notificationsCreated,
+  };
 }

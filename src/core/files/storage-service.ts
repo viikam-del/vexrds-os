@@ -1,22 +1,154 @@
 import { createServerSupabaseClient } from "@/core/db/server";
 import type { AuthContext } from "@/core/auth/context";
+import { hasPermission } from "@/core/auth/permissions";
 import type { AttachmentRow } from "@/core/db/types";
-import { ValidationError } from "@/core/errors/app-error";
+import {
+  NotFoundError,
+  PermissionError,
+  ValidationError,
+} from "@/core/errors/app-error";
 
-const ALLOWED_ENTITY_TYPES = new Set([
-  "customer",
-  "lead",
-  "opportunity",
-  "service_ticket",
-  "service_visit",
-  "machine",
-  "product",
-  "kb_document",
-  "task",
-  "calendar_event",
-]);
+export const ALLOWED_ATTACHMENT_BUCKETS = new Set([
+  "company-attachments",
+  "knowledge-base",
+  "avatars",
+] as const);
+
+export type AllowedAttachmentBucket =
+  | "company-attachments"
+  | "knowledge-base"
+  | "avatars";
+
+const ENTITY_TABLE_AND_PERMS: Record<
+  string,
+  {
+    table: string;
+    hasSoftDelete: boolean;
+    checks: Array<{ module: string; action: string }>;
+  }
+> = {
+  customer: {
+    table: "customers",
+    hasSoftDelete: true,
+    checks: [
+      { module: "customers", action: "edit" },
+      { module: "customers", action: "create" },
+    ],
+  },
+  lead: {
+    table: "leads",
+    hasSoftDelete: true,
+    checks: [
+      { module: "crm", action: "edit" },
+      { module: "crm", action: "create" },
+    ],
+  },
+  opportunity: {
+    table: "sales_opportunities",
+    hasSoftDelete: true,
+    checks: [
+      { module: "crm", action: "edit" },
+      { module: "crm", action: "create" },
+    ],
+  },
+  service_ticket: {
+    table: "service_tickets",
+    hasSoftDelete: true,
+    checks: [
+      { module: "service", action: "edit" },
+      { module: "service", action: "create" },
+    ],
+  },
+  service_visit: {
+    table: "service_visits",
+    hasSoftDelete: false,
+    checks: [
+      { module: "service", action: "edit" },
+      { module: "service", action: "create" },
+    ],
+  },
+  machine: {
+    table: "machine_instances",
+    hasSoftDelete: true,
+    checks: [
+      { module: "catalog", action: "edit" },
+      { module: "catalog", action: "create" },
+      { module: "service", action: "edit" },
+    ],
+  },
+  product: {
+    table: "products",
+    hasSoftDelete: true,
+    checks: [
+      { module: "catalog", action: "edit" },
+      { module: "catalog", action: "create" },
+    ],
+  },
+  kb_document: {
+    table: "kb_articles",
+    hasSoftDelete: true,
+    checks: [
+      { module: "catalog", action: "edit" },
+      { module: "catalog", action: "create" },
+      { module: "service", action: "edit" },
+    ],
+  },
+  task: {
+    table: "tasks",
+    hasSoftDelete: true,
+    checks: [
+      { module: "tasks", action: "edit" },
+      { module: "tasks", action: "create" },
+    ],
+  },
+  calendar_event: {
+    table: "calendar_events",
+    hasSoftDelete: true,
+    checks: [
+      { module: "calendar", action: "edit" },
+      { module: "calendar", action: "create" },
+    ],
+  },
+};
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MB
+
+function requireAttachmentEntityAccess(ctx: AuthContext, entityType: string) {
+  const cfg = ENTITY_TABLE_AND_PERMS[entityType];
+  if (!cfg) {
+    throw new ValidationError("Unsupported entity type for attachment.");
+  }
+  const permitted = cfg.checks.some((c) =>
+    hasPermission(ctx.permissions, c.module, c.action)
+  );
+  if (!permitted) {
+    throw new PermissionError(cfg.checks[0].module, cfg.checks[0].action);
+  }
+  return cfg;
+}
+
+async function assertEntityInCompany(
+  ctx: AuthContext,
+  entityType: string,
+  entityId: string
+): Promise<void> {
+  const cfg = requireAttachmentEntityAccess(ctx, entityType);
+  const supabase = await createServerSupabaseClient();
+  let query = supabase
+    .from(cfg.table)
+    .select("id")
+    .eq("id", entityId)
+    .eq("company_id", ctx.company.id);
+
+  if (cfg.hasSoftDelete) {
+    query = query.is("deleted_at", null);
+  }
+
+  const { data } = await query.maybeSingle();
+  if (!data) {
+    throw new NotFoundError("Target record for attachment");
+  }
+}
 
 export function sanitizeFileName(fileName: string): string {
   return fileName
@@ -69,18 +201,20 @@ export async function createSignedAttachmentUpload(
     fileName: string;
     mimeType: string;
     sizeBytes: number;
-    bucketName?: "company-attachments" | "knowledge-base" | "avatars";
+    bucketName?: AllowedAttachmentBucket;
   }
 ) {
-  if (!ALLOWED_ENTITY_TYPES.has(input.entityType)) {
-    throw new ValidationError("Unsupported entity type for attachment.");
-  }
+  await assertEntityInCompany(ctx, input.entityType, input.entityId);
   if (input.sizeBytes <= 0 || input.sizeBytes > MAX_ATTACHMENT_BYTES) {
     throw new ValidationError("File size must be between 1 byte and 25 MB.");
   }
 
   const bucketName = input.bucketName ?? "company-attachments";
-  const safeName = sanitizeFileName(input.fileName);
+  if (!ALLOWED_ATTACHMENT_BUCKETS.has(bucketName)) {
+    throw new ValidationError("Unsupported attachment storage bucket.");
+  }
+
+  const safeName = sanitizeFileName(input.fileName) || "attachment";
   const storagePath = `${ctx.company.id}/${input.entityType}/${input.entityId}/${crypto.randomUUID()}_${safeName}`;
 
   const supabase = await createServerSupabaseClient();
@@ -114,8 +248,17 @@ export async function registerUploadedAttachment(
     sizeBytes: number;
   }
 ): Promise<AttachmentRow> {
-  if (!input.storagePath.startsWith(`${ctx.company.id}/`)) {
-    throw new ValidationError("Invalid storage path prefix for workspace.");
+  await assertEntityInCompany(ctx, input.entityType, input.entityId);
+  if (
+    !ALLOWED_ATTACHMENT_BUCKETS.has(
+      input.bucketName as AllowedAttachmentBucket
+    )
+  ) {
+    throw new ValidationError("Unsupported attachment storage bucket.");
+  }
+  const expectedPrefix = `${ctx.company.id}/${input.entityType}/${input.entityId}/`;
+  if (!input.storagePath.startsWith(expectedPrefix)) {
+    throw new ValidationError("Invalid storage path prefix for workspace entity.");
   }
 
   const supabase = await createServerSupabaseClient();
@@ -127,7 +270,7 @@ export async function registerUploadedAttachment(
       entity_id: input.entityId,
       bucket_name: input.bucketName,
       storage_path: input.storagePath,
-      file_name: input.fileName,
+      file_name: sanitizeFileName(input.fileName) || "attachment",
       mime_type: input.mimeType,
       size_bytes: input.sizeBytes,
       uploaded_by: ctx.employee.id,
@@ -149,13 +292,41 @@ export async function softDeleteAttachment(
   attachmentId: string
 ): Promise<void> {
   const supabase = await createServerSupabaseClient();
+  const { data: existing } = await supabase
+    .from("attachments")
+    .select("*")
+    .eq("id", attachmentId)
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .maybeSingle<AttachmentRow>();
+
+  if (!existing) {
+    throw new NotFoundError("Attachment");
+  }
+
+  const isUploader = existing.uploaded_by === ctx.employee.id;
+  const isAdminDelete = hasPermission(ctx.permissions, "admin", "delete");
+  if (!isUploader && !isAdminDelete) {
+    throw new PermissionError("admin", "delete");
+  }
+
   const { error } = await supabase
     .from("attachments")
     .update({ deleted_at: new Date().toISOString() })
-    .eq("id", attachmentId)
+    .eq("id", existing.id)
     .eq("company_id", ctx.company.id);
 
   if (error) {
     throw new Error(`Failed to remove attachment: ${error.message}`);
+  }
+
+  if (
+    ALLOWED_ATTACHMENT_BUCKETS.has(
+      existing.bucket_name as AllowedAttachmentBucket
+    )
+  ) {
+    await supabase.storage
+      .from(existing.bucket_name)
+      .remove([existing.storage_path]);
   }
 }

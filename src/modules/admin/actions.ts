@@ -18,6 +18,7 @@ import {
   updateEmployee,
   upsertSystemConfig,
 } from "./service";
+import { seedCompanyDemoData } from "./seed-demo";
 
 export async function updateCompanyProfileAction(
   raw: unknown
@@ -101,6 +102,26 @@ export async function createRoleAction(
     const created = await createRole(ctx, parsed);
     revalidatePath("/admin/roles");
     return { ok: true, data: { id: created.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function seedDemoDataAction(): Promise<
+  ActionResult<{ summary: string; seededCounts: Record<string, number> }>
+> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const res = await seedCompanyDemoData(ctx);
+    revalidatePath("/", "layout");
+    revalidatePath("/admin/employees");
+    revalidatePath("/customers");
+    revalidatePath("/catalog");
+    revalidatePath("/machines");
+    revalidatePath("/service/tickets");
+    revalidatePath("/crm");
+    revalidatePath("/knowledge");
+    return { ok: true, data: res };
   } catch (err) {
     return toActionError(err);
   }

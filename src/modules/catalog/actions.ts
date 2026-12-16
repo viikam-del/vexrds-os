@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireActionAuthContext } from "@/core/auth/context";
 import { toActionError, type ActionResult } from "@/core/errors/app-error";
 import {
+  adjustStockSchema,
   createKbArticleSchema,
   createMachineSchema,
   createProductSchema,
@@ -13,6 +14,7 @@ import {
   updateProductSchema,
 } from "./schemas";
 import {
+  adjustProductStock,
   archiveKbArticle,
   createKbArticle,
   createMachine,
@@ -59,6 +61,24 @@ export async function updateProductAction(
     revalidateCatalogPaths();
     revalidatePath(`/catalog/${updated.id}`);
     return { ok: true, data: { id: updated.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function adjustProductStockAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string; stockQty: number }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = adjustStockSchema.parse(raw);
+    const updated = await adjustProductStock(ctx, parsed);
+    revalidateCatalogPaths();
+    revalidatePath(`/catalog/${updated.id}`);
+    return {
+      ok: true,
+      data: { id: updated.id, stockQty: Number(updated.stock_qty) },
+    };
   } catch (err) {
     return toActionError(err);
   }

@@ -5,6 +5,7 @@ import { hasPermission } from "@/core/auth/permissions";
 import { logActivity } from "@/core/activity/activity-service";
 import { writeAuditLog } from "@/core/audit/audit-service";
 import { createServerSupabaseClient } from "@/core/db/server";
+import { generateNextScopedCode } from "@/core/db/code-generator";
 import type {
   CustomerInteractionRow,
   FollowUpRow,
@@ -18,6 +19,8 @@ import {
 } from "@/core/errors/app-error";
 import { createNotification } from "@/core/notifications/notification-service";
 import { createCustomer } from "@/modules/customers/service";
+import { createMachine } from "@/modules/catalog/service";
+import { createServiceTicket } from "@/modules/service/service";
 import { computeCrmMetrics } from "./analytics";
 import type {
   convertLeadSchema,
@@ -27,6 +30,7 @@ import type {
   moveOpportunityStageSchema,
   opportunitySchema,
   updateLeadSchema,
+  wonDealHandoffSchema,
 } from "./schemas";
 
 export interface LeadView extends LeadRow {
@@ -64,12 +68,14 @@ async function generateSequentialCode(
   companyId: string
 ): Promise<string> {
   const supabase = await createServerSupabaseClient();
-  const { count } = await supabase
-    .from(table)
-    .select("id", { count: "exact", head: true })
-    .eq("company_id", companyId);
   const year = new Date().getFullYear();
-  return `${prefix}-${year}-${String((count ?? 0) + 1).padStart(4, "0")}`;
+  return generateNextScopedCode(supabase, {
+    table,
+    column: table === "leads" ? "lead_code" : "opportunity_code",
+    companyId,
+    prefix: `${prefix}-${year}`,
+    padLength: 4,
+  });
 }
 
 export async function listLeads(
@@ -613,9 +619,14 @@ export async function moveOpportunityStage(
       stage_code: input.stageCode,
       next_action: nextAction || null,
       no_further_action_reason: noFurtherReason || null,
-      won_at: input.stageCode === "won" ? nowIso : null,
-      lost_at: input.stageCode === "lost" ? nowIso : null,
-      lost_reason: input.lostReason || existing.lost_reason || null,
+      won_at:
+        input.stageCode === "won" ? (existing.won_at ?? nowIso) : null,
+      lost_at:
+        input.stageCode === "lost" ? (existing.lost_at ?? nowIso) : null,
+      lost_reason:
+        input.stageCode === "lost"
+          ? input.lostReason || existing.lost_reason || null
+          : null,
       updated_by: ctx.employee.id,
     })
     .eq("id", existing.id)
@@ -962,4 +973,86 @@ export async function getCrmDashboardData(
   });
 
   return metrics;
+}
+
+export async function wonDealHandoff(
+  ctx: AuthContext,
+  input: z.infer<typeof wonDealHandoffSchema>
+): Promise<{
+  machineId: string;
+  machineCode: string;
+  ticketId: string;
+  ticketNumber: string;
+}> {
+  const supabase = await createServerSupabaseClient();
+  const { data: opp } = await supabase
+    .from("sales_opportunities")
+    .select("*")
+    .eq("id", input.opportunityId)
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .maybeSingle<SalesOpportunityRow>();
+
+  if (!opp) throw new NotFoundError("Sales opportunity");
+  if (!opp.customer_id) {
+    throw new ValidationError(
+      "Link this opportunity to a Customer record before scheduling installation."
+    );
+  }
+
+  if (opp.stage_code !== "won") {
+    await moveOpportunityStage(ctx, {
+      opportunityId: opp.id,
+      stageCode: "won",
+    });
+  }
+
+  const today = new Date();
+  const todayIso = today.toISOString().slice(0, 10);
+  const warrantyEnd = new Date(today);
+  warrantyEnd.setMonth(warrantyEnd.getMonth() + (input.warrantyMonths ?? 12));
+  const warrantyEndIso =
+    (input.warrantyMonths ?? 12) > 0 ? warrantyEnd.toISOString().slice(0, 10) : "";
+
+  const machine = await createMachine(ctx, {
+    customerId: opp.customer_id,
+    productId: input.productId ?? null,
+    brand: input.brand,
+    modelName: input.modelName,
+    serialNumber: input.serialNumber,
+    purchaseDate: todayIso,
+    installationDate: "",
+    warrantyStartDate: todayIso,
+    warrantyEndDate: warrantyEndIso,
+    installationEngineerId: null,
+    operationalStatus: "pending_install",
+    notes: `Sold via Won Opportunity ${opp.opportunity_code} (${opp.title}).`,
+  });
+
+  const ticket = await createServiceTicket(ctx, {
+    customerId: opp.customer_id,
+    machineId: machine.id,
+    machineSerialSnapshot: machine.serial_number ?? machine.machine_code,
+    serviceCategoryCode: "installation",
+    priority: opp.priority,
+    problemDescription: `New machine installation & commissioning handoff for ${machine.model_name} (${machine.machine_code}) from opportunity ${opp.opportunity_code}.`,
+    internalNotes: input.installationNotes,
+    supportingEngineerIds: [],
+  });
+
+  await logInteraction(ctx, {
+    customerId: opp.customer_id,
+    leadId: opp.lead_id,
+    opportunityId: opp.id,
+    interactionType: "note",
+    summary: `Sales → Service handoff: registered ${machine.machine_code} and opened ${ticket.ticket_number}`,
+    details: input.installationNotes,
+  });
+
+  return {
+    machineId: machine.id,
+    machineCode: machine.machine_code,
+    ticketId: ticket.id,
+    ticketNumber: ticket.ticket_number,
+  };
 }

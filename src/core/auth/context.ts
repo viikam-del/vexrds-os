@@ -43,19 +43,23 @@ export const getCurrentAuthContext = cache(
     }
 
     const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
+    const { data: claimsData, error: claimsError } =
+      await supabase.auth.getClaims();
 
-    if (userError || !user) {
+    const authUserId = claimsData?.claims?.sub;
+    const authEmail =
+      typeof claimsData?.claims?.email === "string"
+        ? claimsData.claims.email
+        : undefined;
+
+    if (claimsError || !authUserId) {
       return null;
     }
 
     const { data: employee, error: empError } = await supabase
       .from("employees")
       .select("*")
-      .eq("auth_user_id", user.id)
+      .eq("auth_user_id", authUserId)
       .is("deleted_at", null)
       .maybeSingle<EmployeeRow>();
 
@@ -205,8 +209,8 @@ export const getCurrentAuthContext = cache(
     });
 
     return {
-      authUserId: user.id,
-      email: user.email ?? employee.email,
+      authUserId,
+      email: authEmail ?? employee.email,
       company: companyRes.data,
       employee,
       roles,
