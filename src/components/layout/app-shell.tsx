@@ -7,6 +7,7 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  HelpCircle,
   LogOut,
   Menu,
   Plus,
@@ -25,6 +26,7 @@ import {
   getNavigationGroups,
 } from "./nav-config";
 import { NotificationsDrawer } from "./notifications-drawer";
+import { PlatformTour, triggerPlatformTour } from "./platform-tour";
 import { QuickCreateModal, type QuickCreateMode } from "./quick-create-modal";
 import { UniversalSearchModal } from "./universal-search-modal";
 
@@ -157,7 +159,10 @@ export function AppShell({
         </button>
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
+      <nav
+        data-tour="sidebar-nav"
+        className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4"
+      >
         {navGroups.map((group) => (
           <div key={group.label}>
             {!isCompact ? (
@@ -310,6 +315,7 @@ export function AppShell({
 
             <button
               type="button"
+              data-tour="search"
               onClick={() => setSearchOpen(true)}
               className="flex h-10 min-w-0 flex-1 max-w-72 items-center justify-between gap-2 rounded-md border border-border-default bg-canvas px-3 text-xs text-text-muted transition-colors hover:border-border-strong sm:h-9 cursor-pointer"
             >
@@ -339,6 +345,7 @@ export function AppShell({
               <div className="relative">
                 <button
                   type="button"
+                  data-tour="quick-create"
                   onClick={() => setQuickCreateOpen((v) => !v)}
                   className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
                 >
@@ -441,6 +448,18 @@ export function AppShell({
 
             <button
               type="button"
+              data-tour="tour-trigger"
+              onClick={triggerPlatformTour}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border-default bg-surface text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+              aria-label="Start platform tour"
+              title="Interactive Platform Tour"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              data-tour="notifications"
               onClick={() => setNotificationsOpen(true)}
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-border-default bg-surface text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
               aria-label="Notifications"
@@ -467,7 +486,10 @@ export function AppShell({
       </div>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 flex min-h-14 items-center justify-around border-t border-border-default bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs lg:hidden">
+      <nav
+        data-tour="mobile-bottom-nav"
+        className="fixed bottom-0 left-0 right-0 z-30 flex min-h-14 items-center justify-around border-t border-border-default bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs lg:hidden"
+      >
         {mobileBottomItems.map((item) => {
           const Icon = item.icon;
           const active = isActivePath(item.href);
@@ -509,6 +531,7 @@ export function AppShell({
         initialItems={initialNotifications}
         onUnreadCountChange={setUnreadCount}
       />
+      <PlatformTour auth={auth} />
     </div>
   );
 }

@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { KeyRound, Save, ShieldCheck, Smartphone, User } from "lucide-react";
+import { Compass, KeyRound, Save, ShieldCheck, Smartphone, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { AuthContext } from "@/core/auth/context";
 import { createBrowserSupabaseClient } from "@/core/db/client";
 import { updateOwnProfileAction } from "@/modules/admin/actions";
 import { readOfflinePartsQueue } from "@/modules/service/offline-queue";
+import { triggerPlatformTour } from "@/components/layout/platform-tour";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -267,9 +268,20 @@ export function AccountSettingsClient({ auth }: { auth: AuthContext }) {
             <Smartphone className="h-4 w-4 text-text-muted" />
             Mobile App (PWA) &amp; Offline Field Queue
           </CardTitle>
-          <Badge tone={isOnline ? "emerald" : "amber"}>
-            {isOnline ? "Online" : "Offline"}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={triggerPlatformTour}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Replay Platform Tour
+            </Button>
+            <Badge tone={isOnline ? "emerald" : "amber"}>
+              {isOnline ? "Online" : "Offline"}
+            </Badge>
+          </div>
         </CardHeader>
         <CardContent className="space-y-1 text-xs text-text-secondary">
           <p>
