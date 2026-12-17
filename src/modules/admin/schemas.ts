@@ -66,3 +66,14 @@ export const createRoleSchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(300).optional().default(""),
 });
+
+export const setEmployeePermissionOverrideSchema = z.object({
+  employeeId: z.string().uuid(),
+  permissionId: z.string().uuid(),
+  effect: z.enum(["inherit", "allow", "deny"]),
+});
+
+export const updateOwnProfileSchema = z.object({
+  fullName: z.string().trim().min(2, "Full name is required").max(140),
+  phone: z.string().trim().max(40).optional().default(""),
+});

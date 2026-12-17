@@ -58,6 +58,7 @@ export default async function AmcContractsPage() {
           can(auth, "service", "create") || can(auth, "service", "edit")
         }
         canSchedulePm={can(auth, "service", "create")}
+        canCreateRenewal={can(auth, "crm", "create")}
       />
     </div>
   );

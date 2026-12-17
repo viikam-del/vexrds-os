@@ -5,22 +5,28 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CalendarPlus,
+  FileText,
   MessageSquarePlus,
   Plus,
   Printer,
   Search,
+  Trash2,
 } from "lucide-react";
 import type { AttachmentRow, SystemConfigRow } from "@/core/db/types";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
 import type { ProductListItem } from "@/modules/catalog/service";
+import type { SalesQuoteView } from "@/modules/crm/quotes-service";
+import { calculateQuoteTotals } from "@/modules/crm/schemas";
 import type { InteractionView, OpportunityView } from "@/modules/crm/service";
 import type { CustomerListItem } from "@/modules/customers/service";
 import {
   createFollowUpAction,
   createOpportunityAction,
+  createSalesQuoteAction,
   logInteractionAction,
   moveOpportunityStageAction,
   updateOpportunityAction,
+  updateSalesQuoteStatusAction,
   wonDealHandoffAction,
 } from "@/modules/crm/actions";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +49,7 @@ interface Props {
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
   machineProducts: ProductListItem[];
+  catalogProducts: ProductListItem[];
   canCreate: boolean;
   canEdit: boolean;
   canSchedule: boolean;
@@ -62,6 +69,7 @@ export function PipelineClient({
   employees,
   customers,
   machineProducts,
+  catalogProducts,
   canCreate,
   canEdit,
   canSchedule,
@@ -308,6 +316,7 @@ export function PipelineClient({
           employees={employees}
           customers={customers}
           machineProducts={machineProducts}
+          catalogProducts={catalogProducts}
           canEdit={canEdit || selectedOpp.owner_id === currentEmployeeId}
           canSchedule={canSchedule}
           canOverrideConflict={canOverrideConflict}
@@ -528,6 +537,7 @@ function OpportunityDetailDialog({
   employees,
   customers,
   machineProducts,
+  catalogProducts,
   canEdit,
   canSchedule,
   canOverrideConflict,
@@ -544,6 +554,7 @@ function OpportunityDetailDialog({
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
   machineProducts: ProductListItem[];
+  catalogProducts: ProductListItem[];
   canEdit: boolean;
   canSchedule: boolean;
   canOverrideConflict: boolean;
@@ -590,11 +601,44 @@ function OpportunityDetailDialog({
     ticketNumber: string;
   } | null>(null);
 
+  const { toast } = useToast();
   const [scheduleOpen, setScheduleOpen] = React.useState(false);
   const [interactions, setInteractions] = React.useState<InteractionView[]>([]);
   const [attachments, setAttachments] = React.useState<
     Array<AttachmentRow & { signedUrl: string | null }>
   >([]);
+  const [quotes, setQuotes] = React.useState<SalesQuoteView[]>([]);
+  const [quoteOpen, setQuoteOpen] = React.useState(false);
+  const [quoteTitle, setQuoteTitle] = React.useState(`${opp.title} — Proforma`);
+  const [quoteValidUntil, setQuoteValidUntil] = React.useState("");
+  const [quoteTaxRate, setQuoteTaxRate] = React.useState("18");
+  const [quoteTerms, setQuoteTerms] = React.useState(
+    "Prices exclude site civil/electrical work. 50% advance with PO, balance before dispatch. Standard 1-year warranty applies."
+  );
+  const [quoteSyncValue, setQuoteSyncValue] = React.useState(true);
+  const [quoteSaving, setQuoteSaving] = React.useState(false);
+  const [quoteItems, setQuoteItems] = React.useState<
+    Array<{
+      productId: string;
+      itemName: string;
+      skuSnapshot: string;
+      description: string;
+      quantity: string;
+      unitPrice: string;
+      discountPct: string;
+    }>
+  >(() => [
+    {
+      productId: catalogProducts[0]?.id ?? "",
+      itemName: catalogProducts[0]?.name ?? opp.title,
+      skuSnapshot: catalogProducts[0]?.sku ?? "",
+      description: "",
+      quantity: "1",
+      unitPrice: String(catalogProducts[0]?.unit_price ?? opp.estimated_value ?? 0),
+      discountPct: "0",
+    },
+  ]);
+
   const [intType, setIntType] = React.useState<
     "call" | "meeting" | "visit" | "demo" | "discussion" | "note"
   >("call");
@@ -610,12 +654,86 @@ function OpportunityDetailDialog({
         if (!active || !data) return;
         setInteractions(data.interactions ?? []);
         setAttachments(data.attachments ?? []);
+        setQuotes(data.quotes ?? []);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
   }, [opp.id]);
+
+  const liveQuoteTotals = React.useMemo(
+    () =>
+      calculateQuoteTotals(
+        quoteItems.map((i) => ({
+          quantity: Math.max(0, Number(i.quantity || 0)),
+          unitPrice: Math.max(0, Number(i.unitPrice || 0)),
+          discountPct: Math.max(0, Number(i.discountPct || 0)),
+        })),
+        Math.max(0, Number(quoteTaxRate || 0))
+      ),
+    [quoteItems, quoteTaxRate]
+  );
+
+  async function refreshOppRecords() {
+    const fresh = await fetch(
+      `/api/crm/records?entityType=opportunity&entityId=${opp.id}`
+    );
+    if (fresh.ok) {
+      const d = await fresh.json();
+      setInteractions(d.interactions ?? []);
+      setAttachments(d.attachments ?? []);
+      setQuotes(d.quotes ?? []);
+    }
+  }
+
+  async function handleCreateQuote(e: React.FormEvent) {
+    e.preventDefault();
+    setQuoteSaving(true);
+    setError(null);
+    const res = await createSalesQuoteAction({
+      opportunityId: opp.id,
+      title: quoteTitle,
+      validUntil: quoteValidUntil,
+      taxRate: Number(quoteTaxRate || 0),
+      termsNotes: quoteTerms,
+      syncOpportunityValue: quoteSyncValue,
+      items: quoteItems.map((item) => ({
+        productId: item.productId || null,
+        itemName: item.itemName,
+        skuSnapshot: item.skuSnapshot,
+        description: item.description,
+        quantity: Number(item.quantity || 1),
+        unitPrice: Number(item.unitPrice || 0),
+        discountPct: Number(item.discountPct || 0),
+      })),
+    });
+    setQuoteSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      toast({ title: res.error, tone: "error" });
+      return;
+    }
+    toast({ title: `Quotation ${res.data.quote_number} created.`, tone: "success" });
+    if (quoteSyncValue && res.data.total_amount > 0) {
+      setEstimatedValue(String(res.data.total_amount));
+    }
+    setQuoteOpen(false);
+    await refreshOppRecords();
+  }
+
+  async function handleQuoteStatus(
+    quoteId: string,
+    status: "draft" | "sent" | "accepted" | "rejected" | "expired"
+  ) {
+    const res = await updateSalesQuoteStatusAction({ quoteId, status });
+    if (!res.ok) {
+      toast({ title: res.error, tone: "error" });
+      return;
+    }
+    toast({ title: `Quotation marked as ${status}.`, tone: "success" });
+    await refreshOppRecords();
+  }
 
   async function handleSave() {
     if (stageCode === "lost" && !opp.lost_reason) {
@@ -988,6 +1106,372 @@ function OpportunityDetailDialog({
               </Button>
             </div>
           ) : null}
+
+          <div className="border-t border-border-default pt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-text-primary">
+                Quotations &amp; Proforma Invoices ({quotes.length})
+              </h3>
+              {canEdit ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setQuoteOpen((v) => !v)}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {quoteOpen ? "Close Builder" : "New Quotation"}
+                </Button>
+              ) : null}
+            </div>
+
+            {quoteOpen ? (
+              <form
+                onSubmit={handleCreateQuote}
+                className="mb-3 space-y-3 rounded-lg border border-border-default bg-subtle p-3 text-xs"
+              >
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block font-medium">Quote Title</label>
+                    <Input
+                      required
+                      value={quoteTitle}
+                      onChange={(e) => setQuoteTitle(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">Valid Until</label>
+                    <Input
+                      type="date"
+                      value={quoteValidUntil}
+                      onChange={(e) => setQuoteValidUntil(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-text-primary">
+                      Line Items
+                    </span>
+                    <button
+                      type="button"
+                      className="cursor-pointer font-medium text-brand-accent hover:underline"
+                      onClick={() =>
+                        setQuoteItems((prev) => [
+                          ...prev,
+                          {
+                            productId: "",
+                            itemName: "",
+                            skuSnapshot: "",
+                            description: "",
+                            quantity: "1",
+                            unitPrice: "0",
+                            discountPct: "0",
+                          },
+                        ])
+                      }
+                    >
+                      + Add Line
+                    </button>
+                  </div>
+
+                  {quoteItems.map((row, idx) => (
+                    <div
+                      key={idx}
+                      className="space-y-2 rounded-md border border-border-default bg-surface p-2.5"
+                    >
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Select
+                          value={row.productId}
+                          onChange={(e) => {
+                            const pid = e.target.value;
+                            const found = catalogProducts.find((p) => p.id === pid);
+                            setQuoteItems((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      productId: pid,
+                                      itemName: found ? found.name : item.itemName,
+                                      skuSnapshot: found ? found.sku : "",
+                                      unitPrice: found
+                                        ? String(found.unit_price)
+                                        : item.unitPrice,
+                                    }
+                                  : item
+                              )
+                            );
+                          }}
+                        >
+                          <option value="">Custom item or select product...</option>
+                          {catalogProducts.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.sku}) — {currency}{" "}
+                              {formatNumber(p.unit_price)}
+                            </option>
+                          ))}
+                        </Select>
+                        <Input
+                          required
+                          placeholder="Item name"
+                          value={row.itemName}
+                          onChange={(e) =>
+                            setQuoteItems((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, itemName: e.target.value }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                        <div>
+                          <label className="mb-0.5 block text-[11px] text-text-muted">
+                            Qty
+                          </label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            required
+                            value={row.quantity}
+                            onChange={(e) =>
+                              setQuoteItems((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, quantity: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[11px] text-text-muted">
+                            Rate ({currency})
+                          </label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            required
+                            value={row.unitPrice}
+                            onChange={(e) =>
+                              setQuoteItems((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, unitPrice: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[11px] text-text-muted">
+                            Disc %
+                          </label>
+                          <Input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="100"
+                            value={row.discountPct}
+                            onChange={(e) =>
+                              setQuoteItems((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, discountPct: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="col-span-3 flex items-end justify-between sm:col-span-1">
+                          <span className="font-semibold text-text-primary">
+                            {currency}{" "}
+                            {formatNumber(liveQuoteTotals.lineTotals[idx] ?? 0)}
+                          </span>
+                          {quoteItems.length > 1 ? (
+                            <button
+                              type="button"
+                              aria-label="Remove quote line"
+                              className="cursor-pointer rounded p-1 text-text-muted hover:text-red-600"
+                              onClick={() =>
+                                setQuoteItems((prev) =>
+                                  prev.filter((_, i) => i !== idx)
+                                )
+                              }
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-medium">GST / Tax %</label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      value={quoteTaxRate}
+                      onChange={(e) => setQuoteTaxRate(e.target.value)}
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex flex-col justify-end rounded-md border border-border-default bg-surface px-3 py-2">
+                    <div className="flex justify-between text-[11px] text-text-secondary">
+                      <span>Subtotal</span>
+                      <span>
+                        {currency} {formatNumber(liveQuoteTotals.subtotal)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-text-secondary">
+                      <span>Tax ({quoteTaxRate || 0}%)</span>
+                      <span>
+                        {currency} {formatNumber(liveQuoteTotals.taxAmount)}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex justify-between border-t border-border-default pt-1 font-semibold text-text-primary">
+                      <span>Grand Total</span>
+                      <span>
+                        {currency} {formatNumber(liveQuoteTotals.totalAmount)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-medium">
+                    Terms &amp; Notes
+                  </label>
+                  <Textarea
+                    rows={2}
+                    value={quoteTerms}
+                    onChange={(e) => setQuoteTerms(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-[11px] text-text-secondary">
+                    <input
+                      type="checkbox"
+                      checked={quoteSyncValue}
+                      onChange={(e) => setQuoteSyncValue(e.target.checked)}
+                    />
+                    Sync deal estimated value with Quote Grand Total
+                  </label>
+                  <Button type="submit" size="sm" disabled={quoteSaving}>
+                    {quoteSaving ? "Creating Quote..." : "Generate Quotation"}
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            {quotes.length === 0 ? (
+              <p className="text-xs text-text-muted">
+                No formal quotations prepared yet.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {quotes.map((q) => {
+                  const whatsappText = encodeURIComponent(
+                    `Hello, please find our quotation ${q.quote_number} (${q.title}) totaling ${q.currency} ${formatNumber(q.total_amount)} (incl. ${q.tax_rate}% GST).${q.valid_until ? ` Valid until ${q.valid_until}.` : ""}`
+                  );
+                  return (
+                    <div
+                      key={q.id}
+                      className="rounded-md border border-border-default px-3 py-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-semibold text-text-primary">
+                              {q.quote_number}
+                            </span>
+                            <Badge
+                              tone={
+                                q.status === "accepted"
+                                  ? "emerald"
+                                  : q.status === "sent"
+                                    ? "blue"
+                                    : q.status === "rejected"
+                                      ? "rose"
+                                      : "slate"
+                              }
+                              className="capitalize"
+                            >
+                              {q.status}
+                            </Badge>
+                          </div>
+                          <p className="mt-0.5 truncate font-medium text-text-primary">
+                            {q.title}
+                          </p>
+                          <p className="text-[11px] text-text-muted">
+                            {q.items.length} item(s) · Total {q.currency}{" "}
+                            {formatNumber(q.total_amount)}
+                            {q.valid_until ? ` · Valid till ${q.valid_until}` : ""}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <a
+                            href={`/api/crm/quotes/${q.id}/pdf`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-md border border-border-default bg-surface px-2 py-1 text-[11px] font-medium text-text-primary hover:bg-subtle"
+                          >
+                            <FileText className="h-3 w-3" />
+                            PDF
+                          </a>
+                          <a
+                            href={`https://wa.me/?text=${whatsappText}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                          >
+                            WhatsApp
+                          </a>
+                          {canEdit && q.status === "draft" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => handleQuoteStatus(q.id, "sent")}
+                            >
+                              Mark Sent
+                            </Button>
+                          ) : null}
+                          {canEdit &&
+                          (q.status === "sent" || q.status === "draft") ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="accent"
+                              onClick={() =>
+                                handleQuoteStatus(q.id, "accepted")
+                              }
+                            >
+                              Accept
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <div className="border-t border-border-default pt-4">
             <h3 className="mb-2 text-xs font-semibold text-text-primary">

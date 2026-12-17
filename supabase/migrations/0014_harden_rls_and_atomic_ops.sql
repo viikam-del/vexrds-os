@@ -34,8 +34,7 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_guard_approval_request_update ON public.approval_requests;
-CREATE TRIGGER trg_guard_approval_request_update
+CREATE OR REPLACE TRIGGER trg_guard_approval_request_update
   BEFORE UPDATE ON public.approval_requests
   FOR EACH ROW
   EXECUTE FUNCTION private.guard_approval_request_update();
@@ -72,8 +71,7 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_guard_employee_self_update ON public.employees;
-CREATE TRIGGER trg_guard_employee_self_update
+CREATE OR REPLACE TRIGGER trg_guard_employee_self_update
   BEFORE UPDATE ON public.employees
   FOR EACH ROW
   EXECUTE FUNCTION private.guard_employee_self_update();

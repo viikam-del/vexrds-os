@@ -20,9 +20,11 @@ import { NotFoundError, ValidationError } from "@/core/errors/app-error";
 import type {
   createRoleSchema,
   inviteEmployeeSchema,
+  setEmployeePermissionOverrideSchema,
   systemConfigSchema,
   updateCompanySchema,
   updateEmployeeSchema,
+  updateOwnProfileSchema,
 } from "./schemas";
 
 export interface EmployeeDirectoryItem extends EmployeeRow {
@@ -611,4 +613,120 @@ export async function listAuditLogs(
     ...log,
     actor: log.actor_employee_id ? empMap.get(log.actor_employee_id) ?? null : null,
   }));
+}
+
+export async function listEmployeePermissionOverridesMap(
+  ctx: AuthContext
+): Promise<Record<string, Record<string, "allow" | "deny">>> {
+  requirePermission(ctx, "admin", "view");
+  const supabase = await createServerSupabaseClient();
+
+  const { data: employees } = await supabase
+    .from("employees")
+    .select("id")
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null);
+
+  const empIds = (employees ?? []).map((e) => e.id);
+  if (empIds.length === 0) return {};
+
+  const { data: rows, error } = await supabase
+    .from("employee_permission_overrides")
+    .select("employee_id, permission_id, effect")
+    .in("employee_id", empIds);
+
+  if (error) {
+    throw new Error(`Failed to fetch permission overrides: ${error.message}`);
+  }
+
+  const result: Record<string, Record<string, "allow" | "deny">> = {};
+  for (const r of (rows ?? []) as Array<{
+    employee_id: string;
+    permission_id: string;
+    effect: "allow" | "deny";
+  }>) {
+    if (!result[r.employee_id]) result[r.employee_id] = {};
+    result[r.employee_id][r.permission_id] = r.effect;
+  }
+  return result;
+}
+
+export async function setEmployeePermissionOverride(
+  ctx: AuthContext,
+  input: z.infer<typeof setEmployeePermissionOverrideSchema>
+): Promise<void> {
+  requirePermission(ctx, "admin", "edit");
+  const supabase = await createServerSupabaseClient();
+
+  const { data: targetEmp } = await supabase
+    .from("employees")
+    .select("id, full_name")
+    .eq("id", input.employeeId)
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .maybeSingle<{ id: string; full_name: string }>();
+
+  if (!targetEmp) {
+    throw new NotFoundError("Employee");
+  }
+
+  if (input.effect === "inherit") {
+    const { error } = await supabase
+      .from("employee_permission_overrides")
+      .delete()
+      .eq("employee_id", input.employeeId)
+      .eq("permission_id", input.permissionId);
+    if (error) {
+      throw new Error(`Failed to clear permission override: ${error.message}`);
+    }
+  } else {
+    const { error } = await supabase
+      .from("employee_permission_overrides")
+      .upsert(
+        {
+          employee_id: input.employeeId,
+          permission_id: input.permissionId,
+          effect: input.effect,
+        },
+        { onConflict: "employee_id,permission_id" }
+      );
+    if (error) {
+      throw new Error(`Failed to save permission override: ${error.message}`);
+    }
+  }
+
+  await writeAuditLog(ctx, {
+    action: "employee_permission_override.updated",
+    entityType: "employee",
+    entityId: input.employeeId,
+    newValues: {
+      employee_name: targetEmp.full_name,
+      permission_id: input.permissionId,
+      effect: input.effect,
+    },
+  });
+}
+
+export async function updateOwnProfile(
+  ctx: AuthContext,
+  input: z.infer<typeof updateOwnProfileSchema>
+): Promise<EmployeeRow> {
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase
+    .from("employees")
+    .update({
+      full_name: input.fullName,
+      phone: input.phone || null,
+      updated_by: ctx.employee.id,
+    })
+    .eq("id", ctx.employee.id)
+    .eq("company_id", ctx.company.id)
+    .select("*")
+    .single<EmployeeRow>();
+
+  if (error || !data) {
+    throw new Error(`Failed to update profile: ${error?.message ?? "Unknown"}`);
+  }
+
+  return data;
 }

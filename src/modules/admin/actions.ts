@@ -6,16 +6,20 @@ import { toActionError, type ActionResult } from "@/core/errors/app-error";
 import {
   createRoleSchema,
   inviteEmployeeSchema,
+  setEmployeePermissionOverrideSchema,
   systemConfigSchema,
   updateCompanySchema,
   updateEmployeeSchema,
+  updateOwnProfileSchema,
 } from "./schemas";
 import {
   createRole,
   inviteEmployee,
+  setEmployeePermissionOverride,
   toggleRolePermission,
   updateCompanyProfile,
   updateEmployee,
+  updateOwnProfile,
   upsertSystemConfig,
 } from "./service";
 import { seedCompanyDemoData } from "./seed-demo";
@@ -122,6 +126,36 @@ export async function seedDemoDataAction(): Promise<
     revalidatePath("/crm");
     revalidatePath("/knowledge");
     return { ok: true, data: res };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function setEmployeePermissionOverrideAction(
+  raw: unknown
+): Promise<ActionResult<void>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = setEmployeePermissionOverrideSchema.parse(raw);
+    await setEmployeePermissionOverride(ctx, parsed);
+    revalidatePath("/admin/employees");
+    revalidatePath("/", "layout");
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function updateOwnProfileAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = updateOwnProfileSchema.parse(raw);
+    const updated = await updateOwnProfile(ctx, parsed);
+    revalidatePath("/settings");
+    revalidatePath("/", "layout");
+    return { ok: true, data: { id: updated.id } };
   } catch (err) {
     return toActionError(err);
   }

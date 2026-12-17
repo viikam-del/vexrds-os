@@ -673,10 +673,57 @@ export interface AmcContractRow {
   annual_value: number;
   status: AmcContractStatus;
   next_pm_due_date: string | null;
+  renewal_opportunity_id: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+}
+
+export type SalesQuoteStatus =
+  | "draft"
+  | "sent"
+  | "accepted"
+  | "rejected"
+  | "expired";
+
+export interface SalesQuoteRow {
+  id: string;
+  company_id: string;
+  quote_number: string;
+  opportunity_id: string;
+  customer_id: string | null;
+  title: string;
+  status: SalesQuoteStatus;
+  valid_until: string | null;
+  currency: string;
+  tax_rate: number;
+  subtotal: number;
+  tax_amount: number;
+  total_amount: number;
+  terms_notes: string | null;
+  sent_at: string | null;
+  accepted_at: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface SalesQuoteItemRow {
+  id: string;
+  company_id: string;
+  quote_id: string;
+  product_id: string | null;
+  item_name: string;
+  sku_snapshot: string | null;
+  description: string | null;
+  quantity: number;
+  unit_price: number;
+  discount_pct: number;
+  line_total: number;
+  sort_order: number;
 }
 
 export interface CustomerShareLinkRow {

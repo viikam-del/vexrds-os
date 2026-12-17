@@ -8,11 +8,18 @@ import {
   createFollowUpSchema,
   createInteractionSchema,
   createLeadSchema,
+  createSalesQuoteSchema,
   moveOpportunityStageSchema,
   opportunitySchema,
   updateLeadSchema,
+  updateSalesQuoteStatusSchema,
   wonDealHandoffSchema,
 } from "./schemas";
+import {
+  createSalesQuote,
+  updateSalesQuoteStatus,
+  type SalesQuoteView,
+} from "./quotes-service";
 import {
   completeFollowUp,
   convertLeadToOpportunity,
@@ -185,6 +192,34 @@ export async function wonDealHandoffAction(
     revalidatePath("/service/tickets");
     revalidatePath("/service/dispatch");
     return { ok: true, data: result };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function createSalesQuoteAction(
+  raw: unknown
+): Promise<ActionResult<SalesQuoteView>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = createSalesQuoteSchema.parse(raw);
+    const quote = await createSalesQuote(ctx, parsed);
+    revalidateCrmPaths(quote.customer_id);
+    return { ok: true, data: quote };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function updateSalesQuoteStatusAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string; status: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = updateSalesQuoteStatusSchema.parse(raw);
+    const updated = await updateSalesQuoteStatus(ctx, parsed);
+    revalidateCrmPaths(updated.customer_id);
+    return { ok: true, data: { id: updated.id, status: updated.status } };
   } catch (err) {
     return toActionError(err);
   }

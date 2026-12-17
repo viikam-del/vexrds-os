@@ -8,7 +8,9 @@ import { createServerSupabaseClient } from "@/core/db/server";
 import { generateNextScopedCode } from "@/core/db/code-generator";
 import type { AmcContractRow } from "@/core/db/types";
 import { NotFoundError, PermissionError, ValidationError } from "@/core/errors/app-error";
+import { createOpportunity } from "@/modules/crm/service";
 import { createServiceTicket } from "@/modules/service/service";
+import type { AmcCertificatePayload } from "./certificate-pdf";
 import { computeNextPmDate, type createAmcContractSchema } from "./schemas";
 
 export interface AmcContractView extends AmcContractRow {
@@ -212,4 +214,169 @@ export async function scheduleAmcPmTicket(
   });
 
   return { ticketId: ticket.id, ticketNumber: ticket.ticket_number };
+}
+
+export async function getAmcCertificatePayload(
+  ctx: AuthContext,
+  contractId: string
+): Promise<AmcCertificatePayload> {
+  const allowed =
+    hasPermission(ctx.permissions, "service", "view") ||
+    hasPermission(ctx.permissions, "customers", "view") ||
+    hasPermission(ctx.permissions, "analytics", "view");
+  if (!allowed) {
+    throw new PermissionError("service", "view");
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data: contract } = await supabase
+    .from("amc_contracts")
+    .select(
+      `
+      *,
+      customer:customers!amc_contracts_customer_id_fkey (business_name, customer_code),
+      machine:machine_instances!amc_contracts_machine_id_fkey (machine_code, brand, model_name, serial_number)
+    `
+    )
+    .eq("company_id", ctx.company.id)
+    .eq("id", contractId)
+    .is("deleted_at", null)
+    .maybeSingle<
+      AmcContractRow & {
+        customer: { business_name: string; customer_code: string } | null;
+        machine: {
+          machine_code: string;
+          brand: string;
+          model_name: string;
+          serial_number: string | null;
+        } | null;
+      }
+    >();
+
+  if (!contract) {
+    throw new NotFoundError("AMC contract");
+  }
+
+  return {
+    companyName: ctx.company.name,
+    companyContactLine: [ctx.company.contact_phone, ctx.company.contact_email]
+      .filter(Boolean)
+      .join(" | "),
+    contractNumber: contract.contract_number,
+    contractType: contract.contract_type,
+    status: contract.status,
+    customerName: contract.customer?.business_name ?? "Customer",
+    customerCode: contract.customer?.customer_code ?? "-",
+    machineCode: contract.machine?.machine_code ?? "-",
+    machineBrand: contract.machine?.brand ?? "",
+    machineModel: contract.machine?.model_name ?? "Industrial Printer",
+    serialNumber: contract.machine?.serial_number ?? "-",
+    startDate: contract.start_date,
+    endDate: contract.end_date,
+    pmFrequencyDays: contract.pm_frequency_days,
+    visitsIncluded: contract.visits_included,
+    visitsUsed: contract.visits_used,
+    slaResponseHours: contract.sla_response_hours,
+    annualValueFormatted: `${ctx.company.currency} ${Number(
+      contract.annual_value || 0
+    ).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/yr`,
+    notes: contract.notes ?? "",
+  };
+}
+
+export async function createAmcRenewalOpportunity(
+  ctx: AuthContext,
+  contractId: string
+): Promise<{ opportunityId: string; opportunityCode: string }> {
+  requirePermission(ctx, "crm", "create");
+  const supabase = await createServerSupabaseClient();
+
+  const { data: contract } = await supabase
+    .from("amc_contracts")
+    .select(
+      `
+      *,
+      customer:customers!amc_contracts_customer_id_fkey (id, business_name, relationship_manager_id),
+      machine:machine_instances!amc_contracts_machine_id_fkey (id, machine_code, model_name, serial_number)
+    `
+    )
+    .eq("company_id", ctx.company.id)
+    .eq("id", contractId)
+    .is("deleted_at", null)
+    .maybeSingle<
+      AmcContractRow & {
+        customer: {
+          id: string;
+          business_name: string;
+          relationship_manager_id: string | null;
+        } | null;
+        machine: {
+          id: string;
+          machine_code: string;
+          model_name: string;
+          serial_number: string | null;
+        } | null;
+      }
+    >();
+
+  if (!contract) {
+    throw new NotFoundError("AMC contract");
+  }
+
+  if (contract.renewal_opportunity_id) {
+    const { data: existingOpp } = await supabase
+      .from("sales_opportunities")
+      .select("id, opportunity_code")
+      .eq("company_id", ctx.company.id)
+      .eq("id", contract.renewal_opportunity_id)
+      .is("deleted_at", null)
+      .maybeSingle<{ id: string; opportunity_code: string }>();
+
+    if (existingOpp) {
+      return {
+        opportunityId: existingOpp.id,
+        opportunityCode: existingOpp.opportunity_code,
+      };
+    }
+  }
+
+  const machineLabel = contract.machine
+    ? `${contract.machine.model_name} (${contract.machine.serial_number ?? contract.machine.machine_code})`
+    : "Printer";
+
+  const opp = await createOpportunity(ctx, {
+    title: `AMC Renewal: ${contract.customer?.business_name ?? "Customer"} — ${machineLabel}`,
+    customerId: contract.customer_id,
+    stageCode: "negotiation",
+    estimatedValue: Number(contract.annual_value || 0),
+    currency: ctx.company.currency || "INR",
+    probability: 75,
+    priority: "high",
+    ownerId: contract.customer?.relationship_manager_id ?? ctx.employee.id,
+    supportingEmployeeIds: [],
+    nextAction: `Send renewal quote before ${contract.end_date} (from ${contract.contract_number})`,
+    expectedCloseDate: contract.end_date,
+    noFurtherActionReason: "",
+    lostReason: "",
+    notes: `Auto-generated renewal opportunity for ${contract.contract_number} (${contract.contract_type.replace(/_/g, " ")}).`,
+  });
+
+  await supabase
+    .from("amc_contracts")
+    .update({
+      renewal_opportunity_id: opp.id,
+      updated_by: ctx.employee.id,
+    })
+    .eq("company_id", ctx.company.id)
+    .eq("id", contract.id);
+
+  await logActivity(ctx, {
+    action: "amc_renewal.opportunity_created",
+    summary: `Opened renewal opportunity ${opp.opportunity_code} for ${contract.contract_number}`,
+    entityType: "amc_contract",
+    entityId: contract.id,
+    customerId: contract.customer_id,
+  });
+
+  return { opportunityId: opp.id, opportunityCode: opp.opportunity_code };
 }

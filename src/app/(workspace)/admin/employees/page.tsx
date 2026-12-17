@@ -1,5 +1,9 @@
 import { can, requirePageAuthContext } from "@/core/auth/context";
-import { listEmployees, listRolesAndMatrix } from "@/modules/admin/service";
+import {
+  listEmployeePermissionOverridesMap,
+  listEmployees,
+  listRolesAndMatrix,
+} from "@/modules/admin/service";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Shield } from "lucide-react";
@@ -22,9 +26,10 @@ export default async function AdminEmployeesPage({
   }
 
   const sp = await searchParams;
-  const [employees, matrix] = await Promise.all([
+  const [employees, matrix, overridesByEmployee] = await Promise.all([
     listEmployees(auth.company.id, { includeInactive: true, search: sp.q }),
     listRolesAndMatrix(auth),
+    listEmployeePermissionOverridesMap(auth),
   ]);
 
   return (
@@ -41,7 +46,9 @@ export default async function AdminEmployeesPage({
       <EmployeesDirectoryClient
         employees={employees}
         roles={matrix.roles}
+        permissions={matrix.permissions}
         capabilities={matrix.capabilities}
+        overridesByEmployee={overridesByEmployee}
         canCreate={can(auth, "admin", "create")}
         canEdit={can(auth, "admin", "edit")}
         initialSearch={sp.q ?? ""}

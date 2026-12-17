@@ -34,6 +34,14 @@ export default async function AdminCompanyPage() {
         company={auth.company}
         configs={configs}
         canEdit={can(auth, "admin", "edit")}
+        envStatus={{
+          adminKeyConfigured: Boolean(
+            process.env.SUPABASE_SECRET_KEY ??
+              process.env.SUPABASE_SERVICE_ROLE_KEY
+          ),
+          geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+          cronSecretConfigured: Boolean(process.env.CRON_SECRET),
+        }}
       />
     </div>
   );

@@ -27,14 +27,31 @@ const CONFIG_TYPES = [
   { code: "product_category", label: "Product Categories" },
 ];
 
+const DAY_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const DAY_LABELS: Record<string, string> = {
+  mon: "Monday",
+  tue: "Tuesday",
+  wed: "Wednesday",
+  thu: "Thursday",
+  fri: "Friday",
+  sat: "Saturday",
+  sun: "Sunday",
+};
+
 export function CompanyConfigClient({
   company,
   configs,
   canEdit,
+  envStatus,
 }: {
   company: CompanyRow;
   configs: SystemConfigRow[];
   canEdit: boolean;
+  envStatus: {
+    adminKeyConfigured: boolean;
+    geminiConfigured: boolean;
+    cronSecretConfigured: boolean;
+  };
 }) {
   const router = useRouter();
   const [name, setName] = React.useState(company.name);
@@ -46,6 +63,9 @@ export function CompanyConfigClient({
   );
   const [contactPhone, setContactPhone] = React.useState(
     company.contact_phone ?? ""
+  );
+  const [workingHours, setWorkingHours] = React.useState(
+    company.working_hours ?? {}
   );
   const [savingCompany, setSavingCompany] = React.useState(false);
   const [companyMsg, setCompanyMsg] = React.useState<string | null>(null);
@@ -75,7 +95,7 @@ export function CompanyConfigClient({
       timezone,
       contactEmail,
       contactPhone,
-      workingHours: company.working_hours,
+      workingHours,
     });
     setSavingCompany(false);
     setCompanyMsg(
@@ -167,6 +187,78 @@ export function CompanyConfigClient({
               <p className="text-xs text-text-secondary">{companyMsg}</p>
             ) : null}
 
+            <div className="rounded-lg border border-border-default bg-canvas p-3">
+              <p className="mb-2 text-xs font-semibold text-text-primary">
+                Standard Working Hours
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {DAY_ORDER.map((day) => {
+                  const cfg = workingHours[day] ?? {
+                    enabled: day !== "sun",
+                    start: "09:30",
+                    end: "18:30",
+                  };
+                  return (
+                    <div
+                      key={day}
+                      className="flex flex-col gap-1.5 rounded-md border border-border-default bg-surface p-2 text-xs"
+                    >
+                      <label className="flex items-center justify-between font-medium text-text-primary">
+                        <span>{DAY_LABELS[day] ?? day}</span>
+                        <input
+                          type="checkbox"
+                          disabled={!canEdit}
+                          checked={cfg.enabled}
+                          onChange={(e) =>
+                            setWorkingHours((prev) => ({
+                              ...prev,
+                              [day]: {
+                                ...cfg,
+                                enabled: e.target.checked,
+                              },
+                            }))
+                          }
+                        />
+                      </label>
+                      {cfg.enabled ? (
+                        <div className="flex items-center gap-1">
+                          <Input
+                            type="time"
+                            disabled={!canEdit}
+                            value={cfg.start ?? "09:30"}
+                            onChange={(e) =>
+                              setWorkingHours((prev) => ({
+                                ...prev,
+                                [day]: { ...cfg, start: e.target.value },
+                              }))
+                            }
+                            className="h-7 px-1.5 text-[11px]"
+                          />
+                          <span className="text-text-muted">–</span>
+                          <Input
+                            type="time"
+                            disabled={!canEdit}
+                            value={cfg.end ?? "18:30"}
+                            onChange={(e) =>
+                              setWorkingHours((prev) => ({
+                                ...prev,
+                                [day]: { ...cfg, end: e.target.value },
+                              }))
+                            }
+                            className="h-7 px-1.5 text-[11px]"
+                          />
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-text-muted">
+                          Weekly Off
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {canEdit ? (
               <div className="flex justify-end">
                 <Button type="submit" disabled={savingCompany}>
@@ -176,6 +268,59 @@ export function CompanyConfigClient({
               </div>
             ) : null}
           </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Production Readiness &amp; Optional Integrations</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 text-xs sm:grid-cols-3">
+          <div className="rounded-lg border border-border-default bg-canvas p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-text-primary">
+                Staff Email Invites
+              </span>
+              <Badge tone={envStatus.adminKeyConfigured ? "emerald" : "amber"}>
+                {envStatus.adminKeyConfigured ? "Configured" : "Optional Key Missing"}
+              </Badge>
+            </div>
+            <p className="mt-1 text-[11px] text-text-secondary">
+              {envStatus.adminKeyConfigured
+                ? "SUPABASE_SECRET_KEY is active — new employees receive automatic onboarding emails."
+                : "Add SUPABASE_SECRET_KEY in .env.local (or Vercel env) to send automatic invite emails."}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border-default bg-canvas p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-text-primary">
+                AI Copilot &amp; Card OCR
+              </span>
+              <Badge tone={envStatus.geminiConfigured ? "emerald" : "blue"}>
+                {envStatus.geminiConfigured ? "Gemini Active" : "Deterministic Fallback"}
+              </Badge>
+            </div>
+            <p className="mt-1 text-[11px] text-text-secondary">
+              {envStatus.geminiConfigured
+                ? "GEMINI_API_KEY is active for semantic troubleshooting and business card OCR."
+                : "Local KB keyword search & deterministic card parsing work out of the box; add GEMINI_API_KEY for LLM replies."}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border-default bg-canvas p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-text-primary">
+                Nightly Automation Cron
+              </span>
+              <Badge tone={envStatus.cronSecretConfigured ? "emerald" : "amber"}>
+                {envStatus.cronSecretConfigured ? "Configured" : "Manual Run Only"}
+              </Badge>
+            </div>
+            <p className="mt-1 text-[11px] text-text-secondary">
+              {envStatus.cronSecretConfigured
+                ? "CRON_SECRET is configured for /api/cron/automation scheduled runs."
+                : "Add CRON_SECRET + SUPABASE_SECRET_KEY when deploying to Vercel for nightly automation sweeps."}
+            </p>
+          </div>
         </CardContent>
       </Card>
 

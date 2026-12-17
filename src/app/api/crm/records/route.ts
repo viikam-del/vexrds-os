@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireActionAuthContext, requirePermission } from "@/core/auth/context";
 import { toActionError } from "@/core/errors/app-error";
 import { listEntityAttachments } from "@/core/files/storage-service";
+import { listSalesQuotesForOpportunity } from "@/modules/crm/quotes-service";
 import { listInteractions } from "@/modules/crm/service";
 
 export async function GET(request: NextRequest) {
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const [interactions, attachments] = await Promise.all([
+    const [interactions, attachments, quotes] = await Promise.all([
       listInteractions(
         ctx,
         entityType === "lead"
@@ -27,9 +28,12 @@ export async function GET(request: NextRequest) {
             : { customerId: entityId }
       ),
       listEntityAttachments(ctx.company.id, entityType, entityId),
+      entityType === "opportunity"
+        ? listSalesQuotesForOpportunity(ctx, entityId)
+        : Promise.resolve([]),
     ]);
 
-    return NextResponse.json({ interactions, attachments });
+    return NextResponse.json({ interactions, attachments, quotes });
   } catch (err) {
     const errRes = toActionError(err);
     return NextResponse.json(

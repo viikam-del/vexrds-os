@@ -136,3 +136,53 @@ export const wonDealHandoffSchema = z.object({
   warrantyMonths: z.number().int().min(0).max(60).optional().default(12),
   installationNotes: z.string().trim().max(1000).optional().default(""),
 });
+
+export const salesQuoteItemSchema = z.object({
+  productId: z.string().uuid().nullable().optional(),
+  itemName: z.string().trim().min(2, "Item name is required").max(180),
+  skuSnapshot: z.string().trim().max(80).optional().default(""),
+  description: z.string().trim().max(400).optional().default(""),
+  quantity: z.number().positive("Quantity must be greater than 0").max(100000),
+  unitPrice: z.number().min(0, "Price cannot be negative").max(1000000000),
+  discountPct: z.number().min(0).max(100).default(0),
+});
+
+export const createSalesQuoteSchema = z.object({
+  opportunityId: z.string().uuid(),
+  title: z.string().trim().min(2, "Quote title is required").max(180),
+  validUntil: z.string().trim().max(20).optional().default(""),
+  taxRate: z.number().min(0).max(100).default(18),
+  termsNotes: z.string().trim().max(2000).optional().default(""),
+  syncOpportunityValue: z.boolean().default(true),
+  items: z.array(salesQuoteItemSchema).min(1, "Add at least one line item"),
+});
+
+export const updateSalesQuoteStatusSchema = z.object({
+  quoteId: z.string().uuid(),
+  status: z.enum(["draft", "sent", "accepted", "rejected", "expired"]),
+});
+
+export function calculateQuoteTotals(
+  items: Array<{ quantity: number; unitPrice: number; discountPct?: number }>,
+  taxRate: number
+): {
+  lineTotals: number[];
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+} {
+  const lineTotals = items.map((item) => {
+    const gross = Number(item.quantity) * Number(item.unitPrice);
+    const discount = Math.min(100, Math.max(0, Number(item.discountPct ?? 0)));
+    const net = gross * (1 - discount / 100);
+    return Math.round(net * 100) / 100;
+  });
+
+  const subtotal =
+    Math.round(lineTotals.reduce((acc, v) => acc + v, 0) * 100) / 100;
+  const clampedTax = Math.min(100, Math.max(0, Number(taxRate)));
+  const taxAmount = Math.round(subtotal * (clampedTax / 100) * 100) / 100;
+  const totalAmount = Math.round((subtotal + taxAmount) * 100) / 100;
+
+  return { lineTotals, subtotal, taxAmount, totalAmount };
+}

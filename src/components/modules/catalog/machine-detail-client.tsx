@@ -10,6 +10,8 @@ import {
   Link2,
   Package,
   Plus,
+  Printer,
+  QrCode,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
@@ -33,7 +35,9 @@ import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
 import { MachineFormDialog } from "./machines-client";
+import { encodeCode39 } from "@/lib/barcode";
 import { formatDate } from "@/lib/utils";
 
 interface Props {
@@ -126,6 +130,7 @@ export function MachineDetailClient({
 }: Props) {
   const router = useRouter();
   const [editOpen, setEditOpen] = React.useState(false);
+  const [tagOpen, setTagOpen] = React.useState(false);
   const {
     machine,
     tickets,
@@ -139,6 +144,10 @@ export function MachineDetailClient({
   const warranty = getWarrantyStatus(
     machine.warranty_end_date,
     new Date(nowIso)
+  );
+  const barcode = React.useMemo(
+    () => encodeCode39(machine.serial_number || machine.machine_code),
+    [machine.serial_number, machine.machine_code]
   );
 
   return (
@@ -155,6 +164,14 @@ export function MachineDetailClient({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={machine.operational_status} />
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setTagOpen(true)}
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              Asset Tag
+            </Button>
             {canCreateTicket ? (
               <Link
                 href={`/service/tickets?new=1&customerId=${machine.customer_id}`}
@@ -594,6 +611,98 @@ export function MachineDetailClient({
           router.refresh();
         }}
       />
+
+      <Dialog
+        open={tagOpen}
+        onClose={() => setTagOpen(false)}
+        title="Printable Machine Asset Sticker"
+        description="Attach this barcode sticker to the machine chassis for instant serial lookup."
+      >
+        <div className="space-y-4">
+          <div className="rounded-lg border-2 border-dashed border-slate-300 bg-white p-5 text-slate-900 print:border-solid print:border-slate-900">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Authorized Service Asset Tag
+                </p>
+                <p className="text-base font-bold text-slate-900">
+                  {machine.brand ? `${machine.brand} ` : ""}
+                  {machine.model_name}
+                </p>
+              </div>
+              <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white">
+                {machine.machine_code}
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <p className="text-[10px] uppercase text-slate-500">Customer</p>
+                <p className="font-semibold text-slate-900">
+                  {machine.customer?.business_name ?? "Customer Account"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-slate-500">
+                  Factory Serial
+                </p>
+                <p className="font-mono font-semibold text-slate-900">
+                  {machine.serial_number || machine.machine_code}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-slate-500">Location</p>
+                <p className="text-slate-700">
+                  {machine.location
+                    ? `${machine.location.location_name}, ${machine.location.city}`
+                    : "Primary Site"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-slate-500">
+                  Warranty Valid Until
+                </p>
+                <p className="text-slate-700">
+                  {machine.warranty_end_date ?? "Standard / AMC"}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-col items-center rounded border border-slate-200 bg-slate-50 px-3 py-3">
+              <svg
+                viewBox={`0 0 ${barcode.totalWidth} 52`}
+                className="h-12 w-full max-w-xs"
+                role="img"
+                aria-label={`Barcode for ${barcode.normalized}`}
+              >
+                {barcode.bars.map((bar, idx) => (
+                  <rect
+                    key={idx}
+                    x={bar.x}
+                    y={0}
+                    width={bar.width}
+                    height={52}
+                    fill="#0f172a"
+                  />
+                ))}
+              </svg>
+              <p className="mt-1.5 font-mono text-[11px] font-semibold tracking-widest text-slate-800">
+                *{barcode.normalized}*
+              </p>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 print:hidden">
+            <Button variant="secondary" onClick={() => setTagOpen(false)}>
+              Close
+            </Button>
+            <Button onClick={() => window.print()}>
+              <Printer className="h-3.5 w-3.5" />
+              Print Sticker
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

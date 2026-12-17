@@ -4,7 +4,11 @@ import { revalidatePath } from "next/cache";
 import { requireActionAuthContext } from "@/core/auth/context";
 import { toActionError, type ActionResult } from "@/core/errors/app-error";
 import { createAmcContractSchema } from "./schemas";
-import { createAmcContract, scheduleAmcPmTicket } from "./service";
+import {
+  createAmcContract,
+  createAmcRenewalOpportunity,
+  scheduleAmcPmTicket,
+} from "./service";
 
 export async function createAmcContractAction(
   raw: unknown
@@ -35,6 +39,21 @@ export async function scheduleAmcPmTicketAction(
     revalidatePath("/intelligence/amc");
     revalidatePath("/service/tickets");
     revalidatePath("/service/dispatch");
+    return { ok: true, data: res };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function createAmcRenewalOpportunityAction(
+  contractId: string
+): Promise<ActionResult<{ opportunityId: string; opportunityCode: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const res = await createAmcRenewalOpportunity(ctx, contractId);
+    revalidatePath("/intelligence/amc");
+    revalidatePath("/crm");
+    revalidatePath("/crm/pipeline");
     return { ok: true, data: res };
   } catch (err) {
     return toActionError(err);

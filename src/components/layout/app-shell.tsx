@@ -11,6 +11,7 @@ import {
   Menu,
   Plus,
   Search,
+  Settings,
   X,
 } from "lucide-react";
 import type { AuthContext } from "@/core/auth/context";
@@ -208,29 +209,58 @@ export function AppShell({
 
       <div className="border-t border-border-default p-3">
         <div className={cn("flex items-center gap-2.5", isCompact && "justify-center")}>
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-primary text-xs font-semibold text-white">
-            {getInitials(auth.employee.full_name)}
-          </div>
-          {!isCompact ? (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-text-primary">
-                {auth.employee.full_name}
-              </p>
-              <p className="truncate text-[11px] text-text-muted">
-                {auth.employee.designation}
-              </p>
+          <Link
+            href="/settings"
+            prefetch={false}
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setNavTarget("/settings");
+            }}
+            title="My Account & Security"
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 transition-colors hover:bg-subtle",
+              isCompact && "flex-none justify-center"
+            )}
+          >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-primary text-xs font-semibold text-white">
+              {getInitials(auth.employee.full_name)}
             </div>
-          ) : null}
+            {!isCompact ? (
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-text-primary">
+                  {auth.employee.full_name}
+                </p>
+                <p className="truncate text-[11px] text-text-muted">
+                  {auth.employee.designation}
+                </p>
+              </div>
+            ) : null}
+          </Link>
           {!isCompact ? (
-            <button
-              type="button"
-              onClick={handleSignOut}
-              title="Sign out"
-              className="rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary cursor-pointer"
-              aria-label="Sign out"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-0.5">
+              <Link
+                href="/settings"
+                prefetch={false}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setNavTarget("/settings");
+                }}
+                title="Account Settings"
+                aria-label="Account Settings"
+                className="rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary"
+              >
+                <Settings className="h-4 w-4" />
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title="Sign out"
+                className="rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary cursor-pointer"
+                aria-label="Sign out"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
           ) : null}
         </div>
       </div>

@@ -28,17 +28,17 @@ export default async function CrmPipelinePage({
   const canViewCustomers = can(auth, "customers", "view");
   const canViewCatalog = can(auth, "catalog", "view") || can(auth, "service", "view");
 
-  const [opportunities, stages, eventCategories, employees, customers, machineProducts] =
+  const [opportunities, stages, eventCategories, employees, customers, catalogProducts] =
     await Promise.all([
       listOpportunities(auth),
       listSystemConfigs(auth.company.id, "pipeline_stage"),
       listSystemConfigs(auth.company.id, "event_category"),
       listEmployees(auth.company.id),
       canViewCustomers ? listCustomers(auth) : Promise.resolve([]),
-      canViewCatalog
-        ? listProducts(auth, { productType: "machine" })
-        : Promise.resolve([]),
+      canViewCatalog ? listProducts(auth) : Promise.resolve([]),
     ]);
+
+  const machineProducts = catalogProducts.filter((p) => p.product_type === "machine");
 
   return (
     <div>
@@ -60,6 +60,7 @@ export default async function CrmPipelinePage({
         employees={employees}
         customers={customers}
         machineProducts={machineProducts}
+        catalogProducts={catalogProducts}
         canCreate={can(auth, "crm", "create")}
         canEdit={can(auth, "crm", "edit")}
         canSchedule={can(auth, "calendar", "create")}

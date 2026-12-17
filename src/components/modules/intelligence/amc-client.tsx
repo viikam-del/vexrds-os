@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import {
   CalendarPlus,
   FileCheck2,
+  FileText,
   Plus,
+  RefreshCw,
   Search,
 } from "lucide-react";
 import type { AmcContractView } from "@/modules/amc/service";
@@ -16,6 +18,7 @@ import {
 } from "@/modules/amc/schemas";
 import {
   createAmcContractAction,
+  createAmcRenewalOpportunityAction,
   scheduleAmcPmTicketAction,
 } from "@/modules/amc/actions";
 import type { CustomerListItem } from "@/modules/customers/service";
@@ -27,6 +30,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
 import { formatNumber } from "@/lib/utils";
 
 interface MachineOption {
@@ -45,6 +49,7 @@ interface Props {
   todayIso: string;
   canCreate: boolean;
   canSchedulePm: boolean;
+  canCreateRenewal: boolean;
 }
 
 export function AmcClient({
@@ -55,12 +60,15 @@ export function AmcClient({
   todayIso,
   canCreate,
   canSchedulePm,
+  canCreateRenewal,
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [createOpen, setCreateOpen] = React.useState(false);
   const [schedulingId, setSchedulingId] = React.useState<string | null>(null);
+  const [renewingId, setRenewingId] = React.useState<string | null>(null);
   const [banner, setBanner] = React.useState<string | null>(null);
 
   const enriched = React.useMemo(
@@ -112,11 +120,28 @@ export function AmcClient({
     setSchedulingId(null);
     if (!res.ok) {
       setBanner(`Error: ${res.error}`);
+      toast({ title: res.error, tone: "error" });
       return;
     }
-    setBanner(
-      `Scheduled Preventive Maintenance Ticket ${res.data.ticketNumber} — queued in Dispatch Board.`
-    );
+    const msg = `Scheduled Preventive Maintenance Ticket ${res.data.ticketNumber} — queued in Dispatch Board.`;
+    setBanner(msg);
+    toast({ title: msg, tone: "success" });
+    router.refresh();
+  }
+
+  async function handleCreateRenewal(contractId: string) {
+    setRenewingId(contractId);
+    setBanner(null);
+    const res = await createAmcRenewalOpportunityAction(contractId);
+    setRenewingId(null);
+    if (!res.ok) {
+      setBanner(`Error: ${res.error}`);
+      toast({ title: res.error, tone: "error" });
+      return;
+    }
+    const msg = `Opened Renewal Opportunity ${res.data.opportunityCode} in Sales Pipeline.`;
+    setBanner(msg);
+    toast({ title: msg, tone: "success" });
     router.refresh();
   }
 
@@ -277,19 +302,51 @@ export function AmcClient({
                         Ends {c.end_date} · Next PM: {c.next_pm_due_date ?? "—"}
                       </p>
                     </div>
-                    {canSchedulePm &&
-                    c.computedStatus !== "expired" &&
-                    c.computedStatus !== "cancelled" ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={schedulingId === c.id}
-                        onClick={() => handleSchedulePm(c.id)}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <a
+                        href={`/api/amc/${c.id}/certificate`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-border-default bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary hover:bg-subtle"
                       >
-                        <CalendarPlus className="h-3.5 w-3.5" />
-                        {schedulingId === c.id ? "Creating..." : "Schedule PM"}
-                      </Button>
-                    ) : null}
+                        <FileText className="h-3.5 w-3.5" />
+                        Certificate
+                      </a>
+                      {c.renewal_opportunity_id ? (
+                        <Link
+                          href={`/crm/pipeline?opp=${c.renewal_opportunity_id}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                        >
+                          Renewal Deal →
+                        </Link>
+                      ) : canCreateRenewal &&
+                        (c.computedStatus === "expiring_soon" ||
+                          c.computedStatus === "expired" ||
+                          c.computedStatus === "active") ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={renewingId === c.id}
+                          onClick={() => handleCreateRenewal(c.id)}
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          {renewingId === c.id ? "Opening..." : "Renew Deal"}
+                        </Button>
+                      ) : null}
+                      {canSchedulePm &&
+                      c.computedStatus !== "expired" &&
+                      c.computedStatus !== "cancelled" ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={schedulingId === c.id}
+                          onClick={() => handleSchedulePm(c.id)}
+                        >
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                          {schedulingId === c.id ? "Creating..." : "Schedule PM"}
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
               );
@@ -385,21 +442,51 @@ export function AmcClient({
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {canSchedulePm &&
-                        c.computedStatus !== "expired" &&
-                        c.computedStatus !== "cancelled" ? (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={schedulingId === c.id}
-                            onClick={() => handleSchedulePm(c.id)}
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <a
+                            href={`/api/amc/${c.id}/certificate`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default bg-surface px-2.5 text-xs font-medium text-text-primary hover:bg-subtle"
                           >
-                            <CalendarPlus className="h-3.5 w-3.5" />
-                            {schedulingId === c.id
-                              ? "Creating..."
-                              : "Schedule PM"}
-                          </Button>
-                        ) : null}
+                            <FileText className="h-3.5 w-3.5" />
+                            Certificate
+                          </a>
+                          {c.renewal_opportunity_id ? (
+                            <Link
+                              href={`/crm/pipeline?opp=${c.renewal_opportunity_id}`}
+                              className="inline-flex h-8 items-center rounded-md border border-blue-200 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                            >
+                              Renewal Deal →
+                            </Link>
+                          ) : canCreateRenewal &&
+                            c.computedStatus !== "cancelled" ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={renewingId === c.id}
+                              onClick={() => handleCreateRenewal(c.id)}
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              {renewingId === c.id ? "Opening..." : "Renew Deal"}
+                            </Button>
+                          ) : null}
+                          {canSchedulePm &&
+                          c.computedStatus !== "expired" &&
+                          c.computedStatus !== "cancelled" ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={schedulingId === c.id}
+                              onClick={() => handleSchedulePm(c.id)}
+                            >
+                              <CalendarPlus className="h-3.5 w-3.5" />
+                              {schedulingId === c.id
+                                ? "Creating..."
+                                : "Schedule PM"}
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );

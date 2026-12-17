@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Search, Shield, UserCheck } from "lucide-react";
+import { KeyRound, Plus, Search, Shield, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import type { CapabilityRow, RoleRow } from "@/core/db/types";
+import type { CapabilityRow, PermissionRow, RoleRow } from "@/core/db/types";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
 import {
   inviteEmployeeAction,
+  setEmployeePermissionOverrideAction,
   updateEmployeeAction,
 } from "@/modules/admin/actions";
 import { Button } from "@/components/ui/button";
@@ -14,13 +15,16 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
+import { useToast } from "@/components/ui/toast";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { getInitials } from "@/lib/utils";
 
 interface Props {
   employees: EmployeeDirectoryItem[];
-  roles: RoleRow[];
+  roles: Array<RoleRow & { permissionIds?: string[] }>;
+  permissions: PermissionRow[];
   capabilities: CapabilityRow[];
+  overridesByEmployee: Record<string, Record<string, "allow" | "deny">>;
   canCreate: boolean;
   canEdit: boolean;
   initialSearch: string;
@@ -30,17 +34,22 @@ interface Props {
 export function EmployeesDirectoryClient({
   employees,
   roles,
+  permissions,
   capabilities,
+  overridesByEmployee,
   canCreate,
   canEdit,
   initialSearch,
   openInviteOnLoad = false,
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const [search, setSearch] = React.useState(initialSearch);
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [inviteOpen, setInviteOpen] = React.useState(openInviteOnLoad);
   const [editTarget, setEditTarget] =
+    React.useState<EmployeeDirectoryItem | null>(null);
+  const [overridesTarget, setOverridesTarget] =
     React.useState<EmployeeDirectoryItem | null>(null);
 
   const filtered = React.useMemo(() => {
@@ -136,13 +145,23 @@ export function EmployeesDirectoryClient({
               <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border-default pt-2.5">
                 <span className="truncate text-text-muted">{emp.email}</span>
                 {canEdit ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setEditTarget(emp)}
-                  >
-                    Manage
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setOverridesTarget(emp)}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Perms
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setEditTarget(emp)}
+                    >
+                      Manage
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             </div>
@@ -218,13 +237,26 @@ export function EmployeesDirectoryClient({
                   </td>
                   {canEdit ? (
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setEditTarget(emp)}
-                      >
-                        Manage
-                      </Button>
+                      <div className="flex justify-end gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setOverridesTarget(emp)}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          Overrides
+                          {Object.keys(overridesByEmployee[emp.id] ?? {}).length > 0
+                            ? ` (${Object.keys(overridesByEmployee[emp.id] ?? {}).length})`
+                            : ""}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setEditTarget(emp)}
+                        >
+                          Manage
+                        </Button>
+                      </div>
                     </td>
                   ) : null}
                 </tr>
@@ -250,8 +282,17 @@ export function EmployeesDirectoryClient({
         roles={roles}
         capabilities={capabilities}
         managers={employees}
-        onSuccess={() => {
+        onSuccess={(info) => {
           setInviteOpen(false);
+          if (info?.inviteSent === false) {
+            toast({
+              title: "Employee profile saved",
+              description: "Automatic email invite skipped (SUPABASE_SECRET_KEY not set).",
+              tone: "info",
+            });
+          } else {
+            toast({ title: "Employee invited and profile created.", tone: "success" });
+          }
           router.refresh();
         }}
       />
@@ -266,8 +307,20 @@ export function EmployeesDirectoryClient({
           managers={employees.filter((e) => e.id !== editTarget.id)}
           onSuccess={() => {
             setEditTarget(null);
+            toast({ title: "Employee profile updated.", tone: "success" });
             router.refresh();
           }}
+        />
+      ) : null}
+
+      {overridesTarget ? (
+        <EmployeeOverridesDialog
+          employee={overridesTarget}
+          roles={roles}
+          permissions={permissions}
+          initialOverrides={overridesByEmployee[overridesTarget.id] ?? {}}
+          onClose={() => setOverridesTarget(null)}
+          onChanged={() => router.refresh()}
         />
       ) : null}
     </div>
@@ -289,7 +342,7 @@ function EmployeeFormDialog({
   roles: RoleRow[];
   capabilities: CapabilityRow[];
   managers: EmployeeDirectoryItem[];
-  onSuccess: () => void;
+  onSuccess: (info?: { inviteSent?: boolean }) => void;
 }) {
   const isEdit = Boolean(employee);
   const [fullName, setFullName] = React.useState(employee?.full_name ?? "");
@@ -351,6 +404,10 @@ function EmployeeFormDialog({
     setSaving(false);
     if (!res.ok) {
       setError(res.error);
+      return;
+    }
+    if (!isEdit && res.data && typeof res.data === "object" && "inviteSent" in res.data) {
+      onSuccess({ inviteSent: Boolean(res.data.inviteSent) });
       return;
     }
     onSuccess();
@@ -533,6 +590,176 @@ function EmployeeFormDialog({
           </Button>
         </div>
       </form>
+    </Dialog>
+  );
+}
+
+function EmployeeOverridesDialog({
+  employee,
+  roles,
+  permissions,
+  initialOverrides,
+  onClose,
+  onChanged,
+}: {
+  employee: EmployeeDirectoryItem;
+  roles: Array<RoleRow & { permissionIds?: string[] }>;
+  permissions: PermissionRow[];
+  initialOverrides: Record<string, "allow" | "deny">;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [overrides, setOverrides] =
+    React.useState<Record<string, "allow" | "deny">>(initialOverrides);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [moduleFilter, setModuleFilter] = React.useState("all");
+
+  const inheritedPermIds = React.useMemo(() => {
+    const set = new Set<string>();
+    const empRoleIds = new Set(employee.roles.map((r) => r.id));
+    for (const role of roles) {
+      if (empRoleIds.has(role.id)) {
+        for (const pid of role.permissionIds ?? []) {
+          set.add(pid);
+        }
+      }
+    }
+    return set;
+  }, [employee.roles, roles]);
+
+  const modules = React.useMemo(
+    () => [...new Set(permissions.map((p) => p.module))],
+    [permissions]
+  );
+
+  const visiblePermissions = React.useMemo(
+    () =>
+      moduleFilter === "all"
+        ? permissions
+        : permissions.filter((p) => p.module === moduleFilter),
+    [permissions, moduleFilter]
+  );
+
+  async function handleChange(
+    permissionId: string,
+    effect: "inherit" | "allow" | "deny"
+  ) {
+    setBusyId(permissionId);
+    const res = await setEmployeePermissionOverrideAction({
+      employeeId: employee.id,
+      permissionId,
+      effect,
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      toast({ title: res.error, tone: "error" });
+      return;
+    }
+    setOverrides((prev) => {
+      const next = { ...prev };
+      if (effect === "inherit") {
+        delete next[permissionId];
+      } else {
+        next[permissionId] = effect;
+      }
+      return next;
+    });
+    toast({ title: "Permission override saved.", tone: "success" });
+    onChanged();
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Permission Overrides — ${employee.full_name}`}
+      description="Grant or revoke module actions for this employee without changing shared role templates."
+      maxWidthClass="max-w-2xl"
+    >
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-text-muted">Assigned roles:</span>
+            {employee.roles.map((r) => (
+              <Badge key={r.id} tone="blue">
+                {r.name}
+              </Badge>
+            ))}
+          </div>
+          <Select
+            value={moduleFilter}
+            onChange={(e) => setModuleFilter(e.target.value)}
+            className="w-40"
+          >
+            <option value="all">All Modules</option>
+            {modules.map((m) => (
+              <option key={m} value={m}>
+                {m.toUpperCase()}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="max-h-[56vh] divide-y divide-border-default overflow-y-auto rounded-lg border border-border-default">
+          {visiblePermissions.map((perm) => {
+            const inherited = inheritedPermIds.has(perm.id);
+            const current = overrides[perm.id] ?? "inherit";
+            const effective =
+              current === "allow"
+                ? true
+                : current === "deny"
+                  ? false
+                  : inherited;
+
+            return (
+              <div
+                key={perm.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-semibold text-text-primary">
+                      {perm.module}.{perm.action}
+                    </span>
+                    <Badge tone={effective ? "emerald" : "slate"}>
+                      {effective ? "Allowed" : "Denied"}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-text-muted">
+                    {perm.description} (Role default:{" "}
+                    {inherited ? "Allow" : "Deny"})
+                  </p>
+                </div>
+
+                <Select
+                  value={current}
+                  disabled={busyId === perm.id}
+                  onChange={(e) =>
+                    handleChange(
+                      perm.id,
+                      e.target.value as "inherit" | "allow" | "deny"
+                    )
+                  }
+                  className="w-36"
+                >
+                  <option value="inherit">
+                    Inherit ({inherited ? "Allow" : "Deny"})
+                  </option>
+                  <option value="allow">Force Allow</option>
+                  <option value="deny">Force Deny</option>
+                </Select>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex justify-end">
+          <Button variant="secondary" onClick={onClose}>
+            Done
+          </Button>
+        </div>
+      </div>
     </Dialog>
   );
 }
