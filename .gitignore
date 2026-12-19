@@ -36,6 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# workspace-local secrets / plugins with tokens
+.agents/plugins/supabase-company/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
