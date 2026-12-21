@@ -320,7 +320,8 @@ export async function inviteEmployee(
       await supabase
         .from("employees")
         .update({ auth_user_id: inviteData.user.id })
-        .eq("id", employee.id);
+        .eq("id", employee.id)
+        .eq("company_id", ctx.company.id);
     }
   } catch (err) {
     console.warn("[inviteEmployee] Auth invite skipped or failed:", err);

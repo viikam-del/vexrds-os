@@ -147,8 +147,9 @@ export async function extractBusinessCardData(params: {
   rawText: string;
   imageBase64?: string;
   mimeType?: string;
-}): Promise<{ draft: ExtractedLeadDraft; provider: string }> {
+}): Promise<{ draft: ExtractedLeadDraft; provider: string; fallbackReason?: string }> {
   const apiKey = process.env.GEMINI_API_KEY;
+  let fallbackReason: string | undefined;
   if (apiKey) {
     try {
       const client = new GoogleGenAI({ apiKey });
@@ -189,21 +190,24 @@ export async function extractBusinessCardData(params: {
         );
         return { draft: parsed, provider: "gemini-4-hydrogen" };
       }
-    } catch {
-      // Fall back safely to local deterministic extraction
+    } catch (err) {
+      console.warn("[extractBusinessCardData] Gemini fallback:", err);
+      fallbackReason = "Gemini extraction unavailable; used local card parser.";
     }
   }
 
   return {
     draft: parseBusinessCardText(params.rawText),
     provider: "local-parser",
+    ...(fallbackReason ? { fallbackReason } : {}),
   };
 }
 
 export async function extractVoiceCrmData(params: {
   transcript: string;
-}): Promise<{ extracted: ExtractedVoiceCrm; provider: string }> {
+}): Promise<{ extracted: ExtractedVoiceCrm; provider: string; fallbackReason?: string }> {
   const apiKey = process.env.GEMINI_API_KEY;
+  let fallbackReason: string | undefined;
   if (apiKey) {
     try {
       const client = new GoogleGenAI({ apiKey });
@@ -221,13 +225,15 @@ export async function extractVoiceCrmData(params: {
         );
         return { extracted: parsed, provider: "gemini-4-hydrogen" };
       }
-    } catch {
-      // Fall back cleanly
+    } catch (err) {
+      console.warn("[extractVoiceCrmData] Gemini fallback:", err);
+      fallbackReason = "Gemini extraction unavailable; used local transcript parser.";
     }
   }
 
   return {
     extracted: parseVoiceCrmNote(params.transcript),
     provider: "local-parser",
+    ...(fallbackReason ? { fallbackReason } : {}),
   };
 }

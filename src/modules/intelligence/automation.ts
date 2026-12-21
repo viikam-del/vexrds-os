@@ -2,11 +2,11 @@ import type { AuthContext } from "@/core/auth/context";
 import { requirePermission } from "@/core/auth/context";
 import { hasPermission } from "@/core/auth/permissions";
 import { logActivity } from "@/core/activity/activity-service";
+import { writeAuditLog } from "@/core/audit/audit-service";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/core/db/server";
 import type { AutomationRuleRow } from "@/core/db/types";
 import { PermissionError } from "@/core/errors/app-error";
 import { createNotification } from "@/core/notifications/notification-service";
-import { getWarrantyStatus } from "@/modules/catalog/schemas";
 import {
   computePredictiveMaintenance,
   type MachinePredictiveAssessment,
@@ -133,6 +133,14 @@ export async function toggleAutomationRule(
   if (error || !data) {
     throw new Error(`Failed to toggle automation rule: ${error?.message ?? "Not found"}`);
   }
+
+  await writeAuditLog(ctx, {
+    action: "automation_rule.toggled",
+    entityType: "automation_rule",
+    entityId: data.id,
+    newValues: { rule_code: data.rule_code, is_active: data.is_active },
+  });
+
   return data;
 }
 
@@ -229,10 +237,6 @@ export async function runAutomationRulesNow(
       }
     } else if (rule.trigger_type === "warranty_expiry_followup") {
       for (const m of overview.assessments) {
-        const w = getWarrantyStatus(
-          m.warrantyDaysRemaining !== null ? "dummy" : null
-        );
-        void w;
         if (
           m.warrantyDaysRemaining !== null &&
           m.warrantyDaysRemaining >= 0 &&

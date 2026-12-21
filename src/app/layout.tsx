@@ -2,13 +2,32 @@ import type { Metadata, Viewport } from "next";
 import { ToastProvider } from "@/components/ui/toast";
 import "./globals.css";
 
+const appBaseUrl =
+  process.env.NEXT_PUBLIC_APP_URL && process.env.NEXT_PUBLIC_APP_URL.startsWith("http")
+    ? process.env.NEXT_PUBLIC_APP_URL
+    : "https://vexrds-os.vercel.app";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(appBaseUrl),
   title: {
     default: "Company OS | VEXRDS Operations Platform",
     template: "%s | Company OS",
   },
   description:
     "Unified business operating platform for industrial printing machinery sales, field engineering, customers, and management.",
+  openGraph: {
+    type: "website",
+    title: "Company OS | VEXRDS Operations Platform",
+    description:
+      "Unified business operating platform for industrial printing machinery sales, field engineering, customers, and management.",
+    siteName: "Company OS",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Company OS | VEXRDS Operations Platform",
+    description:
+      "Unified business operating platform for industrial printing machinery sales, field engineering, customers, and management.",
+  },
   icons: {
     icon: [
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },

@@ -15,6 +15,7 @@ export interface GroundedAssistantReply {
   answer: string;
   provider: "gemini-4-hydrogen" | "local-grounded";
   citations: GroundedCitation[];
+  fallbackReason?: string;
 }
 
 export async function answerGroundedQuery(
@@ -271,6 +272,7 @@ export async function answerGroundedQuery(
 
   let answer = "";
   let provider: GroundedAssistantReply["provider"] = "local-grounded";
+  let fallbackReason: string | undefined;
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (apiKey) {
@@ -292,8 +294,10 @@ export async function answerGroundedQuery(
         answer = interaction.output_text;
         provider = "gemini-4-hydrogen";
       }
-    } catch {
-      // Fallback below
+    } catch (err) {
+      console.warn("[assistant] Gemini call failed, using grounded fallback:", err);
+      fallbackReason =
+        "Gemini model unavailable for this request; answered using local grounded company records.";
     }
   }
 
@@ -340,5 +344,10 @@ export async function answerGroundedQuery(
     })),
   });
 
-  return { answer, provider, citations };
+  return {
+    answer,
+    provider,
+    citations,
+    ...(fallbackReason ? { fallbackReason } : {}),
+  };
 }

@@ -85,7 +85,8 @@ export function AppShell({
   async function handleSignOut() {
     const supabase = createBrowserSupabaseClient();
     await supabase.auth.signOut();
-    window.location.href = "/login";
+    router.replace("/login");
+    router.refresh();
   }
 
   const canCreateCustomer = hasPermission(auth.permissions, "customers", "create");

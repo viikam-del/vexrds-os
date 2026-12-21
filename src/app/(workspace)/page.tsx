@@ -28,7 +28,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EntityTimeline } from "@/components/shared/entity-timeline";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, getDayBoundsInTimeZone } from "@/lib/utils";
 
 const PERSONA_SUBTITLES: Record<string, string> = {
   management:
@@ -60,10 +60,10 @@ export default async function HomeWorkspacePage() {
 
   const now = new Date();
   const nowMs = now.getTime();
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(now);
-  dayEnd.setHours(23, 59, 59, 999);
+  const { dayStartIso, dayEndIso } = getDayBoundsInTimeZone(
+    auth.company.timezone,
+    now
+  );
 
   const [
     customersCountRes,
@@ -100,8 +100,8 @@ export default async function HomeWorkspacePage() {
       : Promise.resolve({ count: 0 }),
     canViewCalendar
       ? listCalendarEvents(auth, {
-          rangeStart: dayStart.toISOString(),
-          rangeEnd: dayEnd.toISOString(),
+          rangeStart: dayStartIso,
+          rangeEnd: dayEndIso,
         })
       : Promise.resolve([]),
     canViewCalendar ? listPendingEventInvites(auth) : Promise.resolve([]),

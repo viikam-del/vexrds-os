@@ -62,6 +62,24 @@ export type ActionResult<T = void> =
   | { ok: true; data: T }
   | { ok: false; error: string; code: string; details?: unknown };
 
+export function httpStatusForErrorCode(code?: string): number {
+  switch (code) {
+    case "VALIDATION_ERROR":
+      return 400;
+    case "UNAUTHORIZED":
+      return 401;
+    case "FORBIDDEN":
+      return 403;
+    case "NOT_FOUND":
+      return 404;
+    case "DUPLICATE_FOUND":
+    case "SCHEDULE_CONFLICT":
+      return 409;
+    default:
+      return 500;
+  }
+}
+
 export function toActionError(err: unknown): {
   ok: false;
   error: string;

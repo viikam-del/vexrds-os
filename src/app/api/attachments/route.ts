@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireActionAuthContext } from "@/core/auth/context";
-import { toActionError } from "@/core/errors/app-error";
+import { httpStatusForErrorCode, toActionError } from "@/core/errors/app-error";
 import {
   createSignedAttachmentUpload,
   registerUploadedAttachment,
@@ -20,21 +20,6 @@ const attachmentPayloadSchema = z.object({
     .optional(),
   storagePath: z.string().trim().min(1).max(500).optional(),
 });
-
-function statusForErrorCode(code?: string): number {
-  switch (code) {
-    case "UNAUTHORIZED":
-      return 401;
-    case "FORBIDDEN":
-      return 403;
-    case "NOT_FOUND":
-      return 404;
-    case "VALIDATION_ERROR":
-      return 400;
-    default:
-      return 500;
-  }
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -68,7 +53,7 @@ export async function POST(request: NextRequest) {
     const errRes = toActionError(err);
     return NextResponse.json(
       { error: errRes.error },
-      { status: statusForErrorCode(errRes.code) }
+      { status: httpStatusForErrorCode(errRes.code) }
     );
   }
 }
@@ -86,7 +71,7 @@ export async function DELETE(request: NextRequest) {
     const errRes = toActionError(err);
     return NextResponse.json(
       { error: errRes.error },
-      { status: statusForErrorCode(errRes.code) }
+      { status: httpStatusForErrorCode(errRes.code) }
     );
   }
 }

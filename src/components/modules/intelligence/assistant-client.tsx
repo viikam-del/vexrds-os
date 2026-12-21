@@ -443,6 +443,11 @@ export function AssistantClient({
                       </span>
                       <Badge tone="blue">{reply.provider}</Badge>
                     </div>
+                    {reply.fallbackReason ? (
+                      <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                        {reply.fallbackReason}
+                      </p>
+                    ) : null}
                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
                       {reply.answer}
                     </p>

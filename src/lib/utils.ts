@@ -55,6 +55,49 @@ export function formatNumber(
   return new Intl.NumberFormat(locale).format(num);
 }
 
+export function getDayBoundsInTimeZone(
+  timeZone = "Asia/Kolkata",
+  referenceDate = new Date()
+): { dayStartIso: string; dayEndIso: string } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(referenceDate);
+
+  const lookup = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value ?? "0");
+  const tzYear = lookup("year");
+  const tzMonth = lookup("month");
+  const tzDay = lookup("day");
+  const tzHour = lookup("hour") % 24;
+  const tzMin = lookup("minute");
+  const tzSec = lookup("second");
+
+  const tzWallUtcMs = Date.UTC(
+    tzYear,
+    tzMonth - 1,
+    tzDay,
+    tzHour,
+    tzMin,
+    tzSec
+  );
+  const offsetMs = tzWallUtcMs - referenceDate.getTime();
+  const startUtcMs = Date.UTC(tzYear, tzMonth - 1, tzDay, 0, 0, 0, 0) - offsetMs;
+  const endUtcMs =
+    Date.UTC(tzYear, tzMonth - 1, tzDay, 23, 59, 59, 999) - offsetMs;
+
+  return {
+    dayStartIso: new Date(startUtcMs).toISOString(),
+    dayEndIso: new Date(endUtcMs).toISOString(),
+  };
+}
+
 export function getInitials(name: string): string {
   return name
     .trim()

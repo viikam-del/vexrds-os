@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { CheckCircle2, Clock, Wrench } from "lucide-react";
-import { createServerSupabaseClient } from "@/core/db/server";
+import { createAdminSupabaseClient } from "@/core/db/server";
 import { formatDate } from "@/lib/utils";
 import { PrintReportButton } from "./print-button";
 import { CustomerSignOffForm } from "./signoff-form";
@@ -42,7 +42,7 @@ export default async function SharedCustomerReportPage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  const supabase = await createServerSupabaseClient();
+  const supabase = createAdminSupabaseClient();
   const { data } = await supabase.rpc("get_shared_service_report", {
     p_token: token,
   });

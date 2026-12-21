@@ -3,15 +3,14 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Star } from "lucide-react";
-import { createBrowserSupabaseClient } from "@/core/db/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 
 export function CustomerSignOffForm({ token }: { token: string }) {
-  const router = useRouter();
   const { toast } = useToast();
+  const router = useRouter();
   const [name, setName] = React.useState("");
   const [rating, setRating] = React.useState<number>(5);
   const [feedback, setFeedback] = React.useState("");
@@ -29,18 +28,19 @@ export function CustomerSignOffForm({ token }: { token: string }) {
 
     setSubmitting(true);
     try {
-      const supabase = createBrowserSupabaseClient();
-      const { error: rpcError } = await supabase.rpc(
-        "submit_shared_service_feedback",
-        {
-          p_token: token,
-          p_acknowledged_by: name.trim(),
-          p_rating: rating,
-          p_feedback: feedback.trim() || null,
-        }
-      );
-      if (rpcError) {
-        setError(rpcError.message);
+      const response = await fetch("/api/share/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          acknowledgedBy: name.trim(),
+          rating,
+          feedback: feedback.trim() || null,
+        }),
+      });
+      const result = (await response.json()) as { ok?: boolean; error?: string };
+      if (!response.ok || !result.ok) {
+        setError(result.error ?? "Could not record acknowledgement.");
         return;
       }
       setSubmitted(true);
@@ -90,10 +90,14 @@ export function CustomerSignOffForm({ token }: { token: string }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="mb-1 block font-medium text-text-primary">
+          <label
+            htmlFor="signoff-name"
+            className="mb-1 block font-medium text-text-primary"
+          >
             Your Name / Representative *
           </label>
           <Input
+            id="signoff-name"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -130,10 +134,14 @@ export function CustomerSignOffForm({ token }: { token: string }) {
       </div>
 
       <div>
-        <label className="mb-1 block font-medium text-text-primary">
+        <label
+          htmlFor="signoff-feedback"
+          className="mb-1 block font-medium text-text-primary"
+        >
           Remarks / Feedback (Optional)
         </label>
         <Textarea
+          id="signoff-feedback"
           rows={2}
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
