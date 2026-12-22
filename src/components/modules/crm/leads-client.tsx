@@ -381,7 +381,7 @@ function QuickCreateLeadDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-3">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}
@@ -916,7 +916,7 @@ function ConvertLeadDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}
@@ -941,9 +941,9 @@ function ConvertLeadDialog({
         {!existingCustomerId ? (
           <>
             {duplicates.length > 0 ? (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
                 <p className="flex items-center gap-1.5 font-semibold">
-                  <AlertTriangle className="h-4 w-4 text-amber-700" />
+                  <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
                   Possible existing customer match: {duplicates[0].businessName}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">

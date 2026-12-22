@@ -35,14 +35,14 @@ type ViewMode = "day" | "week" | "month" | "agenda";
 type ScopeMode = "personal" | "employee" | "company";
 
 const CATEGORY_BORDER_COLORS: Record<string, string> = {
-  blue: "border-l-blue-600 bg-blue-50/70 text-blue-950",
-  indigo: "border-l-indigo-600 bg-indigo-50/70 text-indigo-950",
-  amber: "border-l-amber-600 bg-amber-50/70 text-amber-950",
-  rose: "border-l-rose-600 bg-rose-50/70 text-rose-950",
-  emerald: "border-l-emerald-600 bg-emerald-50/70 text-emerald-950",
-  teal: "border-l-teal-600 bg-teal-50/70 text-teal-950",
-  sky: "border-l-sky-600 bg-sky-50/70 text-sky-950",
-  slate: "border-l-slate-500 bg-slate-100/80 text-slate-900",
+  blue: "border-l-blue-600 bg-blue-50/70 text-blue-950 dark:bg-blue-950/50 dark:text-blue-200",
+  indigo: "border-l-indigo-600 bg-indigo-50/70 text-indigo-950 dark:bg-indigo-950/50 dark:text-indigo-200",
+  amber: "border-l-amber-600 bg-amber-50/70 text-amber-950 dark:bg-amber-950/50 dark:text-amber-200",
+  rose: "border-l-rose-600 bg-rose-50/70 text-rose-950 dark:bg-rose-950/50 dark:text-rose-200",
+  emerald: "border-l-emerald-600 bg-emerald-50/70 text-emerald-950 dark:bg-emerald-950/50 dark:text-emerald-200",
+  teal: "border-l-teal-600 bg-teal-50/70 text-teal-950 dark:bg-teal-950/50 dark:text-teal-200",
+  sky: "border-l-sky-600 bg-sky-50/70 text-sky-950 dark:bg-sky-950/50 dark:text-sky-200",
+  slate: "border-l-slate-500 bg-slate-100/80 text-slate-900 dark:bg-slate-800/70 dark:text-slate-200",
 };
 
 interface Props {
@@ -242,15 +242,15 @@ export function CalendarWorkspaceClient({
     <div className="space-y-4">
       {/* Pending Invitations Strip */}
       {pendingInvites.length > 0 ? (
-        <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-4">
-          <p className="text-xs font-semibold text-blue-950">
+        <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-4 dark:border-blue-900/60 dark:bg-blue-950/30">
+          <p className="text-xs font-semibold text-blue-950 dark:text-blue-200">
             Pending Meeting Invitations ({pendingInvites.length})
           </p>
           <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
             {pendingInvites.map((inv) => (
               <div
                 key={inv.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-surface p-3 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-surface p-3 text-xs dark:border-blue-900/60"
               >
                 <div>
                   <p className="font-semibold text-text-primary">{inv.title}</p>
@@ -501,7 +501,7 @@ export function CalendarWorkspaceClient({
                   {dayLeaves.map((lv) => (
                     <div
                       key={lv.id}
-                      className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900"
+                      className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300"
                     >
                       {lv.employee?.full_name}: {lv.type}
                     </div>
@@ -555,7 +555,7 @@ export function CalendarWorkspaceClient({
                             key={ev.id}
                             type="button"
                             onClick={() => setSelectedEvent(ev)}
-                            className="block w-full truncate rounded bg-blue-50 px-1.5 py-0.5 text-left text-[10px] font-medium text-blue-900 hover:bg-blue-100 cursor-pointer"
+                            className="block w-full truncate rounded bg-blue-50 px-1.5 py-0.5 text-left text-[10px] font-medium text-blue-900 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-200 dark:hover:bg-blue-950 cursor-pointer"
                           >
                             {ev.title}
                           </button>
@@ -1008,7 +1008,7 @@ function MarkLeaveDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-3">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}

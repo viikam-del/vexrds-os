@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { Compass, KeyRound, Save, ShieldCheck, Smartphone, User } from "lucide-react";
+import { Compass, KeyRound, Monitor, Moon, Save, ShieldCheck, Smartphone, Sun, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { AuthContext } from "@/core/auth/context";
 import { createBrowserSupabaseClient } from "@/core/db/client";
 import { updateOwnProfileAction } from "@/modules/admin/actions";
 import { readOfflinePartsQueue } from "@/modules/service/offline-queue";
 import { triggerPlatformTour } from "@/components/layout/platform-tour";
+import { useTheme, type ThemePreference } from "@/components/layout/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,6 +18,7 @@ import { useToast } from "@/components/ui/toast";
 export function AccountSettingsClient({ auth }: { auth: AuthContext }) {
   const router = useRouter();
   const { toast } = useToast();
+  const { theme, setTheme } = useTheme();
 
   const [fullName, setFullName] = React.useState(auth.employee.full_name);
   const [phone, setPhone] = React.useState(auth.employee.phone ?? "");
@@ -258,6 +260,52 @@ export function AccountSettingsClient({ auth }: { auth: AuthContext }) {
                 </p>
               </div>
             ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Sun className="h-4 w-4 text-text-muted dark:hidden" />
+            <Moon className="hidden h-4 w-4 text-text-muted dark:block" />
+            Appearance
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-text-secondary">
+            Choose Light, Dark, or follow your device&apos;s system preference.
+          </div>
+          <div className="inline-flex rounded-lg border border-border-default bg-canvas p-1">
+            {(
+              [
+                { id: "light", label: "Light", icon: Sun },
+                { id: "dark", label: "Dark", icon: Moon },
+                { id: "system", label: "System", icon: Monitor },
+              ] as Array<{
+                id: ThemePreference;
+                label: string;
+                icon: typeof Sun;
+              }>
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const active = theme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTheme(opt.id)}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    active
+                      ? "bg-surface text-text-primary shadow-2xs ring-1 ring-border-default"
+                      : "text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </CardContent>
       </Card>

@@ -266,7 +266,7 @@ export default async function HomeWorkspacePage() {
         {/* Left 2 Columns */}
         <div className="space-y-6 lg:col-span-2">
           {pendingInvites.length > 0 ? (
-            <Card className="border-blue-200 bg-blue-50/40">
+            <Card className="border-blue-200 bg-blue-50/40 dark:border-blue-900/60 dark:bg-blue-950/30">
               <CardHeader>
                 <CardTitle>
                   Meeting Invitations Awaiting Your Response (

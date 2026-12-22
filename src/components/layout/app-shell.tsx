@@ -11,9 +11,11 @@ import {
   HelpCircle,
   LogOut,
   Menu,
+  Moon,
   Plus,
   Search,
   Settings,
+  Sun,
   X,
 } from "lucide-react";
 import type { AuthContext } from "@/core/auth/context";
@@ -29,6 +31,7 @@ import {
 import { NotificationsDrawer } from "./notifications-drawer";
 import { PlatformTour, triggerPlatformTour } from "./platform-tour";
 import { QuickCreateModal, type QuickCreateMode } from "./quick-create-modal";
+import { useTheme } from "./theme-provider";
 import { UniversalSearchModal } from "./universal-search-modal";
 
 interface AppShellProps {
@@ -46,6 +49,7 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { toggleTheme } = useTheme();
 
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
@@ -494,6 +498,17 @@ export function AppShell({
                 ) : null}
               </div>
             ) : null}
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-border-default bg-surface text-text-secondary hover:bg-subtle hover:text-text-primary sm:h-9 sm:w-9 cursor-pointer"
+              aria-label="Toggle dark mode"
+              title="Toggle light/dark mode"
+            >
+              <Moon className="h-4 w-4 dark:hidden" />
+              <Sun className="hidden h-4 w-4 dark:block" />
+            </button>
 
             <button
               type="button"

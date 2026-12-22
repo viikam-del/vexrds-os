@@ -21,7 +21,23 @@ function isPublicPath(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
+
+  if (
+    pathname === "/" &&
+    (searchParams.has("code") || searchParams.has("token_hash"))
+  ) {
+    const callbackUrl = new URL("/auth/callback", request.url);
+    searchParams.forEach((value, key) => callbackUrl.searchParams.set(key, value));
+    if (!callbackUrl.searchParams.has("next")) {
+      const type = searchParams.get("type");
+      callbackUrl.searchParams.set(
+        "next",
+        type === "invite" || type === "recovery" ? "/auth/accept-invite" : "/"
+      );
+    }
+    return NextResponse.redirect(callbackUrl);
+  }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey =

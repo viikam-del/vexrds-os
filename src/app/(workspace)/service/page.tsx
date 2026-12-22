@@ -77,7 +77,7 @@ export default async function ServiceDashboardPage() {
                 {metrics.todaysCalls} today
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
               <Ticket className="h-5 w-5" />
             </div>
           </CardContent>
@@ -89,7 +89,7 @@ export default async function ServiceDashboardPage() {
               <p className="text-xs font-medium text-text-secondary">
                 Attention Required
               </p>
-              <p className="mt-1 text-2xl font-semibold text-red-600">
+              <p className="mt-1 text-2xl font-semibold text-red-600 dark:text-red-400">
                 {metrics.overdueTickets} overdue
               </p>
               <p className="text-[11px] text-text-muted">
@@ -97,7 +97,7 @@ export default async function ServiceDashboardPage() {
                 waiting parts
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-50 text-rose-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
               <AlertOctagon className="h-5 w-5" />
             </div>
           </CardContent>
@@ -116,7 +116,7 @@ export default async function ServiceDashboardPage() {
                 Avg visit duration: {metrics.avgServiceDurationMinutes}m
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
               <Clock className="h-5 w-5" />
             </div>
           </CardContent>
@@ -128,7 +128,7 @@ export default async function ServiceDashboardPage() {
               <p className="text-xs font-medium text-text-secondary">
                 Resolved & Revisit Rate
               </p>
-              <p className="mt-1 text-2xl font-semibold text-emerald-700">
+              <p className="mt-1 text-2xl font-semibold text-emerald-700 dark:text-emerald-400">
                 {metrics.resolvedTickets} resolved
               </p>
               <p className="text-[11px] text-text-muted">
@@ -136,7 +136,7 @@ export default async function ServiceDashboardPage() {
                 multi-visit tickets)
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
               <Wrench className="h-5 w-5" />
             </div>
           </CardContent>

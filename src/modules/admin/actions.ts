@@ -14,7 +14,9 @@ import {
 } from "./schemas";
 import {
   createRole,
+  generateEmployeeSetupLink,
   inviteEmployee,
+  resendEmployeeInvite,
   setEmployeePermissionOverride,
   toggleRolePermission,
   updateCompanyProfile,
@@ -156,6 +158,32 @@ export async function updateOwnProfileAction(
     revalidatePath("/settings");
     revalidatePath("/", "layout");
     return { ok: true, data: { id: updated.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function generateEmployeeSetupLinkAction(
+  employeeId: string
+): Promise<ActionResult<{ setupUrl: string; email: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const result = await generateEmployeeSetupLink(ctx, employeeId);
+    revalidatePath("/admin/employees");
+    return { ok: true, data: result };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function resendEmployeeInviteAction(
+  employeeId: string
+): Promise<ActionResult<{ email: string; method: "invite" | "recovery" }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const result = await resendEmployeeInvite(ctx, employeeId);
+    revalidatePath("/admin/employees");
+    return { ok: true, data: result };
   } catch (err) {
     return toActionError(err);
   }

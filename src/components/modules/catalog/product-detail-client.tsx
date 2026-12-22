@@ -364,7 +364,7 @@ export function ProductDetailClient({
                           <button
                             type="button"
                             onClick={() => handleRemoveLink(link.id)}
-                            className="rounded p-1 text-text-muted hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                            className="rounded p-1 text-text-muted hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400 cursor-pointer"
                             title="Remove compatibility link"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

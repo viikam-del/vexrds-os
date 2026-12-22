@@ -284,7 +284,7 @@ export function EngineerWorkspaceClient({
         onClick={() => handleSelectVisit(v.id)}
         className={`w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
           selected
-            ? "border-brand-accent bg-blue-50/60"
+            ? "border-brand-accent bg-blue-50/60 dark:bg-blue-950/40"
             : "border-border-default bg-surface hover:bg-subtle/60"
         }`}
       >
@@ -312,9 +312,9 @@ export function EngineerWorkspaceClient({
   return (
     <div className="space-y-5">
       {offlineCount > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
           <span className="flex items-center gap-2 font-medium">
-            <WifiOff className="h-4 w-4 text-amber-700" />
+            <WifiOff className="h-4 w-4 text-amber-700 dark:text-amber-400" />
             {offlineCount} offline visit update(s) / photo(s) queued for synchronization.
           </span>
           <Button
@@ -845,7 +845,7 @@ function VisitExecutionCard({
 
       <CardContent className="space-y-5">
         {message ? (
-          <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+          <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200">
             {message}
           </div>
         ) : null}
@@ -1165,7 +1165,7 @@ function VisitExecutionCard({
         </div>
 
         {shareResult ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
             <span className="truncate font-mono">{shareResult.shareUrl}</span>
             <div className="flex items-center gap-2">
               <Button

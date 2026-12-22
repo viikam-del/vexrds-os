@@ -256,22 +256,22 @@ export function EventModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}
 
         {conflicts.length > 0 ? (
-          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
             <div className="flex items-center gap-2 font-semibold">
-              <AlertTriangle className="h-4 w-4 text-amber-700" />
+              <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
               Schedule Conflict Detected ({conflicts.length})
             </div>
             <ul className="mt-2 space-y-1">
               {conflicts.map((c) => (
                 <li
                   key={`${c.kind}-${c.conflictId}-${c.employeeId}`}
-                  className="rounded bg-white/80 px-2.5 py-1.5"
+                  className="rounded bg-white/80 px-2.5 py-1.5 dark:bg-surface/80"
                 >
                   <span className="font-semibold">{c.employeeName}</span>:{" "}
                   {c.title} (
@@ -290,7 +290,7 @@ export function EventModal({
             </ul>
             {canOverrideConflict ? (
               <div className="mt-2.5">
-                <label className="mb-1 flex items-center gap-1.5 font-medium text-amber-950">
+                <label className="mb-1 flex items-center gap-1.5 font-medium text-amber-950 dark:text-amber-200">
                   <ShieldAlert className="h-3.5 w-3.5" />
                   Manager Conflict Override Reason (required to proceed)
                 </label>
@@ -301,20 +301,20 @@ export function EventModal({
                 />
               </div>
             ) : (
-              <div className="mt-2.5 space-y-2 border-t border-amber-200 pt-2">
-                <p className="font-medium text-red-800">
+              <div className="mt-2.5 space-y-2 border-t border-amber-200 pt-2 dark:border-amber-900/60">
+                <p className="font-medium text-red-800 dark:text-red-300">
                   Choose a non-conflicting slot or escalate to Management / Head
                   Engineer for conflict override approval:
                 </p>
                 {overrideReqSent ? (
-                  <div className="rounded bg-emerald-100 px-2.5 py-1.5 font-medium text-emerald-900">
+                  <div className="rounded bg-emerald-100 px-2.5 py-1.5 font-medium text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
                     Override approval request sent to Management! You will be
                     notified once reviewed.
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     <Input
-                      className="flex-1 bg-white"
+                      className="flex-1 bg-surface"
                       value={overrideEscalationReason}
                       onChange={(e) => setOverrideEscalationReason(e.target.value)}
                       placeholder="Urgency justification for conflict override..."
@@ -519,7 +519,7 @@ export function EventModal({
                     onClick={() => toggleSupporter(emp.id)}
                     className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
                       selected
-                        ? "border-brand-accent bg-blue-50 text-blue-700"
+                        ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
                         : "border-border-default bg-surface text-text-secondary hover:bg-subtle"
                     }`}
                   >

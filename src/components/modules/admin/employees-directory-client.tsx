@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { KeyRound, Plus, Search, Shield, UserCheck } from "lucide-react";
+import { KeyRound, Link2, Mail, Plus, Search, Shield, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { CapabilityRow, PermissionRow, RoleRow } from "@/core/db/types";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
 import {
+  generateEmployeeSetupLinkAction,
   inviteEmployeeAction,
+  resendEmployeeInviteAction,
   setEmployeePermissionOverrideAction,
   updateEmployeeAction,
 } from "@/modules/admin/actions";
@@ -51,6 +53,56 @@ export function EmployeesDirectoryClient({
     React.useState<EmployeeDirectoryItem | null>(null);
   const [overridesTarget, setOverridesTarget] =
     React.useState<EmployeeDirectoryItem | null>(null);
+  const [setupBusyId, setSetupBusyId] = React.useState<string | null>(null);
+  const [generatedLinkModal, setGeneratedLinkModal] = React.useState<{
+    name: string;
+    email: string;
+    url: string;
+  } | null>(null);
+
+  async function handleCopySetupLink(emp: EmployeeDirectoryItem) {
+    setSetupBusyId(emp.id);
+    const res = await generateEmployeeSetupLinkAction(emp.id);
+    setSetupBusyId(null);
+    if (!res.ok) {
+      toast({ title: res.error, tone: "error" });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(res.data.setupUrl);
+      toast({
+        title: `Setup link copied for ${emp.full_name}`,
+        description: "Share it directly with the employee so they can set their password.",
+        tone: "success",
+      });
+    } catch {
+      toast({
+        title: `Setup link generated for ${emp.full_name}`,
+        description: "Copy the link shown below and send it to the employee.",
+        tone: "info",
+      });
+    }
+    setGeneratedLinkModal({
+      name: emp.full_name,
+      email: res.data.email,
+      url: res.data.setupUrl,
+    });
+  }
+
+  async function handleResendInvite(emp: EmployeeDirectoryItem) {
+    setSetupBusyId(emp.id);
+    const res = await resendEmployeeInviteAction(emp.id);
+    setSetupBusyId(null);
+    if (!res.ok) {
+      toast({ title: res.error, tone: "error" });
+      return;
+    }
+    toast({
+      title: `Setup email sent to ${res.data.email}`,
+      description: "Also use 'Setup Link' if their email filter strips tokens.",
+      tone: "success",
+    });
+  }
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -142,10 +194,32 @@ export function EmployeesDirectoryClient({
                 ))}
               </div>
 
-              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border-default pt-2.5">
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-2.5">
                 <span className="truncate text-text-muted">{emp.email}</span>
                 {canEdit ? (
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {emp.status === "invited" ? (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={setupBusyId === emp.id}
+                          onClick={() => handleCopySetupLink(emp)}
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          Setup Link
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={setupBusyId === emp.id}
+                          onClick={() => handleResendInvite(emp)}
+                        >
+                          <Mail className="h-3.5 w-3.5" />
+                          Resend
+                        </Button>
+                      </>
+                    ) : null}
                     <Button
                       variant="secondary"
                       size="sm"
@@ -237,7 +311,29 @@ export function EmployeesDirectoryClient({
                   </td>
                   {canEdit ? (
                     <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-1.5">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {emp.status === "invited" ? (
+                          <>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={setupBusyId === emp.id}
+                              onClick={() => handleCopySetupLink(emp)}
+                            >
+                              <Link2 className="h-3.5 w-3.5" />
+                              Setup Link
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={setupBusyId === emp.id}
+                              onClick={() => handleResendInvite(emp)}
+                            >
+                              <Mail className="h-3.5 w-3.5" />
+                              Resend
+                            </Button>
+                          </>
+                        ) : null}
                         <Button
                           variant="secondary"
                           size="sm"
@@ -322,6 +418,49 @@ export function EmployeesDirectoryClient({
           onClose={() => setOverridesTarget(null)}
           onChanged={() => router.refresh()}
         />
+      ) : null}
+
+      {generatedLinkModal ? (
+        <Dialog
+          open
+          onClose={() => setGeneratedLinkModal(null)}
+          title={`Direct Password Setup Link — ${generatedLinkModal.name}`}
+          description={`Send this single-use setup link to ${generatedLinkModal.email} (works even if email scanners expired the original invite link).`}
+          maxWidthClass="max-w-lg"
+        >
+          <div className="space-y-3">
+            <Input
+              readOnly
+              value={generatedLinkModal.url}
+              onFocus={(e) => e.currentTarget.select()}
+              className="font-mono text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => setGeneratedLinkModal(null)}
+              >
+                Close
+              </Button>
+              <Button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(generatedLinkModal.url);
+                    toast({ title: "Copied to clipboard.", tone: "success" });
+                  } catch {
+                    toast({
+                      title: "Select the text box and copy manually.",
+                      tone: "info",
+                    });
+                  }
+                }}
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                Copy Link
+              </Button>
+            </div>
+          </div>
+        </Dialog>
       ) : null}
     </div>
   );
@@ -427,7 +566,7 @@ function EmployeeFormDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}

@@ -5,7 +5,7 @@ export default function SharedReportNotFound() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas px-4 py-12">
       <div className="w-full max-w-md rounded-xl border border-border-default bg-surface p-6 text-center shadow-xs">
-        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
           <ShieldAlert className="h-5 w-5" />
         </div>
         <h1 className="mt-3 text-base font-semibold text-text-primary">

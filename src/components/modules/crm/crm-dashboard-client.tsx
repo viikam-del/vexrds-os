@@ -104,7 +104,7 @@ export function CrmDashboardClient({
                 {metrics.newLeads} untouched new leads
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
               <Users className="h-5 w-5" />
             </div>
           </CardContent>
@@ -123,7 +123,7 @@ export function CrmDashboardClient({
                 {metrics.activeOpportunities} open opportunities
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
               <TrendingUp className="h-5 w-5" />
             </div>
           </CardContent>
@@ -135,7 +135,7 @@ export function CrmDashboardClient({
               <p className="text-xs font-medium text-text-secondary">
                 Won / Conversion
               </p>
-              <p className="mt-1 text-2xl font-semibold text-emerald-700">
+              <p className="mt-1 text-2xl font-semibold text-emerald-700 dark:text-emerald-400">
                 {metrics.conversionRatePct}%
               </p>
               <p className="text-[11px] text-text-muted">
@@ -143,7 +143,7 @@ export function CrmDashboardClient({
                 {metrics.lostCount} lost
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
               <CheckCircle2 className="h-5 w-5" />
             </div>
           </CardContent>
@@ -159,7 +159,7 @@ export function CrmDashboardClient({
                 {metrics.followUpsDueToday} due ·{" "}
                 <span
                   className={
-                    metrics.overdueFollowUps > 0 ? "text-red-600" : ""
+                    metrics.overdueFollowUps > 0 ? "text-red-600 dark:text-red-400" : ""
                   }
                 >
                   {metrics.overdueFollowUps} late
@@ -169,7 +169,7 @@ export function CrmDashboardClient({
                 {metrics.meetingsScheduled} sales/demo meetings scheduled
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
               <Calendar className="h-5 w-5" />
             </div>
           </CardContent>
@@ -218,7 +218,7 @@ export function CrmDashboardClient({
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-600" />
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
               Overdue Follow-ups ({overdueList.length})
             </CardTitle>
             <Link
@@ -237,7 +237,7 @@ export function CrmDashboardClient({
               overdueList.slice(0, 6).map((f) => (
                 <div
                   key={f.id}
-                  className="flex items-center justify-between rounded-md border border-red-200 bg-red-50/40 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded-md border border-red-200 bg-red-50/40 px-3 py-2 text-xs dark:border-red-900/60 dark:bg-red-950/30"
                 >
                   <div>
                     <p className="font-semibold text-text-primary">{f.title}</p>

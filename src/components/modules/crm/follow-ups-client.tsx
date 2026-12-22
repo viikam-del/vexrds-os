@@ -176,7 +176,7 @@ export function FollowUpsClient({
               <div
                 key={item.id}
                 className={`flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between ${
-                  isOverdue ? "bg-red-50/30" : ""
+                  isOverdue ? "bg-red-50/30 dark:bg-red-950/25" : ""
                 }`}
               >
                 <div className="flex items-start gap-3">

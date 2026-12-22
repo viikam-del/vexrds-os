@@ -109,7 +109,7 @@ export function PredictiveClient({ overview, canCreateTicket }: Props) {
       />
 
       {runResult ? (
-        <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+        <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200">
           {runResult}
         </div>
       ) : null}
@@ -119,7 +119,7 @@ export function PredictiveClient({ overview, canCreateTicket }: Props) {
           <CardContent className="flex items-center justify-between">
             <div>
               <p className="text-xs text-text-muted">Critical Risk Assets</p>
-              <p className="mt-1 text-2xl font-semibold text-red-700">
+              <p className="mt-1 text-2xl font-semibold text-red-700 dark:text-red-400">
                 {criticalCount}
               </p>
             </div>

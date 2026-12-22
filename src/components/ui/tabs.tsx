@@ -47,7 +47,7 @@ export function Tabs({ items, activeTab, onChange, className }: TabsProps) {
                 className={cn(
                   "rounded-full px-1.5 py-0.5 text-[11px] font-medium",
                   active
-                    ? "bg-blue-50 text-blue-700"
+                    ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
                     : "bg-subtle text-text-muted"
                 )}
               >

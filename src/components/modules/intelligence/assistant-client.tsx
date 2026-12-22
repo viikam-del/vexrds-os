@@ -429,7 +429,7 @@ export function AssistantClient({
                 </form>
 
                 {askError ? (
-                  <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700">
+                  <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/50 dark:text-red-300">
                     {askError}
                   </p>
                 ) : null}
@@ -443,7 +443,7 @@ export function AssistantClient({
                       <Badge tone="blue">{reply.provider}</Badge>
                     </div>
                     {reply.fallbackReason ? (
-                      <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                      <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300">
                         {reply.fallbackReason}
                       </p>
                     ) : null}
@@ -557,7 +557,7 @@ export function AssistantClient({
                 </div>
 
                 {cardError ? (
-                  <p className="rounded bg-red-50 px-3 py-2 text-red-700">
+                  <p className="rounded bg-red-50 px-3 py-2 text-red-700 dark:bg-red-950/50 dark:text-red-300">
                     {cardError}
                   </p>
                 ) : null}
@@ -651,7 +651,7 @@ export function AssistantClient({
                 </div>
 
                 {leadSavedId ? (
-                  <div className="flex items-center justify-between rounded bg-emerald-50 px-3 py-2 text-emerald-800">
+                  <div className="flex items-center justify-between rounded bg-emerald-50 px-3 py-2 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                     <span>Lead created in Sales CRM!</span>
                     <Link
                       href={`/crm/leads?lead=${leadSavedId}`}
@@ -694,7 +694,7 @@ export function AssistantClient({
                   required
                 />
                 {voiceError ? (
-                  <p className="rounded bg-red-50 px-3 py-2 text-red-700">
+                  <p className="rounded bg-red-50 px-3 py-2 text-red-700 dark:bg-red-950/50 dark:text-red-300">
                     {voiceError}
                   </p>
                 ) : null}
@@ -850,7 +850,7 @@ export function AssistantClient({
                 </div>
 
                 {voiceSuccess ? (
-                  <p className="rounded bg-emerald-50 px-3 py-2 text-emerald-800">
+                  <p className="rounded bg-emerald-50 px-3 py-2 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                     {voiceSuccess}
                   </p>
                 ) : null}

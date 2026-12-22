@@ -157,7 +157,7 @@ export function PipelineClient({
   return (
     <div className="space-y-4">
       {stageError ? (
-        <div className="flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div className="flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
           <span>{stageError}</span>
           <button
             type="button"
@@ -447,7 +447,7 @@ function CreateOpportunityDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-3">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}
@@ -892,13 +892,13 @@ function OpportunityDetailDialog({
       >
         <div className="space-y-4">
           {error ? (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
               {error}
             </div>
           ) : null}
 
           {recordsError ? (
-            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300">
               Could not load quotations &amp; history ({recordsError}).
             </div>
           ) : null}
@@ -972,20 +972,20 @@ function OpportunityDetailDialog({
           {detailTab === "handoff" ? (
             <div className="space-y-4">
               {handoffDone ? (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
                   <p className="font-semibold">
                     Machine Registered &amp; Installation Ticket Created!
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-3">
                     <Link
                       href={`/machines/${handoffDone.machineId}`}
-                      className="font-medium text-emerald-800 underline"
+                      className="font-medium text-emerald-800 underline dark:text-emerald-300"
                     >
                       View Machine {handoffDone.machineCode} →
                     </Link>
                     <Link
                       href={`/service/tickets?ticket=${handoffDone.ticketId}`}
-                      className="font-medium text-emerald-800 underline"
+                      className="font-medium text-emerald-800 underline dark:text-emerald-300"
                     >
                       Dispatch Ticket {handoffDone.ticketNumber} →
                     </Link>
@@ -994,7 +994,7 @@ function OpportunityDetailDialog({
               ) : null}
 
               {handoffOpen ? (
-                <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 text-xs">
+                <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 text-xs dark:border-blue-900/60 dark:bg-blue-950/40">
                   <p className="font-semibold text-text-primary">
                     Sales → Engineering Installation Handoff
                   </p>
@@ -1113,7 +1113,7 @@ function OpportunityDetailDialog({
                   </div>
                 </div>
               ) : canCreateHandoff && opp.customer_id && stageCode === "won" && !handoffDone ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/40 px-3 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/40 px-3 py-2.5 text-xs dark:border-blue-900/60 dark:bg-blue-950/30">
                   <span className="text-text-secondary">
                     Deal marked Won. Register the customer&apos;s machine and auto-dispatch an installation ticket.
                   </span>
@@ -1226,7 +1226,7 @@ function OpportunityDetailDialog({
                           }
                           className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
                             selected
-                              ? "border-brand-accent bg-blue-50 text-blue-700"
+                              ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
                               : "border-border-default text-text-secondary hover:bg-subtle"
                           }`}
                         >
@@ -1584,7 +1584,7 @@ function OpportunityDetailDialog({
                             href={`https://wa.me/?text=${whatsappText}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                            className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950/80"
                           >
                             WhatsApp
                           </a>
@@ -1768,7 +1768,7 @@ function LostReasonDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-3">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}

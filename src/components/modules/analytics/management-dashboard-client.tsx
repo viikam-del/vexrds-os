@@ -955,14 +955,14 @@ export function ManagementDashboardClient({
       ) : null}
 
       {canApprove && bundle.pendingApprovalsCount > 0 ? (
-        <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 print:hidden">
+        <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200 print:hidden">
           <span>
             <strong>{bundle.pendingApprovalsCount}</strong> approval request(s)
             are waiting for management decision.
           </span>
           <Link
             href="/management/approvals"
-            className="font-semibold text-amber-900 underline"
+            className="font-semibold text-amber-900 underline dark:text-amber-300"
           >
             Review Approvals
           </Link>

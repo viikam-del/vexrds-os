@@ -199,7 +199,9 @@ export function NotificationsDrawer({
               <div
                 key={item.id}
                 className={`flex items-start justify-between gap-3 px-5 py-3.5 ${
-                  item.is_read ? "bg-surface" : "bg-blue-50/40"
+                  item.is_read
+                    ? "bg-surface"
+                    : "bg-blue-50/40 dark:bg-blue-950/30"
                 }`}
               >
                 <button

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { headers } from "next/headers";
 import type { AuthContext } from "@/core/auth/context";
 import { requirePermission } from "@/core/auth/context";
 import { writeAuditLog } from "@/core/audit/audit-service";
@@ -26,6 +27,20 @@ import type {
   updateEmployeeSchema,
   updateOwnProfileSchema,
 } from "./schemas";
+
+async function resolveAppBaseUrl(): Promise<string> {
+  try {
+    const h = await headers();
+    const host = h.get("x-forwarded-host") ?? h.get("host");
+    const proto = h.get("x-forwarded-proto") ?? (host?.startsWith("localhost") ? "http" : "https");
+    if (host) {
+      return `${proto}://${host}`;
+    }
+  } catch {
+    // Non-request context fallback
+  }
+  return (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+}
 
 export interface EmployeeDirectoryItem extends EmployeeRow {
   roles: Array<{ id: string; code: string; name: string }>;
@@ -233,6 +248,28 @@ async function generateEmployeeCode(companyId: string): Promise<string> {
   });
 }
 
+async function syncAuthEmployeeBinding(
+  companyId: string,
+  employeeId: string,
+  authUserId: string
+): Promise<void> {
+  const adminClient = createAdminSupabaseClient();
+  const supabase = await createServerSupabaseClient();
+  await Promise.all([
+    adminClient.auth.admin.updateUserById(authUserId, {
+      app_metadata: {
+        company_id: companyId,
+        employee_id: employeeId,
+      },
+    }),
+    supabase
+      .from("employees")
+      .update({ auth_user_id: authUserId })
+      .eq("id", employeeId)
+      .eq("company_id", companyId),
+  ]);
+}
+
 export async function inviteEmployee(
   ctx: AuthContext,
   input: z.infer<typeof inviteEmployeeSchema>
@@ -300,9 +337,8 @@ export async function inviteEmployee(
   let inviteSent = false;
   try {
     const adminClient = createAdminSupabaseClient();
-    const redirectTo = `${
-      process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"
-    }/auth/callback?next=/auth/accept-invite`;
+    const baseUrl = await resolveAppBaseUrl();
+    const redirectTo = `${baseUrl}/auth/accept-invite`;
 
     const { data: inviteData, error: inviteError } =
       await adminClient.auth.admin.inviteUserByEmail(email, {
@@ -311,17 +347,7 @@ export async function inviteEmployee(
 
     if (!inviteError && inviteData.user) {
       inviteSent = true;
-      await adminClient.auth.admin.updateUserById(inviteData.user.id, {
-        app_metadata: {
-          company_id: ctx.company.id,
-          employee_id: employee.id,
-        },
-      });
-      await supabase
-        .from("employees")
-        .update({ auth_user_id: inviteData.user.id })
-        .eq("id", employee.id)
-        .eq("company_id", ctx.company.id);
+      await syncAuthEmployeeBinding(ctx.company.id, employee.id, inviteData.user.id);
     }
   } catch (err) {
     console.warn("[inviteEmployee] Auth invite skipped or failed:", err);
@@ -340,6 +366,133 @@ export async function inviteEmployee(
   });
 
   return { employee, inviteSent };
+}
+
+async function getInvitableEmployee(ctx: AuthContext, employeeId: string) {
+  requirePermission(ctx, "admin", "edit");
+  const supabase = await createServerSupabaseClient();
+
+  const { data: employee, error } = await supabase
+    .from("employees")
+    .select("id, email, full_name, status, auth_user_id")
+    .eq("id", employeeId)
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error || !employee) {
+    throw new NotFoundError("Employee");
+  }
+  if (employee.status === "inactive") {
+    throw new ValidationError(
+      "Reactivate the employee account before sending or generating a setup link."
+    );
+  }
+  return { supabase, employee };
+}
+
+export async function generateEmployeeSetupLink(
+  ctx: AuthContext,
+  employeeId: string
+): Promise<{ setupUrl: string; email: string }> {
+  const { employee } = await getInvitableEmployee(ctx, employeeId);
+
+  const adminClient = createAdminSupabaseClient();
+  const baseUrl = await resolveAppBaseUrl();
+  const redirectTo = `${baseUrl}/auth/accept-invite`;
+
+  let linkResult = employee.auth_user_id
+    ? await adminClient.auth.admin.generateLink({
+        type: "recovery",
+        email: employee.email,
+        options: { redirectTo },
+      })
+    : await adminClient.auth.admin.generateLink({
+        type: "invite",
+        email: employee.email,
+        options: { redirectTo },
+      });
+
+  if (linkResult.error || !linkResult.data?.properties?.hashed_token) {
+    // Fallback to recovery if auth user already existed under a prior invite
+    linkResult = await adminClient.auth.admin.generateLink({
+      type: "recovery",
+      email: employee.email,
+      options: { redirectTo },
+    });
+  }
+
+  if (linkResult.error || !linkResult.data?.properties?.hashed_token || !linkResult.data.user) {
+    throw new Error(
+      linkResult.error?.message ?? "Could not generate password setup link."
+    );
+  }
+
+  await syncAuthEmployeeBinding(
+    ctx.company.id,
+    employee.id,
+    linkResult.data.user.id
+  );
+
+  const setupUrl = `${baseUrl}/auth/accept-invite?token_hash=${encodeURIComponent(
+    linkResult.data.properties.hashed_token
+  )}&type=${encodeURIComponent(linkResult.data.properties.verification_type)}`;
+
+  await writeAuditLog(ctx, {
+    action: "employee.setup_link_generated",
+    entityType: "employee",
+    entityId: employee.id,
+    newValues: { email: employee.email },
+  });
+
+  return { setupUrl, email: employee.email };
+}
+
+export async function resendEmployeeInvite(
+  ctx: AuthContext,
+  employeeId: string
+): Promise<{ email: string; method: "invite" | "recovery" }> {
+  const { supabase, employee } = await getInvitableEmployee(ctx, employeeId);
+
+  const adminClient = createAdminSupabaseClient();
+  const baseUrl = await resolveAppBaseUrl();
+  const redirectTo = `${baseUrl}/auth/accept-invite`;
+
+  const { data: inviteData, error: inviteError } =
+    await adminClient.auth.admin.inviteUserByEmail(employee.email, {
+      redirectTo,
+    });
+
+  if (!inviteError && inviteData.user) {
+    await syncAuthEmployeeBinding(ctx.company.id, employee.id, inviteData.user.id);
+    await writeAuditLog(ctx, {
+      action: "employee.invite_resent",
+      entityType: "employee",
+      entityId: employee.id,
+      newValues: { email: employee.email, method: "invite" },
+    });
+    return { email: employee.email, method: "invite" };
+  }
+
+  // If Supabase already registered/confirmed the user (e.g., email scanner pre-clicked invite),
+  // send a recovery/password-setup email targeting /auth/callback -> /auth/accept-invite
+  const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+    employee.email,
+    { redirectTo: `${baseUrl}/auth/callback?next=/auth/accept-invite` }
+  );
+
+  if (resetError) {
+    throw new Error(resetError.message);
+  }
+
+  await writeAuditLog(ctx, {
+    action: "employee.invite_resent",
+    entityType: "employee",
+    entityId: employee.id,
+    newValues: { email: employee.email, method: "recovery" },
+  });
+
+  return { email: employee.email, method: "recovery" };
 }
 
 export async function updateEmployee(

@@ -574,7 +574,7 @@ function CreateTicketDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-3">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}
@@ -829,7 +829,7 @@ export function DispatchVisitDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
             {error}
           </div>
         ) : null}
@@ -879,7 +879,7 @@ export function DispatchVisitDialog({
                   onClick={() => setLeadEngineerId(sug.employeeId)}
                   className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-xs cursor-pointer ${
                     selected
-                      ? "border-brand-accent bg-blue-50"
+                      ? "border-brand-accent bg-blue-50 dark:bg-blue-950/50"
                       : "border-border-default bg-surface hover:bg-subtle/60"
                   }`}
                 >
@@ -950,7 +950,7 @@ export function DispatchVisitDialog({
                     }
                     className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
                       selected
-                        ? "border-brand-accent bg-blue-50 text-blue-700"
+                        ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
                         : "border-border-default text-text-secondary"
                     }`}
                   >
@@ -962,9 +962,9 @@ export function DispatchVisitDialog({
         </div>
 
         {hasConflict ? (
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
             <p className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-4 w-4 text-amber-700" />
+              <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
               Selected engineer has an overlapping commitment.
             </p>
             {canOverrideConflict ? (
@@ -976,7 +976,7 @@ export function DispatchVisitDialog({
                 placeholder="Enter manager override reason to confirm..."
               />
             ) : (
-              <p className="mt-1 text-red-700">
+              <p className="mt-1 text-red-700 dark:text-red-300">
                 Select an available engineer or ask Management/Head Engineer to
                 override.
               </p>
@@ -1133,7 +1133,7 @@ function TicketDetailDialog({
         </div>
 
         {shareData ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-950">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
             <span className="truncate font-mono">{shareData.shareUrl}</span>
             <div className="flex items-center gap-1.5">
               <Button

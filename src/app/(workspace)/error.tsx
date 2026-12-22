@@ -18,7 +18,7 @@ export default function WorkspaceError({
 
   return (
     <div className="mx-auto my-12 max-w-md rounded-xl border border-border-default bg-surface p-6 text-center shadow-xs">
-      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-red-50 text-red-600">
+      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400">
         <AlertTriangle className="h-5 w-5" />
       </div>
       <h2 className="mt-3 text-base font-semibold text-text-primary">

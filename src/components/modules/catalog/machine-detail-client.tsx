@@ -240,7 +240,7 @@ export function MachineDetailClient({
                       href={`https://wa.me/${machine.customer.primary_phone.replace(/\D/g, "")}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:underline"
+                      className="inline-flex items-center rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:underline dark:bg-emerald-950/60 dark:text-emerald-300"
                     >
                       WhatsApp
                     </a>

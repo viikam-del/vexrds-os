@@ -61,8 +61,8 @@ export function CustomerSignOffForm({ token }: { token: string }) {
 
   if (submitted) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900">
-        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+      <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300">
+        <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
         Thank you! Your sign-off and feedback have been shared with our engineering team.
       </div>
     );
@@ -83,7 +83,7 @@ export function CustomerSignOffForm({ token }: { token: string }) {
       </div>
 
       {error ? (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
           {error}
         </div>
       ) : null}

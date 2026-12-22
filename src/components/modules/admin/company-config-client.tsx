@@ -342,7 +342,7 @@ export function CompanyConfigClient({
               Idempotently populates 9 team member profiles (Ops, Sales, Head Engineer, Field Engineers), DTF/UV/Sublimation products with spare parts stock, customers, machines, AMC contract, tickets, calendar event, and KB error-code SOPs. Safe to click even if partial data exists.
             </p>
             {seedMsg ? (
-              <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-blue-900">
+              <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-200">
                 {seedMsg}
               </p>
             ) : null}
@@ -373,7 +373,7 @@ export function CompanyConfigClient({
                 onClick={() => setActiveType(ct.code)}
                 className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   activeType === ct.code
-                    ? "border-brand-accent bg-blue-50 text-blue-700"
+                    ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
                     : "border-border-default bg-surface text-text-secondary hover:bg-subtle"
                 }`}
               >

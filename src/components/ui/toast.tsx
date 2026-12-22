@@ -91,15 +91,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   : Info;
             const ringStyle =
               item.tone === "success"
-                ? "border-emerald-200 bg-surface text-text-primary"
+                ? "border-emerald-200 bg-surface text-text-primary dark:border-emerald-900/60"
                 : item.tone === "error"
-                  ? "border-red-200 bg-red-50 text-red-900"
+                  ? "border-red-200 bg-red-50 text-red-900 dark:border-red-900/60 dark:bg-red-950/80 dark:text-red-200"
                   : "border-border-default bg-surface text-text-primary";
             const iconStyle =
               item.tone === "success"
-                ? "text-emerald-600"
+                ? "text-emerald-600 dark:text-emerald-400"
                 : item.tone === "error"
-                  ? "text-red-600"
+                  ? "text-red-600 dark:text-red-400"
                   : "text-brand-accent";
 
             return (

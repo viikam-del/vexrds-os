@@ -148,7 +148,7 @@ export function AmcClient({
   return (
     <div className="space-y-5">
       {banner ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-950">
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
           {banner}
         </div>
       ) : null}
@@ -315,7 +315,7 @@ export function AmcClient({
                       {c.renewal_opportunity_id ? (
                         <Link
                           href={`/crm/pipeline?opp=${c.renewal_opportunity_id}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-950/80"
                         >
                           Renewal Deal →
                         </Link>
@@ -455,7 +455,7 @@ export function AmcClient({
                           {c.renewal_opportunity_id ? (
                             <Link
                               href={`/crm/pipeline?opp=${c.renewal_opportunity_id}`}
-                              className="inline-flex h-8 items-center rounded-md border border-blue-200 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                              className="inline-flex h-8 items-center rounded-md border border-blue-200 bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-950/80"
                             >
                               Renewal Deal →
                             </Link>
