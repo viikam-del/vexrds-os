@@ -167,7 +167,7 @@ export function AppShell({
         {navGroups.map((group) => (
           <div key={group.label}>
             {!isCompact ? (
-              <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+              <p className="mb-1.5 px-2.5 text-xs font-medium text-text-muted">
                 {group.label}
               </p>
             ) : null}
@@ -278,8 +278,8 @@ export function AppShell({
       {/* Desktop Sidebar */}
       <aside
         className={cn(
-          "hidden shrink-0 border-r border-border-default bg-surface transition-all duration-150 lg:block",
-          collapsed ? "w-[68px]" : "w-[240px]"
+          "hidden shrink-0 border-r border-border-default bg-surface transition-[width] duration-150 ease-out lg:block",
+          collapsed ? "w-16" : "w-60"
         )}
       >
         <div className="sticky top-0 h-screen">
@@ -321,8 +321,8 @@ export function AppShell({
               className="flex h-10 min-w-0 flex-1 max-w-72 items-center justify-between gap-2 rounded-md border border-border-default bg-canvas px-3 text-xs text-text-muted transition-colors hover:border-border-strong sm:h-9 cursor-pointer"
             >
               <span className="flex items-center gap-2 truncate">
-                <Search className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Search...</span>
+                <Search className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+                <span className="truncate">Search</span>
               </span>
               <kbd className="hidden rounded border border-border-default bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text-muted sm:inline">
                 Ctrl K
@@ -477,7 +477,7 @@ export function AppShell({
 
         {/* Top Navigation Progress Bar */}
         {isNavigating ? (
-          <div className="fixed inset-x-0 top-0 z-50 h-0.5 bg-brand-accent animate-pulse" />
+          <div className="fixed inset-x-0 top-0 z-50 h-1 bg-brand-accent/80" />
         ) : null}
 
         {/* Main Workspace Canvas */}

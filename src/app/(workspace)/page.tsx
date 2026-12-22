@@ -1,13 +1,11 @@
 import Link from "next/link";
 import {
-  AlertTriangle,
   ArrowUpRight,
   Building2,
   Calendar,
   CheckSquare,
   Clock,
   Shield,
-  Users,
   Wrench,
 } from "lucide-react";
 import { can, requirePageAuthContext } from "@/core/auth/context";
@@ -171,7 +169,7 @@ export default async function HomeWorkspacePage() {
   return (
     <div>
       <PageHeader
-        title={`Welcome back, ${auth.employee.full_name.split(" ")[0]}`}
+        title={`${auth.company.name} Operations`}
         description={
           PERSONA_SUBTITLES[auth.persona] ?? "Your Company OS operational home."
         }
@@ -190,64 +188,49 @@ export default async function HomeWorkspacePage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Link href="/calendar" className="group">
           <Card className="transition-colors group-hover:border-border-strong">
-            <CardContent className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-text-secondary">
-                  {isManager ? "Company Events Today" : "My Schedule Today"}
-                </p>
-                <p className="mt-1 text-2xl font-semibold text-text-primary">
-                  {isManager ? todayEvents.length : myTodayEvents.length}
-                </p>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
-                <Calendar className="h-5 w-5" />
-              </div>
+            <CardContent>
+              <p className="text-xs font-medium text-text-secondary">
+                {isManager ? "Company Events Today" : "My Schedule Today"}
+              </p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-text-primary">
+                {isManager ? todayEvents.length : myTodayEvents.length}
+              </p>
             </CardContent>
           </Card>
         </Link>
 
         <Link href="/tasks" className="group">
           <Card className="transition-colors group-hover:border-border-strong">
-            <CardContent className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-text-secondary">
-                  My Pending Tasks
-                </p>
-                <p className="mt-1 text-2xl font-semibold text-text-primary">
-                  {myOpenTasks.length}
-                </p>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
-                <CheckSquare className="h-5 w-5" />
-              </div>
+            <CardContent>
+              <p className="text-xs font-medium text-text-secondary">
+                My Pending Tasks
+              </p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-text-primary">
+                {myOpenTasks.length}
+              </p>
             </CardContent>
           </Card>
         </Link>
 
         <Link href="/tasks" className="group">
           <Card className="transition-colors group-hover:border-border-strong">
-            <CardContent className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-text-secondary">
-                  {isManager ? "Company Overdue Tasks" : "My Overdue Tasks"}
-                </p>
-                <p
-                  className={`mt-1 text-2xl font-semibold ${
-                    (isManager
-                      ? companyOverdueTasks.length
-                      : myOverdueTasks.length) > 0
-                      ? "text-red-600"
-                      : "text-text-primary"
-                  }`}
-                >
-                  {isManager
+            <CardContent>
+              <p className="text-xs font-medium text-text-secondary">
+                {isManager ? "Company Overdue Tasks" : "My Overdue Tasks"}
+              </p>
+              <p
+                className={`mt-1 text-2xl font-semibold tabular-nums ${
+                  (isManager
                     ? companyOverdueTasks.length
-                    : myOverdueTasks.length}
-                </p>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-50 text-rose-700">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
+                    : myOverdueTasks.length) > 0
+                    ? "text-red-600"
+                    : "text-text-primary"
+                }`}
+              >
+                {isManager
+                  ? companyOverdueTasks.length
+                  : myOverdueTasks.length}
+              </p>
             </CardContent>
           </Card>
         </Link>
@@ -255,35 +238,25 @@ export default async function HomeWorkspacePage() {
         {canViewCustomers ? (
           <Link href="/customers" className="group">
             <Card className="transition-colors group-hover:border-border-strong">
-              <CardContent className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-medium text-text-secondary">
-                    Central Customers
-                  </p>
-                  <p className="mt-1 text-2xl font-semibold text-text-primary">
-                    {customersCountRes.count ?? 0}
-                  </p>
-                </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-                  <Building2 className="h-5 w-5" />
-                </div>
+              <CardContent>
+                <p className="text-xs font-medium text-text-secondary">
+                  Central Customers
+                </p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-text-primary">
+                  {customersCountRes.count ?? 0}
+                </p>
               </CardContent>
             </Card>
           </Link>
         ) : (
           <Card>
-            <CardContent className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-text-secondary">
-                  Active Team
-                </p>
-                <p className="mt-1 text-2xl font-semibold text-text-primary">
-                  {employeesCountRes.count ?? 0}
-                </p>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-                <Users className="h-5 w-5" />
-              </div>
+            <CardContent>
+              <p className="text-xs font-medium text-text-secondary">
+                Active Team
+              </p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-text-primary">
+                {employeesCountRes.count ?? 0}
+              </p>
             </CardContent>
           </Card>
         )}

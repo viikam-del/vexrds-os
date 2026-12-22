@@ -12,7 +12,6 @@ import {
   Plus,
   Search,
   Share2,
-  Sparkles,
   Ticket,
 } from "lucide-react";
 import type { AttachmentRow, SystemConfigRow } from "@/core/db/types";
@@ -867,8 +866,7 @@ export function DispatchVisitDialog({
 
         {/* Suggested Engineers Ranked List */}
         <div>
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-text-primary">
-            <Sparkles className="h-3.5 w-3.5 text-brand-accent" />
+          <p className="mb-2 text-xs font-semibold text-text-primary">
             Suggested Engineer Allocation (Capability + Availability + Load)
           </p>
           <div className="max-h-48 space-y-1.5 overflow-y-auto">

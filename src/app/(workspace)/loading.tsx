@@ -1,6 +1,6 @@
 export default function WorkspaceLoading() {
   return (
-    <div className="space-y-6 animate-pulse">
+    <div className="space-y-6">
       <div className="space-y-2">
         <div className="h-3.5 w-32 rounded bg-subtle" />
         <div className="h-7 w-64 rounded bg-subtle" />

@@ -123,7 +123,7 @@ export function RolesMatrixClient({
           <div className="divide-y divide-border-default">
             {groupedPermissions.map(([moduleName, perms]) => (
               <div key={moduleName} className="px-5 py-4">
-                <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-text-muted">
+                <h3 className="mb-3 text-xs font-medium capitalize text-text-muted">
                   {moduleName}
                 </h3>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">

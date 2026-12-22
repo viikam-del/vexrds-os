@@ -216,7 +216,7 @@ export function ProductDetailClient({
               )}
 
               <div>
-                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-muted">
+                <h4 className="mb-2 text-xs font-medium text-text-muted">
                   Stock &amp; Pricing
                 </h4>
                 <div className="mb-4 grid gap-2 sm:grid-cols-4">
@@ -298,7 +298,7 @@ export function ProductDetailClient({
                   </div>
                 ) : null}
 
-                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-muted">
+                <h4 className="mb-2 text-xs font-medium text-text-muted">
                   Specifications
                 </h4>
                 {specEntries.length === 0 ? (

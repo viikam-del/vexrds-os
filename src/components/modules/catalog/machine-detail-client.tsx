@@ -622,7 +622,7 @@ export function MachineDetailClient({
           <div className="rounded-lg border-2 border-dashed border-slate-300 bg-white p-5 text-slate-900 print:border-solid print:border-slate-900">
             <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2.5">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <p className="text-[11px] font-medium text-text-muted">
                   Authorized Service Asset Tag
                 </p>
                 <p className="text-base font-bold text-slate-900">

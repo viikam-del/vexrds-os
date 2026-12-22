@@ -159,7 +159,7 @@ export default function LoginPage() {
     <React.Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center bg-canvas text-xs text-text-muted">
-          Loading sign-in...
+          Loading sign-in
         </div>
       }
     >

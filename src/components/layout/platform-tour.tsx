@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Compass, ExternalLink, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Compass, ExternalLink, X } from "lucide-react";
 import type { AuthContext } from "@/core/auth/context";
 import { buildPlatformTourSteps } from "@/lib/tour-steps";
 import { Badge } from "@/components/ui/badge";
@@ -201,7 +201,7 @@ export function PlatformTour({ auth }: { auth: AuthContext }) {
       {targetRect ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed rounded-lg ring-2 ring-brand-accent transition-all duration-200"
+          className="pointer-events-none fixed rounded-lg ring-2 ring-brand-accent transition-[transform,opacity] duration-200 ease-out"
           style={{
             top: targetRect.top - 4,
             left: targetRect.left - 4,
@@ -229,17 +229,13 @@ export function PlatformTour({ auth }: { auth: AuthContext }) {
 
       {/* Popover Card */}
       <div
-        className="fixed z-10 rounded-xl border border-border-default bg-surface p-4 shadow-2xl transition-all duration-200 sm:p-5"
+        className="fixed z-10 rounded-xl border border-border-default bg-surface p-4 shadow-2xl transition-[transform,opacity] duration-200 ease-out sm:p-5"
         style={cardStyle}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-brand-accent">
-              {safeIndex === 0 ? (
-                <Sparkles className="h-3.5 w-3.5" />
-              ) : (
-                <Compass className="h-3.5 w-3.5" />
-              )}
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-subtle text-text-secondary">
+              <Compass className="h-4 w-4" strokeWidth={1.5} />
             </span>
             <Badge tone="blue">{currentStep.badge}</Badge>
             <span className="text-[11px] font-medium text-text-muted">
@@ -259,7 +255,7 @@ export function PlatformTour({ auth }: { auth: AuthContext }) {
         {/* Progress Bar */}
         <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-subtle">
           <div
-            className="h-full rounded-full bg-brand-accent transition-all duration-200"
+            className="h-full rounded-full bg-brand-accent transition-opacity duration-200"
             style={{ width: `${progressPct}%` }}
           />
         </div>

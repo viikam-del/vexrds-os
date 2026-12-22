@@ -75,7 +75,7 @@ export function EmployeesDirectoryClient({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter by name, email, code..."
+              placeholder="Filter employees"
               className="pl-9"
             />
           </div>

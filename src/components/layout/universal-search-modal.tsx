@@ -98,7 +98,7 @@ export function UniversalSearchModal({
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search customers, contacts, phone numbers, employees..."
+            placeholder="Search records"
             className="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
           />
           <button
@@ -118,7 +118,7 @@ export function UniversalSearchModal({
             </p>
           ) : loading ? (
             <p className="px-3 py-8 text-center text-xs text-text-muted">
-              Searching...
+              Searching
             </p>
           ) : visibleResults.length === 0 ? (
             <p className="px-3 py-8 text-center text-xs text-text-muted">
@@ -127,7 +127,7 @@ export function UniversalSearchModal({
           ) : (
             Object.entries(grouped).map(([group, items]) => (
               <div key={group} className="mb-3 last:mb-0">
-                <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                <div className="px-3 py-1 text-xs font-medium text-text-muted">
                   {group}
                 </div>
                 <div className="space-y-0.5">

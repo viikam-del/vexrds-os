@@ -10,7 +10,6 @@ import {
   Mic,
   MicOff,
   Send,
-  Sparkles,
   Upload,
 } from "lucide-react";
 import {
@@ -337,7 +336,7 @@ export function AssistantClient({
         actions={
           <div className="flex items-center gap-2">
             <Badge tone={geminiConfigured ? "emerald" : "amber"}>
-              <Sparkles className="mr-1 h-3 w-3" />
+              <Bot className="mr-1 h-3.5 w-3.5" strokeWidth={1.5} />
               {geminiConfigured
                 ? "Gemini 4 Hydrogen Active"
                 : "Local Grounded Mode (set GEMINI_API_KEY for LLM)"}
@@ -564,7 +563,7 @@ export function AssistantClient({
                 ) : null}
 
                 <Button type="submit" size="sm" disabled={extractingCard}>
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Bot className="h-4 w-4" strokeWidth={1.5} />
                   {extractingCard ? "Extracting..." : "Extract Lead Fields"}
                 </Button>
               </form>
@@ -701,7 +700,7 @@ export function AssistantClient({
                 ) : null}
                 <div className="flex flex-wrap gap-2">
                   <Button type="submit" size="sm" disabled={extractingVoice}>
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Bot className="h-4 w-4" strokeWidth={1.5} />
                     {extractingVoice
                       ? "Structuring..."
                       : "Structure into Interaction & Follow-up"}
