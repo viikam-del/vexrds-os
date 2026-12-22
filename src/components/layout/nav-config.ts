@@ -261,12 +261,24 @@ export function getMobileBottomNavItems(
   permissions: readonly PermissionKey[]
 ): NavItem[] {
   const permSet = new Set(permissions);
-  const items: NavItem[] = [
-    { id: "home", label: "Home", href: "/", icon: Home },
-  ];
+  const candidates: NavItem[] = [{ id: "home", label: "Home", href: "/", icon: Home }];
 
-  if (hasPermission(permSet, "calendar", "view")) {
-    items.push({
+  if (hasPermission(permSet, "service", "view")) {
+    candidates.push({
+      id: "service-my-day",
+      label: "Field",
+      href: "/service/my-day",
+      icon: Wrench,
+    });
+  } else if (hasPermission(permSet, "crm", "view")) {
+    candidates.push({
+      id: "crm-pipeline",
+      label: "Pipeline",
+      href: "/crm/pipeline",
+      icon: Kanban,
+    });
+  } else if (hasPermission(permSet, "calendar", "view")) {
+    candidates.push({
       id: "calendar",
       label: "Calendar",
       href: "/calendar",
@@ -275,23 +287,21 @@ export function getMobileBottomNavItems(
   }
 
   if (hasPermission(permSet, "service", "view")) {
-    items.push({
-      id: "service-my-day",
-      label: "Field",
-      href: "/service/my-day",
-      icon: Wrench,
+    candidates.push({
+      id: "service-tickets",
+      label: "Tickets",
+      href: "/service/tickets",
+      icon: ClipboardList,
     });
   } else if (hasPermission(permSet, "crm", "view")) {
-    items.push({
-      id: "crm-pipeline",
-      label: "Pipeline",
-      href: "/crm/pipeline",
-      icon: Kanban,
+    candidates.push({
+      id: "crm-leads",
+      label: "Leads",
+      href: "/crm/leads",
+      icon: UserPlus,
     });
-  }
-
-  if (hasPermission(permSet, "customers", "view")) {
-    items.push({
+  } else if (hasPermission(permSet, "customers", "view")) {
+    candidates.push({
       id: "customers",
       label: "Customers",
       href: "/customers",
@@ -299,21 +309,34 @@ export function getMobileBottomNavItems(
     });
   }
 
-  if (hasPermission(permSet, "tasks", "view")) {
-    items.push({
+  if (hasPermission(permSet, "catalog", "view")) {
+    candidates.push({
+      id: "knowledge-base",
+      label: "KB",
+      href: "/knowledge",
+      icon: BookOpen,
+    });
+  } else if (hasPermission(permSet, "customers", "view")) {
+    candidates.push({
+      id: "customers",
+      label: "Customers",
+      href: "/customers",
+      icon: Building2,
+    });
+  } else if (hasPermission(permSet, "tasks", "view")) {
+    candidates.push({
       id: "tasks",
       label: "Tasks",
       href: "/tasks",
       icon: CheckSquare,
     });
-  } else if (hasPermission(permSet, "service", "view")) {
-    items.push({
-      id: "service-tickets",
-      label: "Tickets",
-      href: "/service/tickets",
-      icon: ClipboardList,
-    });
   }
 
-  return items.slice(0, 5);
+  const deduped: NavItem[] = [];
+  for (const item of candidates) {
+    if (!deduped.some((existing) => existing.id === item.id)) {
+      deduped.push(item);
+    }
+  }
+  return deduped.slice(0, 4);
 }

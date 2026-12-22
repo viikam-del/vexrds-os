@@ -570,20 +570,20 @@ export default async function HomeWorkspacePage() {
               <CardContent className="grid gap-3 text-xs sm:grid-cols-3">
                 <div className="rounded-md border border-border-default bg-canvas p-3">
                   <p className="text-text-muted">Active Team Members</p>
-                  <p className="mt-1 text-lg font-semibold text-text-primary">
+                  <p className="mt-1 text-lg font-semibold tabular-nums text-text-primary">
                     {employeesCountRes.count ?? 0}
                   </p>
                 </div>
                 <div className="rounded-md border border-border-default bg-canvas p-3">
                   <p className="text-text-muted">Pending Approvals</p>
-                  <p className="mt-1 text-lg font-semibold text-amber-700">
+                  <p className="mt-1 text-lg font-semibold tabular-nums text-amber-700">
                     {pendingApprovalsRes.count ?? 0}
                   </p>
                 </div>
                 <div className="rounded-md border border-border-default bg-canvas p-3">
-                  <p className="text-text-muted">Company Events Today</p>
-                  <p className="mt-1 text-lg font-semibold text-text-primary">
-                    {todayEvents.length}
+                  <p className="text-text-muted">Unassigned Tickets</p>
+                  <p className="mt-1 text-lg font-semibold tabular-nums text-text-primary">
+                    {pendingAssignmentTickets.length}
                   </p>
                 </div>
               </CardContent>

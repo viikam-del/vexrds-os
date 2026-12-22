@@ -11,6 +11,7 @@ interface DialogProps {
   description?: string;
   children: React.ReactNode;
   maxWidthClass?: string;
+  hasUnsavedChanges?: boolean;
 }
 
 export function Dialog({
@@ -20,15 +21,27 @@ export function Dialog({
   description,
   children,
   maxWidthClass = "max-w-lg",
+  hasUnsavedChanges = false,
 }: DialogProps) {
+  const attemptClose = React.useCallback(() => {
+    if (
+      hasUnsavedChanges &&
+      typeof window !== "undefined" &&
+      !window.confirm("Discard unsaved changes?")
+    ) {
+      return;
+    }
+    onClose();
+  }, [hasUnsavedChanges, onClose]);
+
   React.useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") attemptClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, attemptClose]);
 
   if (!open) return null;
 
@@ -39,7 +52,7 @@ export function Dialog({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="fixed inset-0" onClick={onClose} />
+      <div className="fixed inset-0" onClick={attemptClose} />
       <div
         className={cn(
           "relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-border-default bg-surface pb-[env(safe-area-inset-bottom)] shadow-lg sm:rounded-xl sm:pb-0",
@@ -55,7 +68,7 @@ export function Dialog({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={attemptClose}
             className="shrink-0 rounded-md p-2 text-text-muted hover:bg-subtle hover:text-text-primary sm:p-1 cursor-pointer"
             aria-label="Close dialog"
           >

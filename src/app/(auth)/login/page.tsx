@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Building2, Lock } from "lucide-react";
+import { AlertCircle, Building2, Eye, EyeOff, Lock } from "lucide-react";
 import { createBrowserSupabaseClient } from "@/core/db/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ function LoginForm() {
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [showPassword, setShowPassword] = React.useState(false);
   const [statusLabel, setStatusLabel] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const loading = statusLabel !== null;
@@ -77,7 +78,7 @@ function LoginForm() {
               Company OS
             </h1>
             <p className="text-xs text-text-secondary">
-              Sign in to your team workspace
+              Industrial printing &amp; field operations
             </p>
           </div>
         </div>
@@ -128,15 +129,30 @@ function LoginForm() {
             >
               Password
             </label>
-            <Input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-            />
+            <div className="relative">
+              <Input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter password"
+                className="pr-12"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded text-text-muted hover:bg-subtle hover:text-text-primary cursor-pointer sm:right-1 sm:h-7 sm:w-7"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
 
           <Button type="submit" className="w-full" disabled={loading}>
@@ -145,7 +161,7 @@ function LoginForm() {
           </Button>
         </form>
 
-        <p className="mt-5 text-center text-[11px] text-text-muted">
+        <p className="mt-5 text-center text-xs text-text-muted">
           Access is invite-only. Contact your administrator if you need an
           employee account.
         </p>

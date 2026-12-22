@@ -45,6 +45,7 @@ import {
   createCustomerShareLinkAction,
   updateVisitFieldAction,
 } from "@/modules/service/actions";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -227,8 +228,20 @@ export function EngineerWorkspaceClient({
     };
   }, [refreshOfflineCount, syncOfflineQueue]);
 
-  const activeVisits = visits.filter(
-    (v) => v.visit_status !== "completed" && v.visit_status !== "cancelled"
+  const [showCompleted, setShowCompleted] = React.useState(false);
+  const [visitDirty, setVisitDirty] = React.useState(false);
+
+  const activeVisits = [...visits]
+    .filter(
+      (v) => v.visit_status !== "completed" && v.visit_status !== "cancelled"
+    )
+    .sort(
+      (a, b) =>
+        new Date(a.scheduled_start_at).getTime() -
+        new Date(b.scheduled_start_at).getTime()
+    );
+  const completedVisits = visits.filter(
+    (v) => v.visit_status === "completed" || v.visit_status === "cancelled"
   );
   const pendingReports = visits.filter(
     (v) => v.visit_status === "completed" && v.reports.length === 0
@@ -240,7 +253,61 @@ export function EngineerWorkspaceClient({
   });
 
   const selectedVisit =
-    visits.find((v) => v.id === selectedVisitId) ?? activeVisits[0] ?? null;
+    visits.find((v) => v.id === selectedVisitId) ?? activeVisits[0] ?? visits[0] ?? null;
+
+  function handleSelectVisit(nextId: string) {
+    if (nextId === selectedVisit?.id) return;
+    if (
+      visitDirty &&
+      typeof window !== "undefined" &&
+      !window.confirm("You have unsaved field notes on this visit. Switch visits anyway?")
+    ) {
+      return;
+    }
+    setVisitDirty(false);
+    setSelectedVisitId(nextId);
+  }
+
+  function renderVisitSelectorButton(v: ServiceVisitView) {
+    const selected = selectedVisit?.id === v.id;
+    const city = v.ticket?.location?.city;
+    const machineText =
+      v.ticket?.machine?.model_name ??
+      v.ticket?.machine_serial_snapshot ??
+      null;
+    const priority = v.ticket?.priority;
+
+    return (
+      <button
+        key={v.id}
+        type="button"
+        onClick={() => handleSelectVisit(v.id)}
+        className={`w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
+          selected
+            ? "border-brand-accent bg-blue-50/60"
+            : "border-border-default bg-surface hover:bg-subtle/60"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-xs font-semibold text-text-primary">
+            {v.ticket?.ticket_number} · Visit #{v.visit_number}
+          </span>
+          <StatusBadge status={v.visit_status} />
+        </div>
+        <p className="mt-1 text-sm font-medium text-text-primary">
+          {v.ticket?.customer?.business_name}
+        </p>
+        <p className="mt-0.5 text-xs text-text-secondary">
+          {[priority ? priority.toUpperCase() : null, city, machineText]
+            .filter(Boolean)
+            .join(" · ") || formatDateTime(v.scheduled_start_at)}
+        </p>
+        <p className="mt-0.5 text-[11px] text-text-muted">
+          {formatDateTime(v.scheduled_start_at)}
+        </p>
+      </button>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -266,32 +333,32 @@ export function EngineerWorkspaceClient({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Card>
           <CardContent className="p-3.5">
-            <p className="text-[11px] text-text-muted">Active Calls</p>
-            <p className="mt-1 text-xl font-semibold text-text-primary">
+            <p className="text-xs text-text-muted">Active Calls</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
               {activeVisits.length}
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-3.5">
-            <p className="text-[11px] text-text-muted">Pending Reports</p>
-            <p className="mt-1 text-xl font-semibold text-amber-700">
+            <p className="text-xs text-text-muted">Pending Reports</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums text-amber-700">
               {pendingReports.length}
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-3.5">
-            <p className="text-[11px] text-text-muted">Revisits</p>
-            <p className="mt-1 text-xl font-semibold text-text-primary">
+            <p className="text-xs text-text-muted">Revisits</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
               {revisits.length}
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-3.5">
-            <p className="text-[11px] text-text-muted">Escalated</p>
-            <p className="mt-1 text-xl font-semibold text-red-600">
+            <p className="text-xs text-text-muted">Escalated</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums text-red-600">
               {escalatedTickets.length}
             </p>
           </CardContent>
@@ -299,54 +366,47 @@ export function EngineerWorkspaceClient({
       </div>
 
       <div className="grid gap-6 lg:grid-cols-5">
-        {/* Left 2 cols: Assigned Visits & Sales Technical Meetings */}
-        <div className="space-y-4 lg:col-span-2">
+        {/* Left 2 cols on Desktop (Below active execution card on mobile) */}
+        <div className="order-last space-y-4 lg:order-first lg:col-span-2">
           <Card>
             <CardHeader>
-              <CardTitle>Assigned Service Visits ({visits.length})</CardTitle>
+              <CardTitle>Active Service Visits ({activeVisits.length})</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2.5">
-              {visits.length === 0 ? (
-                <p className="py-6 text-center text-xs text-text-muted">
-                  No service visits assigned to you yet.
+              {activeVisits.length === 0 ? (
+                <p className="py-5 text-center text-xs text-text-muted">
+                  No active visits queued right now.
                 </p>
               ) : (
-                visits.map((v) => {
-                  const selected = selectedVisit?.id === v.id;
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => setSelectedVisitId(v.id)}
-                      className={`w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer ${
-                        selected
-                          ? "border-brand-accent bg-blue-50/60"
-                          : "border-border-default bg-surface hover:bg-subtle/60"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold text-text-primary">
-                          {v.ticket?.ticket_number} · Visit #{v.visit_number}
-                        </span>
-                        <StatusBadge status={v.visit_status} />
-                      </div>
-                      <p className="mt-1 text-sm font-medium text-text-primary">
-                        {v.ticket?.customer?.business_name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-text-secondary">
-                        {formatDateTime(v.scheduled_start_at)}
-                      </p>
-                    </button>
-                  );
-                })
+                activeVisits.map(renderVisitSelectorButton)
               )}
+
+              {completedVisits.length > 0 ? (
+                <div className="border-t border-border-default pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowCompleted((s) => !s)}
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium text-text-secondary hover:bg-subtle cursor-pointer"
+                  >
+                    <span>
+                      Completed History ({completedVisits.length})
+                    </span>
+                    <span>{showCompleted ? "Hide" : "Show"}</span>
+                  </button>
+                  {showCompleted ? (
+                    <div className="mt-2 space-y-2">
+                      {completedVisits.map(renderVisitSelectorButton)}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 
           {events.filter((e) => e.module_source !== "service").length > 0 ? (
             <Card>
               <CardHeader>
-                <CardTitle>Invited Sales Demos & Meetings</CardTitle>
+                <CardTitle>Invited Sales Demos &amp; Meetings</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-xs">
                 {events
@@ -369,16 +429,21 @@ export function EngineerWorkspaceClient({
           ) : null}
         </div>
 
-        {/* Right 3 cols: Touch-Friendly Field Execution Panel */}
-        <div className="lg:col-span-3">
+        {/* Right 3 cols on Desktop (First on mobile for single-thumb execution) */}
+        <div className="order-first lg:order-last lg:col-span-3">
           {selectedVisit ? (
             <VisitExecutionCard
               key={selectedVisit.id}
               visit={selectedVisit}
               catalogParts={catalogParts}
               compatMap={compatMap}
-              onSaved={() => router.refresh()}
+              onDirtyChange={setVisitDirty}
+              onSaved={() => {
+                setVisitDirty(false);
+                router.refresh();
+              }}
               onQueuedOffline={() => {
+                setVisitDirty(false);
                 void refreshOfflineCount();
               }}
             />
@@ -399,12 +464,14 @@ function VisitExecutionCard({
   visit,
   catalogParts,
   compatMap,
+  onDirtyChange,
   onSaved,
   onQueuedOffline,
 }: {
   visit: ServiceVisitView;
   catalogParts: ProductListItem[];
   compatMap: Record<string, string[]>;
+  onDirtyChange: (dirty: boolean) => void;
   onSaved: () => void;
   onQueuedOffline: () => void;
 }) {
@@ -440,14 +507,22 @@ function VisitExecutionCard({
   const [signatureDataUrl, setSignatureDataUrl] = React.useState(
     visit.customer_signature_data_url ?? ""
   );
+  const [editingSignature, setEditingSignature] = React.useState(
+    !visit.customer_signature_data_url
+  );
 
   const [selectedProductId, setSelectedProductId] = React.useState("");
   const [partName, setPartName] = React.useState("");
   const [partNumber, setPartNumber] = React.useState("");
   const [partQty, setPartQty] = React.useState("1");
+  const [partUnit, setPartUnit] = React.useState("pcs");
 
   const [saving, setSaving] = React.useState(false);
   const [uploadingPhoto, setUploadingPhoto] = React.useState(false);
+  const [uploadedPhotoNames, setUploadedPhotoNames] = React.useState<string[]>([]);
+  const [confirmTransition, setConfirmTransition] = React.useState<
+    "escalated" | "completed" | null
+  >(null);
   const [sharingLink, setSharingLink] = React.useState(false);
   const [shareResult, setShareResult] = React.useState<{
     shareUrl: string;
@@ -516,6 +591,7 @@ function VisitExecutionCard({
     const canvas = sigCanvasRef.current;
     if (!canvas) return;
     setSignatureDataUrl(canvas.toDataURL("image/png"));
+    onDirtyChange(true);
   }
 
   function clearSignature() {
@@ -525,6 +601,8 @@ function VisitExecutionCard({
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
     }
     setSignatureDataUrl("");
+    setEditingSignature(true);
+    onDirtyChange(true);
   }
 
   async function saveVisitState(nextStatus: ServiceVisitView["visit_status"]) {
@@ -556,6 +634,7 @@ function VisitExecutionCard({
           savedAt: new Date().toISOString(),
         });
         onQueuedOffline();
+        onDirtyChange(false);
         setMessage("Offline detected — visit update saved locally for sync.");
         toast({
           tone: "info",
@@ -575,6 +654,10 @@ function VisitExecutionCard({
         });
         return;
       }
+      if (signatureDataUrl) {
+        setEditingSignature(false);
+      }
+      onDirtyChange(false);
       const label = nextStatus.replace(/_/g, " ");
       setMessage(`Saved (${label}).`);
       toast({
@@ -588,6 +671,7 @@ function VisitExecutionCard({
         savedAt: new Date().toISOString(),
       });
       onQueuedOffline();
+      onDirtyChange(false);
       setMessage("Connection unstable — saved offline for automatic retry.");
       toast({
         tone: "info",
@@ -625,6 +709,7 @@ function VisitExecutionCard({
       setPartName("");
       setPartNumber("");
       setPartQty("1");
+      setPartUnit("pcs");
       onQueuedOffline();
       setMessage(reason);
       toast({
@@ -647,6 +732,7 @@ function VisitExecutionCard({
         setPartName("");
         setPartNumber("");
         setPartQty("1");
+        setPartUnit("pcs");
         const msg = hadProduct
           ? "Part logged and deducted from catalog stock."
           : "Part logged to service visit.";
@@ -682,6 +768,7 @@ function VisitExecutionCard({
           blob: file,
           queuedAt: new Date().toISOString(),
         });
+        setUploadedPhotoNames((prev) => [...prev, `${file.name} (queued)`]);
         onQueuedOffline();
         setMessage("Offline detected — photo queued in IndexedDB for auto-upload.");
         return;
@@ -694,7 +781,13 @@ function VisitExecutionCard({
         sizeBytes: file.size,
         body: file,
       });
+      setUploadedPhotoNames((prev) => [...prev, file.name]);
       setMessage("Site photo uploaded to service visit.");
+      toast({
+        tone: "success",
+        title: "Site photo uploaded",
+        description: file.name,
+      });
       onSaved();
     } catch {
       await enqueueOfflinePhoto({
@@ -707,6 +800,7 @@ function VisitExecutionCard({
         blob: file,
         queuedAt: new Date().toISOString(),
       });
+      setUploadedPhotoNames((prev) => [...prev, `${file.name} (queued)`]);
       onQueuedOffline();
       setMessage("Upload failed — photo saved in IndexedDB offline queue.");
     } finally {
@@ -812,45 +906,75 @@ function VisitExecutionCard({
           </div>
         </div>
 
-        {/* Touch-Friendly Step Progression Buttons */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Button
-            size="lg"
-            variant={effectiveStatus === "accepted" ? "accent" : "secondary"}
-            disabled={saving}
-            onClick={() => saveVisitState("accepted")}
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            Accept
-          </Button>
-          <Button
-            size="lg"
-            variant={effectiveStatus === "en_route" ? "accent" : "secondary"}
-            disabled={saving}
-            onClick={() => saveVisitState("en_route")}
-          >
-            <Navigation className="h-4 w-4" />
-            Start Travel
-          </Button>
-          <Button
-            size="lg"
-            variant={effectiveStatus === "arrived" ? "accent" : "secondary"}
-            disabled={saving}
-            onClick={() => saveVisitState("arrived")}
-          >
-            <MapPin className="h-4 w-4" />
-            Arrived
-          </Button>
-          <Button
-            size="lg"
-            variant={effectiveStatus === "in_progress" ? "accent" : "secondary"}
-            disabled={saving}
-            onClick={() => saveVisitState("in_progress")}
-          >
-            <Play className="h-4 w-4" />
-            Start Service
-          </Button>
-        </div>
+        {/* Touch-Friendly Step Progression Buttons (next logical step highlighted) */}
+        {(() => {
+          const nextStep: ServiceVisitView["visit_status"] =
+            effectiveStatus === "scheduled"
+              ? "accepted"
+              : effectiveStatus === "accepted"
+                ? "en_route"
+                : effectiveStatus === "en_route"
+                  ? "arrived"
+                  : "in_progress";
+          const stepOrder: Array<{
+            status: ServiceVisitView["visit_status"];
+            label: string;
+            icon: React.ReactNode;
+          }> = [
+            {
+              status: "accepted",
+              label: "Accept",
+              icon: <CheckCircle2 className="h-4 w-4" />,
+            },
+            {
+              status: "en_route",
+              label: "Start Travel",
+              icon: <Navigation className="h-4 w-4" />,
+            },
+            {
+              status: "arrived",
+              label: "Arrived",
+              icon: <MapPin className="h-4 w-4" />,
+            },
+            {
+              status: "in_progress",
+              label: "Start Service",
+              icon: <Play className="h-4 w-4" />,
+            },
+          ];
+          const currentIdx = stepOrder.findIndex(
+            (s) => s.status === effectiveStatus
+          );
+
+          return (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {stepOrder.map((step, idx) => {
+                const isNext = step.status === nextStep && effectiveStatus !== "in_progress";
+                const isCurrent = step.status === effectiveStatus;
+                const isDone = currentIdx > idx || effectiveStatus === "completed";
+                return (
+                  <Button
+                    key={step.status}
+                    size="lg"
+                    variant={
+                      isNext && effectiveStatus !== "completed"
+                        ? "accent"
+                        : isCurrent
+                          ? "primary"
+                          : "secondary"
+                    }
+                    className={isDone && !isCurrent ? "opacity-75" : undefined}
+                    disabled={saving}
+                    onClick={() => saveVisitState(step.status)}
+                  >
+                    {step.icon}
+                    {step.label}
+                  </Button>
+                );
+              })}
+            </div>
+          );
+        })()}
 
         {/* Technical Documentation Form */}
         <div className="space-y-3">
@@ -859,8 +983,11 @@ function VisitExecutionCard({
             <Textarea
               rows={2}
               value={diagnosis}
-              onChange={(e) => setDiagnosis(e.target.value)}
-              placeholder="Root cause identified (e.g., clogged damper, carriage belt tension)..."
+              onChange={(e) => {
+                setDiagnosis(e.target.value);
+                onDirtyChange(true);
+              }}
+              placeholder="Root cause identified (e.g., clogged damper, carriage belt tension)"
             />
           </div>
           <div>
@@ -870,8 +997,11 @@ function VisitExecutionCard({
             <Textarea
               rows={2}
               value={technicalFindings}
-              onChange={(e) => setTechnicalFindings(e.target.value)}
-              placeholder="Voltage readings, nozzle check status, error logs..."
+              onChange={(e) => {
+                setTechnicalFindings(e.target.value);
+                onDirtyChange(true);
+              }}
+              placeholder="Voltage readings, nozzle check status, error logs"
             />
           </div>
           <div>
@@ -881,8 +1011,11 @@ function VisitExecutionCard({
             <Textarea
               rows={2}
               value={workPerformed}
-              onChange={(e) => setWorkPerformed(e.target.value)}
-              placeholder="Actions completed on-site..."
+              onChange={(e) => {
+                setWorkPerformed(e.target.value);
+                onDirtyChange(true);
+              }}
+              placeholder="Actions completed on-site"
             />
           </div>
           <div>
@@ -891,8 +1024,11 @@ function VisitExecutionCard({
             </label>
             <Input
               value={engineerNotes}
-              onChange={(e) => setEngineerNotes(e.target.value)}
-              placeholder="Follow-up recommendations..."
+              onChange={(e) => {
+                setEngineerNotes(e.target.value);
+                onDirtyChange(true);
+              }}
+              placeholder="Follow-up recommendations"
             />
           </div>
         </div>
@@ -929,11 +1065,14 @@ function VisitExecutionCard({
                   if (found) {
                     setPartName(found.name);
                     setPartNumber(found.sku);
+                    setPartUnit(found.unit_of_measure || "pcs");
+                  } else {
+                    setPartUnit("pcs");
                   }
                 }}
               >
                 <option value="">
-                  Pick from catalog stock (auto-deducts inventory) or enter manually...
+                  Pick from catalog stock (auto-deducts inventory) or enter manually
                 </option>
                 {sortedCatalogParts.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -943,9 +1082,9 @@ function VisitExecutionCard({
                 ))}
               </Select>
             ) : null}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Input
-                className="flex-1"
+                className="min-w-44 flex-1"
                 value={partName}
                 onChange={(e) => {
                   setPartName(e.target.value);
@@ -959,14 +1098,17 @@ function VisitExecutionCard({
                 onChange={(e) => setPartNumber(e.target.value)}
                 placeholder="SKU"
               />
-              <Input
-                className="w-20"
-                type="number"
-                min="0.5"
-                step="0.5"
-                value={partQty}
-                onChange={(e) => setPartQty(e.target.value)}
-              />
+              <div className="flex items-center gap-1.5">
+                <Input
+                  className="w-20"
+                  type="number"
+                  min="0.5"
+                  step="0.5"
+                  value={partQty}
+                  onChange={(e) => setPartQty(e.target.value)}
+                />
+                <span className="text-xs text-text-muted">{partUnit}</span>
+              </div>
               <Button type="submit" size="sm" variant="secondary">
                 <Plus className="h-3.5 w-3.5" />
                 Add
@@ -976,43 +1118,50 @@ function VisitExecutionCard({
         </div>
 
         {/* Camera Upload, PDF Report & External Share */}
-        <div className="grid gap-2.5 sm:grid-cols-3">
-          <div>
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={handlePhotoUpload}
-            />
+        <div className="space-y-2">
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <div>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={handlePhotoUpload}
+              />
+              <Button
+                variant="secondary"
+                className="w-full"
+                disabled={uploadingPhoto}
+                onClick={() => photoInputRef.current?.click()}
+              >
+                <Camera className="h-4 w-4" />
+                {uploadingPhoto ? "Uploading..." : "Site Photo"}
+              </Button>
+            </div>
+            <a
+              href={`/api/service/reports/${visit.id}/pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-border-default bg-surface px-3 text-sm font-medium text-text-primary hover:bg-subtle sm:h-9"
+            >
+              <FileDown className="h-4 w-4" />
+              Service PDF
+            </a>
             <Button
               variant="secondary"
-              className="w-full"
-              disabled={uploadingPhoto}
-              onClick={() => photoInputRef.current?.click()}
+              disabled={sharingLink}
+              onClick={handleCreateShareLink}
             >
-              <Camera className="h-4 w-4" />
-              {uploadingPhoto ? "Uploading..." : "Site Photo"}
+              <Share2 className="h-4 w-4" />
+              {sharingLink ? "Creating..." : "Share Link"}
             </Button>
           </div>
-          <a
-            href={`/api/service/reports/${visit.id}/pdf`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border-default bg-surface px-3 text-sm font-medium text-text-primary hover:bg-subtle"
-          >
-            <FileDown className="h-4 w-4" />
-            Service PDF
-          </a>
-          <Button
-            variant="secondary"
-            disabled={sharingLink}
-            onClick={handleCreateShareLink}
-          >
-            <Share2 className="h-4 w-4" />
-            {sharingLink ? "Creating..." : "Share Link"}
-          </Button>
+          {uploadedPhotoNames.length > 0 ? (
+            <p className="text-xs text-text-secondary">
+              Attached this session: {uploadedPhotoNames.join(", ")}
+            </p>
+          ) : null}
         </div>
 
         {shareResult ? (
@@ -1034,7 +1183,7 @@ function VisitExecutionCard({
                 href={shareResult.whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-600 px-3 text-xs font-medium text-white hover:bg-emerald-700"
+                className="inline-flex h-11 items-center gap-1.5 rounded-md bg-emerald-600 px-3 text-xs font-medium text-white hover:bg-emerald-700 sm:h-8"
               >
                 <MessageCircle className="h-3.5 w-3.5" />
                 WhatsApp
@@ -1043,17 +1192,23 @@ function VisitExecutionCard({
           </div>
         ) : null}
 
-        {/* Customer Sign-Off + Digital Signature Canvas */}
+        {/* Customer Sign-Off + Digital Signature Canvas / Saved Preview */}
         <div className="space-y-3 rounded-lg border border-border-default bg-canvas p-3.5 text-xs">
           <div className="grid gap-2 sm:grid-cols-2">
             <Input
               value={customerAcknowledgedBy}
-              onChange={(e) => setCustomerAcknowledgedBy(e.target.value)}
+              onChange={(e) => {
+                setCustomerAcknowledgedBy(e.target.value);
+                onDirtyChange(true);
+              }}
               placeholder="Customer representative name"
             />
             <Input
               value={customerFeedback}
-              onChange={(e) => setCustomerFeedback(e.target.value)}
+              onChange={(e) => {
+                setCustomerFeedback(e.target.value);
+                onDirtyChange(true);
+              }}
               placeholder="Customer feedback / remarks"
             />
           </div>
@@ -1066,24 +1221,35 @@ function VisitExecutionCard({
               <button
                 type="button"
                 onClick={clearSignature}
-                className="inline-flex items-center gap-1 text-[11px] text-text-muted hover:text-text-primary cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-primary cursor-pointer"
               >
-                <Eraser className="h-3 w-3" />
-                Clear
+                <Eraser className="h-3.5 w-3.5" />
+                {editingSignature ? "Clear" : "Re-sign"}
               </button>
             </div>
-            <canvas
-              ref={sigCanvasRef}
-              width={480}
-              height={130}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerLeave={handlePointerUp}
-              className="h-28 w-full touch-none rounded-md border border-dashed border-border-default bg-white cursor-crosshair"
-            />
+            {!editingSignature && signatureDataUrl ? (
+              <div className="flex h-28 items-center justify-center rounded-md border border-border-default bg-white p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={signatureDataUrl}
+                  alt="Saved customer signature"
+                  className="max-h-24 w-auto object-contain"
+                />
+              </div>
+            ) : (
+              <canvas
+                ref={sigCanvasRef}
+                width={480}
+                height={130}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerLeave={handlePointerUp}
+                className="h-28 w-full touch-none rounded-md border border-dashed border-border-default bg-white cursor-crosshair"
+              />
+            )}
             {signatureDataUrl ? (
-              <p className="mt-1 text-[11px] text-emerald-700">
+              <p className="mt-1 text-xs text-emerald-700">
                 Signature captured and ready to embed in PDF Service Report.
               </p>
             ) : null}
@@ -1093,7 +1259,10 @@ function VisitExecutionCard({
             <input
               type="checkbox"
               checked={customerConfirmed}
-              onChange={(e) => setCustomerConfirmed(e.target.checked)}
+              onChange={(e) => {
+                setCustomerConfirmed(e.target.checked);
+                onDirtyChange(true);
+              }}
             />
             Customer confirmed service completion on-site
           </label>
@@ -1118,7 +1287,7 @@ function VisitExecutionCard({
           <Button
             variant="danger"
             disabled={saving}
-            onClick={() => saveVisitState("escalated")}
+            onClick={() => setConfirmTransition("escalated")}
           >
             <AlertTriangle className="h-3.5 w-3.5" />
             Escalate
@@ -1126,11 +1295,49 @@ function VisitExecutionCard({
           <Button
             variant="accent"
             disabled={saving}
-            onClick={() => saveVisitState("completed")}
+            onClick={() => setConfirmTransition("completed")}
           >
             Mark Resolved
           </Button>
         </div>
+
+        <ConfirmDialog
+          open={confirmTransition === "escalated"}
+          onClose={() => setConfirmTransition(null)}
+          title="Escalate Service Visit?"
+          description={
+            !diagnosis.trim() && !engineerNotes.trim()
+              ? "Diagnosis and Engineer Notes are currently empty. Escalating flags this ticket for Head Engineer review."
+              : "This marks the visit and ticket as escalated for Head Engineer intervention."
+          }
+          confirmLabel="Confirm Escalation"
+          destructive
+          loading={saving}
+          onConfirm={async () => {
+            setConfirmTransition(null);
+            await saveVisitState("escalated");
+          }}
+        />
+
+        <ConfirmDialog
+          open={confirmTransition === "completed"}
+          onClose={() => setConfirmTransition(null)}
+          title="Mark Visit Resolved?"
+          description={
+            !diagnosis.trim() || !workPerformed.trim()
+              ? "Diagnosis or Work Performed is still blank. Confirm only if service documentation is complete."
+              : !customerConfirmed && !signatureDataUrl
+                ? "Customer on-site confirmation/signature has not been recorded yet. Confirm resolving this visit anyway?"
+                : "This marks the service visit completed and closes active field work."
+          }
+          confirmLabel="Confirm & Resolve"
+          destructive={false}
+          loading={saving}
+          onConfirm={async () => {
+            setConfirmTransition(null);
+            await saveVisitState("completed");
+          }}
+        />
       </CardContent>
     </Card>
   );

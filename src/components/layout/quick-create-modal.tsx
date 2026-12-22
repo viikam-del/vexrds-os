@@ -53,7 +53,7 @@ export function QuickCreateModal({
   onClose: () => void;
 }) {
   const [options, setOptions] = React.useState<QuickCreateOptions | null>(null);
-  const [loadingOpts, setLoadingOpts] = React.useState(false);
+  const [optsError, setOptsError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!mode || options) return;
@@ -61,11 +61,16 @@ export function QuickCreateModal({
     fetch("/api/quick-create-options")
       .then((r) => (r.ok ? r.json() : null))
       .then((data: QuickCreateOptions | null) => {
-        if (active && data) setOptions(data);
+        if (!active) return;
+        if (data) {
+          setOptions(data);
+          setOptsError(null);
+        } else {
+          setOptsError("Could not load customers and team options.");
+        }
       })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingOpts(false);
+      .catch(() => {
+        if (active) setOptsError("Network error loading quick-create options.");
       });
     return () => {
       active = false;
@@ -80,7 +85,8 @@ export function QuickCreateModal({
       mode={mode}
       currentEmployeeId={currentEmployeeId}
       options={options}
-      loadingOpts={loadingOpts && !options}
+      loadingOpts={!options && !optsError}
+      optsError={optsError}
       onClose={onClose}
     />
   );
@@ -91,12 +97,14 @@ function QuickCreateFormDialog({
   currentEmployeeId,
   options,
   loadingOpts,
+  optsError,
   onClose,
 }: {
   mode: Exclude<QuickCreateMode, null>;
   currentEmployeeId: string;
   options: QuickCreateOptions | null;
   loadingOpts: boolean;
+  optsError: string | null;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -205,6 +213,11 @@ function QuickCreateFormDialog({
       maxWidthClass="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-3">
+        {optsError ? (
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {optsError}
+          </div>
+        ) : null}
         {error ? (
           <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {error}

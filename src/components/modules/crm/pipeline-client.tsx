@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
@@ -234,36 +235,63 @@ export function PipelineClient({
               </div>
 
               <div className="flex-1 space-y-2.5 p-2.5 min-h-[260px]">
-                {cards.map((opp) => (
-                  <div
-                    key={opp.id}
-                    draggable={canEdit || opp.owner_id === currentEmployeeId}
-                    onDragStart={() => setDraggedOppId(opp.id)}
-                    onClick={() => setSelectedOpp(opp)}
-                    className="rounded-md border border-border-default bg-surface p-3 text-xs shadow-2xs transition-colors hover:border-border-strong cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="font-semibold text-text-primary leading-snug">
-                        {opp.title}
-                      </p>
-                      <span className="font-mono text-[11px] text-text-muted shrink-0">
-                        {currency} {formatNumber(opp.estimated_value)}
-                      </span>
-                    </div>
-                    {opp.customer ? (
-                      <p className="mt-1 truncate text-text-secondary">
-                        {opp.customer.business_name}
-                      </p>
-                    ) : null}
-                    {opp.next_action ? (
-                      <p className="mt-2 rounded bg-canvas px-2 py-1 text-[11px] text-text-secondary">
-                        Next: {opp.next_action}
-                      </p>
-                    ) : null}
-                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-text-muted">
-                      <span>{opp.owner?.full_name}</span>
-                      <span className="font-mono">{opp.opportunity_code}</span>
-                    </div>
+                {cards.map((opp) => {
+                  const priorityDot =
+                    opp.priority === "urgent"
+                      ? "bg-red-500"
+                      : opp.priority === "high"
+                        ? "bg-amber-500"
+                        : opp.priority === "low"
+                          ? "bg-slate-400"
+                          : "bg-blue-500";
+                  return (
+                    <div
+                      key={opp.id}
+                      draggable={canEdit || opp.owner_id === currentEmployeeId}
+                      onDragStart={() => setDraggedOppId(opp.id)}
+                      onClick={() => setSelectedOpp(opp)}
+                      className="rounded-md border border-border-default bg-surface p-3 text-xs shadow-2xs transition-colors hover:border-border-strong cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-start gap-1.5">
+                          <span
+                            title={`Priority: ${opp.priority}`}
+                            className={`mt-1 h-2 w-2 shrink-0 rounded-full ${priorityDot}`}
+                          />
+                          <p className="font-semibold text-text-primary leading-snug">
+                            {opp.title}
+                          </p>
+                        </div>
+                        <span className="font-mono text-[11px] tabular-nums text-text-muted shrink-0">
+                          {currency} {formatNumber(opp.estimated_value)}
+                        </span>
+                      </div>
+                      {opp.customer ? (
+                        <p className="mt-1 truncate text-text-secondary">
+                          {opp.customer.business_name}
+                        </p>
+                      ) : null}
+                      {opp.next_action ? (
+                        <p className="mt-2 rounded bg-canvas px-2 py-1 text-[11px] text-text-secondary">
+                          Next: {opp.next_action}
+                        </p>
+                      ) : null}
+                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-text-muted">
+                        <span className="truncate">{opp.owner?.full_name}</span>
+                        <span className="shrink-0 font-mono">
+                          {opp.opportunity_code}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-text-muted">
+                        <span className="capitalize">
+                          {opp.priority} priority
+                        </span>
+                        <span className="font-mono tabular-nums">
+                          {opp.expected_close_date
+                            ? `Close ${opp.expected_close_date}`
+                            : opp.updated_at.slice(0, 10)}
+                        </span>
+                      </div>
                     {canEdit || opp.owner_id === currentEmployeeId ? (
                       <div
                         className="mt-2 border-t border-border-default pt-2 lg:hidden"
@@ -273,7 +301,7 @@ export function PipelineClient({
                           aria-label={`Move stage for ${opp.title}`}
                           value={opp.stage_code}
                           onChange={(e) => handleStageMove(opp, e.target.value)}
-                          className="h-9 w-full rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
+                          className="h-11 w-full rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
                         >
                           {stages.map((st) => (
                             <option key={st.id} value={st.code}>
@@ -283,8 +311,9 @@ export function PipelineClient({
                         </select>
                       </div>
                     ) : null}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           );
@@ -601,13 +630,19 @@ function OpportunityDetailDialog({
     ticketNumber: string;
   } | null>(null);
 
+  const router = useRouter();
   const { toast } = useToast();
+  const [detailTab, setDetailTab] = React.useState<
+    "deal" | "quotes" | "activity" | "handoff"
+  >("deal");
   const [scheduleOpen, setScheduleOpen] = React.useState(false);
   const [interactions, setInteractions] = React.useState<InteractionView[]>([]);
   const [attachments, setAttachments] = React.useState<
     Array<AttachmentRow & { signedUrl: string | null }>
   >([]);
   const [quotes, setQuotes] = React.useState<SalesQuoteView[]>([]);
+  const [recordsLoading, setRecordsLoading] = React.useState(true);
+  const [recordsError, setRecordsError] = React.useState<string | null>(null);
   const [quoteOpen, setQuoteOpen] = React.useState(false);
   const [quoteTitle, setQuoteTitle] = React.useState(`${opp.title} — Proforma`);
   const [quoteValidUntil, setQuoteValidUntil] = React.useState("");
@@ -629,12 +664,12 @@ function OpportunityDetailDialog({
     }>
   >(() => [
     {
-      productId: catalogProducts[0]?.id ?? "",
-      itemName: catalogProducts[0]?.name ?? opp.title,
-      skuSnapshot: catalogProducts[0]?.sku ?? "",
+      productId: "",
+      itemName: "",
+      skuSnapshot: "",
       description: "",
       quantity: "1",
-      unitPrice: String(catalogProducts[0]?.unit_price ?? opp.estimated_value ?? 0),
+      unitPrice: "0",
       discountPct: "0",
     },
   ]);
@@ -649,18 +684,48 @@ function OpportunityDetailDialog({
   React.useEffect(() => {
     let active = true;
     fetch(`/api/crm/records?entityType=opportunity&entityId=${opp.id}`)
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then((data) => {
         if (!active || !data) return;
         setInteractions(data.interactions ?? []);
         setAttachments(data.attachments ?? []);
         setQuotes(data.quotes ?? []);
+        setRecordsError(null);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!active) return;
+        setRecordsError(
+          err instanceof Error
+            ? err.message
+            : "Could not load deal activity and quotations."
+        );
+      })
+      .finally(() => {
+        if (active) setRecordsLoading(false);
+      });
     return () => {
       active = false;
     };
   }, [opp.id]);
+
+  const hasUnsavedChanges =
+    stageCode !== opp.stage_code ||
+    estimatedValue !== String(opp.estimated_value) ||
+    ownerId !== opp.owner_id ||
+    nextAction !== (opp.next_action ?? "") ||
+    noFurtherReason !== (opp.no_further_action_reason ?? "") ||
+    supporterIds.join(",") !==
+      opp.supporters
+        .map((s) => s.employee?.id)
+        .filter(Boolean)
+        .join(",") ||
+    Boolean(intSummary.trim()) ||
+    Boolean(followTitle.trim()) ||
+    quoteOpen ||
+    handoffOpen;
 
   const liveQuoteTotals = React.useMemo(
     () =>
@@ -679,12 +744,15 @@ function OpportunityDetailDialog({
     const fresh = await fetch(
       `/api/crm/records?entityType=opportunity&entityId=${opp.id}`
     );
-    if (fresh.ok) {
-      const d = await fresh.json();
-      setInteractions(d.interactions ?? []);
-      setAttachments(d.attachments ?? []);
-      setQuotes(d.quotes ?? []);
+    if (!fresh.ok) {
+      setRecordsError(`HTTP ${fresh.status}`);
+      return;
     }
+    const d = await fresh.json();
+    setInteractions(d.interactions ?? []);
+    setAttachments(d.attachments ?? []);
+    setQuotes(d.quotes ?? []);
+    setRecordsError(null);
   }
 
   async function handleCreateQuote(e: React.FormEvent) {
@@ -720,6 +788,7 @@ function OpportunityDetailDialog({
     }
     setQuoteOpen(false);
     await refreshOppRecords();
+    router.refresh();
   }
 
   async function handleQuoteStatus(
@@ -733,6 +802,7 @@ function OpportunityDetailDialog({
     }
     toast({ title: `Quotation marked as ${status}.`, tone: "success" });
     await refreshOppRecords();
+    router.refresh();
   }
 
   async function handleSave() {
@@ -763,6 +833,7 @@ function OpportunityDetailDialog({
       setError(res.error);
       return;
     }
+    toast({ title: "Opportunity updated.", tone: "success" });
     onSaved();
   }
 
@@ -776,16 +847,14 @@ function OpportunityDetailDialog({
       interactionType: intType,
       summary: intSummary,
     });
-    if (res.ok) {
-      setIntSummary("");
-      const fresh = await fetch(
-        `/api/crm/records?entityType=opportunity&entityId=${opp.id}`
-      );
-      if (fresh.ok) {
-        const d = await fresh.json();
-        setInteractions(d.interactions ?? []);
-      }
+    if (!res.ok) {
+      toast({ title: res.error, tone: "error" });
+      return;
     }
+    setIntSummary("");
+    toast({ title: "Interaction logged.", tone: "success" });
+    await refreshOppRecords();
+    router.refresh();
   }
 
   async function handleAddFollowUp(e: React.FormEvent) {
@@ -799,11 +868,14 @@ function OpportunityDetailDialog({
       dueAt: new Date(followDue).toISOString(),
       priority: opp.priority,
     });
-    if (res.ok) {
-      setFollowTitle("");
-      setFollowDue("");
-      onSaved();
+    if (!res.ok) {
+      toast({ title: res.error, tone: "error" });
+      return;
     }
+    setFollowTitle("");
+    setFollowDue("");
+    toast({ title: "Follow-up scheduled.", tone: "success" });
+    router.refresh();
   }
 
   return (
@@ -811,16 +883,23 @@ function OpportunityDetailDialog({
       <Dialog
         open
         onClose={onClose}
+        hasUnsavedChanges={hasUnsavedChanges}
         title={opp.title}
         description={`${opp.opportunity_code}${
           opp.customer ? ` · ${opp.customer.business_name}` : ""
         }`}
         maxWidthClass="max-w-2xl"
       >
-        <div className="space-y-5">
+        <div className="space-y-4">
           {error ? (
             <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {error}
+            </div>
+          ) : null}
+
+          {recordsError ? (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Could not load quotations &amp; history ({recordsError}).
             </div>
           ) : null}
 
@@ -841,7 +920,10 @@ function OpportunityDetailDialog({
                 <Button
                   size="sm"
                   variant="accent"
-                  onClick={() => setHandoffOpen((v) => !v)}
+                  onClick={() => {
+                    setDetailTab("handoff");
+                    setHandoffOpen((v) => !v);
+                  }}
                 >
                   <Printer className="h-3.5 w-3.5" />
                   {handoffOpen
@@ -862,458 +944,523 @@ function OpportunityDetailDialog({
             </div>
           </div>
 
-          {handoffDone ? (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
-              <p className="font-semibold">
-                Machine Registered &amp; Installation Ticket Created!
-              </p>
-              <div className="mt-1.5 flex flex-wrap gap-3">
-                <Link
-                  href={`/machines/${handoffDone.machineId}`}
-                  className="font-medium text-emerald-800 underline"
-                >
-                  View Machine {handoffDone.machineCode} →
-                </Link>
-                <Link
-                  href={`/service/tickets?ticket=${handoffDone.ticketId}`}
-                  className="font-medium text-emerald-800 underline"
-                >
-                  Dispatch Ticket {handoffDone.ticketNumber} →
-                </Link>
-              </div>
-            </div>
-          ) : null}
+          <Tabs
+            activeTab={detailTab}
+            onChange={(id) =>
+              setDetailTab(id as "deal" | "quotes" | "activity" | "handoff")
+            }
+            items={[
+              { id: "deal", label: "Deal & Stage" },
+              {
+                id: "quotes",
+                label: "Quotations",
+                count: recordsLoading ? undefined : quotes.length,
+              },
+              {
+                id: "activity",
+                label: "Activity & Follow-ups",
+                count: recordsLoading ? undefined : interactions.length,
+              },
+              {
+                id: "handoff",
+                label: "Handoff & Files",
+                count: recordsLoading ? undefined : attachments.length,
+              },
+            ]}
+          />
 
-          {handoffOpen ? (
-            <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 text-xs">
-              <p className="font-semibold text-text-primary">
-                Sales → Engineering Installation Handoff
-              </p>
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {machineProducts.length > 0 ? (
-                  <div>
-                    <label className="mb-1 block font-medium">
-                      Catalog Machine Model
-                    </label>
-                    <Select
-                      value={handoffProductId}
-                      onChange={(e) => {
-                        const pid = e.target.value;
-                        setHandoffProductId(pid);
-                        const found = machineProducts.find((p) => p.id === pid);
-                        if (found) {
-                          setHandoffModel(found.model || found.name);
-                          setHandoffBrand(found.brand || "");
-                        }
-                      }}
+          {detailTab === "handoff" ? (
+            <div className="space-y-4">
+              {handoffDone ? (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
+                  <p className="font-semibold">
+                    Machine Registered &amp; Installation Ticket Created!
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-3">
+                    <Link
+                      href={`/machines/${handoffDone.machineId}`}
+                      className="font-medium text-emerald-800 underline"
                     >
-                      <option value="">Custom machine model...</option>
-                      {machineProducts.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.sku})
-                        </option>
-                      ))}
-                    </Select>
+                      View Machine {handoffDone.machineCode} →
+                    </Link>
+                    <Link
+                      href={`/service/tickets?ticket=${handoffDone.ticketId}`}
+                      className="font-medium text-emerald-800 underline"
+                    >
+                      Dispatch Ticket {handoffDone.ticketNumber} →
+                    </Link>
                   </div>
-                ) : null}
-                <div>
-                  <label className="mb-1 block font-medium">
-                    Model Name *
-                  </label>
-                  <Input
-                    value={handoffModel}
-                    onChange={(e) => setHandoffModel(e.target.value)}
-                    placeholder="e.g., Roland TrueVIS VG3-640"
-                  />
                 </div>
-                <div>
-                  <label className="mb-1 block font-medium">
-                    Serial Number (optional)
-                  </label>
-                  <Input
-                    value={handoffSerial}
-                    onChange={(e) => setHandoffSerial(e.target.value)}
-                    placeholder="e.g., RVG3-2026-8841"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-medium">
-                    Warranty Duration (months)
-                  </label>
-                  <Input
-                    type="number"
-                    min="0"
-                    max="60"
-                    value={handoffWarrantyMonths}
-                    onChange={(e) => setHandoffWarrantyMonths(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block font-medium">
-                  Site / Installation Readiness Notes
-                </label>
-                <Input
-                  value={handoffNotes}
-                  onChange={(e) => setHandoffNotes(e.target.value)}
-                  placeholder="Power supply verified, operator training included..."
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setHandoffOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  variant="accent"
-                  disabled={handoffSaving || !handoffModel.trim()}
-                  onClick={async () => {
-                    setHandoffSaving(true);
-                    setError(null);
-                    const res = await wonDealHandoffAction({
-                      opportunityId: opp.id,
-                      productId: handoffProductId || null,
-                      brand: handoffBrand,
-                      modelName: handoffModel,
-                      serialNumber: handoffSerial,
-                      warrantyMonths: Number(handoffWarrantyMonths || 12),
-                      installationNotes: handoffNotes,
-                    });
-                    setHandoffSaving(false);
-                    if (!res.ok) {
-                      setError(res.error);
-                      return;
-                    }
-                    setHandoffDone(res.data);
-                    setHandoffOpen(false);
-                    onSaved();
-                  }}
-                >
-                  {handoffSaving
-                    ? "Creating Handoff..."
-                    : "Confirm Register & Create Ticket"}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium">Stage</label>
-              <Select
-                value={stageCode}
-                disabled={!canEdit}
-                onChange={(e) => setStageCode(e.target.value)}
-              >
-                {stages.map((s) => (
-                  <option key={s.id} value={s.code}>
-                    {s.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium">
-                Accountable Owner
-              </label>
-              <Select
-                value={ownerId}
-                disabled={!canEdit}
-                onChange={(e) => setOwnerId(e.target.value)}
-              >
-                {employees.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.full_name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium">
-                Value ({currency})
-              </label>
-              <Input
-                type="number"
-                disabled={!canEdit}
-                value={estimatedValue}
-                onChange={(e) => setEstimatedValue(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium">
-                Next Action
-              </label>
-              <Input
-                disabled={!canEdit}
-                value={nextAction}
-                onChange={(e) => setNextAction(e.target.value)}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium">
-                Or Documented Reason If No Further Action Required
-              </label>
-              <Input
-                disabled={!canEdit}
-                value={noFurtherReason}
-                onChange={(e) => setNoFurtherReason(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium">
-              Supporting Employees
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {employees
-                .filter((e) => e.id !== ownerId)
-                .map((emp) => {
-                  const selected = supporterIds.includes(emp.id);
-                  return (
-                    <button
-                      key={emp.id}
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() =>
-                        setSupporterIds((prev) =>
-                          prev.includes(emp.id)
-                            ? prev.filter((x) => x !== emp.id)
-                            : [...prev, emp.id]
-                        )
-                      }
-                      className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
-                        selected
-                          ? "border-brand-accent bg-blue-50 text-blue-700"
-                          : "border-border-default text-text-secondary hover:bg-subtle"
-                      }`}
-                    >
-                      {emp.full_name}
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
-
-          {canEdit ? (
-            <div className="flex justify-end">
-              <Button size="sm" onClick={handleSave} disabled={saving}>
-                {saving ? "Saving..." : "Save Opportunity"}
-              </Button>
-            </div>
-          ) : null}
-
-          <div className="border-t border-border-default pt-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold text-text-primary">
-                Quotations &amp; Proforma Invoices ({quotes.length})
-              </h3>
-              {canEdit ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setQuoteOpen((v) => !v)}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {quoteOpen ? "Close Builder" : "New Quotation"}
-                </Button>
               ) : null}
-            </div>
 
-            {quoteOpen ? (
-              <form
-                onSubmit={handleCreateQuote}
-                className="mb-3 space-y-3 rounded-lg border border-border-default bg-subtle p-3 text-xs"
-              >
-                <div className="grid gap-2.5 sm:grid-cols-3">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block font-medium">Quote Title</label>
-                    <Input
-                      required
-                      value={quoteTitle}
-                      onChange={(e) => setQuoteTitle(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-medium">Valid Until</label>
-                    <Input
-                      type="date"
-                      value={quoteValidUntil}
-                      onChange={(e) => setQuoteValidUntil(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-text-primary">
-                      Line Items
-                    </span>
-                    <button
-                      type="button"
-                      className="cursor-pointer font-medium text-brand-accent hover:underline"
-                      onClick={() =>
-                        setQuoteItems((prev) => [
-                          ...prev,
-                          {
-                            productId: "",
-                            itemName: "",
-                            skuSnapshot: "",
-                            description: "",
-                            quantity: "1",
-                            unitPrice: "0",
-                            discountPct: "0",
-                          },
-                        ])
-                      }
-                    >
-                      + Add Line
-                    </button>
-                  </div>
-
-                  {quoteItems.map((row, idx) => (
-                    <div
-                      key={idx}
-                      className="space-y-2 rounded-md border border-border-default bg-surface p-2.5"
-                    >
-                      <div className="grid gap-2 sm:grid-cols-2">
+              {handoffOpen ? (
+                <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 text-xs">
+                  <p className="font-semibold text-text-primary">
+                    Sales → Engineering Installation Handoff
+                  </p>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {machineProducts.length > 0 ? (
+                      <div>
+                        <label className="mb-1 block font-medium">
+                          Catalog Machine Model
+                        </label>
                         <Select
-                          value={row.productId}
+                          value={handoffProductId}
                           onChange={(e) => {
                             const pid = e.target.value;
-                            const found = catalogProducts.find((p) => p.id === pid);
-                            setQuoteItems((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? {
-                                      ...item,
-                                      productId: pid,
-                                      itemName: found ? found.name : item.itemName,
-                                      skuSnapshot: found ? found.sku : "",
-                                      unitPrice: found
-                                        ? String(found.unit_price)
-                                        : item.unitPrice,
-                                    }
-                                  : item
-                              )
-                            );
+                            setHandoffProductId(pid);
+                            const found = machineProducts.find((p) => p.id === pid);
+                            if (found) {
+                              setHandoffModel(found.model || found.name);
+                              setHandoffBrand(found.brand || "");
+                            }
                           }}
                         >
-                          <option value="">Custom item or select product...</option>
-                          {catalogProducts.map((p) => (
+                          <option value="">Custom machine model...</option>
+                          {machineProducts.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.name} ({p.sku}) — {currency}{" "}
-                              {formatNumber(p.unit_price)}
+                              {p.name} ({p.sku})
                             </option>
                           ))}
                         </Select>
-                        <Input
-                          required
-                          placeholder="Item name"
-                          value={row.itemName}
-                          onChange={(e) =>
-                            setQuoteItems((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, itemName: e.target.value }
-                                  : item
-                              )
+                      </div>
+                    ) : null}
+                    <div>
+                      <label className="mb-1 block font-medium">
+                        Model Name *
+                      </label>
+                      <Input
+                        value={handoffModel}
+                        onChange={(e) => setHandoffModel(e.target.value)}
+                        placeholder="e.g., Roland TrueVIS VG3-640"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-medium">
+                        Serial Number (optional)
+                      </label>
+                      <Input
+                        value={handoffSerial}
+                        onChange={(e) => setHandoffSerial(e.target.value)}
+                        placeholder="e.g., RVG3-2026-8841"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-medium">
+                        Warranty Duration (months)
+                      </label>
+                      <Input
+                        type="number"
+                        min="0"
+                        max="60"
+                        value={handoffWarrantyMonths}
+                        onChange={(e) => setHandoffWarrantyMonths(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">
+                      Site / Installation Readiness Notes
+                    </label>
+                    <Input
+                      value={handoffNotes}
+                      onChange={(e) => setHandoffNotes(e.target.value)}
+                      placeholder="Power supply verified, operator training included..."
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setHandoffOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="accent"
+                      disabled={handoffSaving || !handoffModel.trim()}
+                      onClick={async () => {
+                        setHandoffSaving(true);
+                        setError(null);
+                        const res = await wonDealHandoffAction({
+                          opportunityId: opp.id,
+                          productId: handoffProductId || null,
+                          brand: handoffBrand,
+                          modelName: handoffModel,
+                          serialNumber: handoffSerial,
+                          warrantyMonths: Number(handoffWarrantyMonths || 12),
+                          installationNotes: handoffNotes,
+                        });
+                        setHandoffSaving(false);
+                        if (!res.ok) {
+                          setError(res.error);
+                          return;
+                        }
+                        setHandoffDone(res.data);
+                        setHandoffOpen(false);
+                        toast({
+                          title: `Machine ${res.data.machineCode} & Ticket ${res.data.ticketNumber} created.`,
+                          tone: "success",
+                        });
+                        router.refresh();
+                      }}
+                    >
+                      {handoffSaving
+                        ? "Creating Handoff..."
+                        : "Confirm Register & Create Ticket"}
+                    </Button>
+                  </div>
+                </div>
+              ) : canCreateHandoff && opp.customer_id && stageCode === "won" && !handoffDone ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/40 px-3 py-2.5 text-xs">
+                  <span className="text-text-secondary">
+                    Deal marked Won. Register the customer&apos;s machine and auto-dispatch an installation ticket.
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="accent"
+                    onClick={() => setHandoffOpen(true)}
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Register Machine
+                  </Button>
+                </div>
+              ) : null}
+
+              <AttachmentsPanel
+                entityType="opportunity"
+                entityId={opp.id}
+                attachments={attachments}
+                canUpload={canEdit}
+              />
+            </div>
+          ) : null}
+
+          {detailTab === "deal" ? (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Stage</label>
+                  <Select
+                    value={stageCode}
+                    disabled={!canEdit}
+                    onChange={(e) => setStageCode(e.target.value)}
+                  >
+                    {stages.map((s) => (
+                      <option key={s.id} value={s.code}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Accountable Owner
+                  </label>
+                  <Select
+                    value={ownerId}
+                    disabled={!canEdit}
+                    onChange={(e) => setOwnerId(e.target.value)}
+                  >
+                    {employees.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.full_name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Value ({currency})
+                  </label>
+                  <Input
+                    type="number"
+                    disabled={!canEdit}
+                    value={estimatedValue}
+                    onChange={(e) => setEstimatedValue(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    Next Action
+                  </label>
+                  <Input
+                    disabled={!canEdit}
+                    value={nextAction}
+                    onChange={(e) => setNextAction(e.target.value)}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium">
+                    Or Documented Reason If No Further Action Required
+                  </label>
+                  <Input
+                    disabled={!canEdit}
+                    value={noFurtherReason}
+                    onChange={(e) => setNoFurtherReason(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium">
+                  Supporting Employees
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {employees
+                    .filter((e) => e.id !== ownerId)
+                    .map((emp) => {
+                      const selected = supporterIds.includes(emp.id);
+                      return (
+                        <button
+                          key={emp.id}
+                          type="button"
+                          disabled={!canEdit}
+                          onClick={() =>
+                            setSupporterIds((prev) =>
+                              prev.includes(emp.id)
+                                ? prev.filter((x) => x !== emp.id)
+                                : [...prev, emp.id]
                             )
                           }
-                        />
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                        <div>
-                          <label className="mb-0.5 block text-[11px] text-text-muted">
-                            Qty
-                          </label>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            required
-                            value={row.quantity}
-                            onChange={(e) =>
-                              setQuoteItems((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? { ...item, quantity: e.target.value }
-                                    : item
-                                )
-                              )
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-0.5 block text-[11px] text-text-muted">
-                            Rate ({currency})
-                          </label>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            required
-                            value={row.unitPrice}
-                            onChange={(e) =>
-                              setQuoteItems((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? { ...item, unitPrice: e.target.value }
-                                    : item
-                                )
-                              )
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-0.5 block text-[11px] text-text-muted">
-                            Disc %
-                          </label>
-                          <Input
-                            type="number"
-                            step="0.1"
-                            min="0"
-                            max="100"
-                            value={row.discountPct}
-                            onChange={(e) =>
-                              setQuoteItems((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? { ...item, discountPct: e.target.value }
-                                    : item
-                                )
-                              )
-                            }
-                          />
-                        </div>
-                        <div className="col-span-3 flex items-end justify-between sm:col-span-1">
-                          <span className="font-semibold text-text-primary">
-                            {currency}{" "}
-                            {formatNumber(liveQuoteTotals.lineTotals[idx] ?? 0)}
-                          </span>
-                          {quoteItems.length > 1 ? (
-                            <button
-                              type="button"
-                              aria-label="Remove quote line"
-                              className="cursor-pointer rounded p-1 text-text-muted hover:text-red-600"
-                              onClick={() =>
+                          className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
+                            selected
+                              ? "border-brand-accent bg-blue-50 text-blue-700"
+                              : "border-border-default text-text-secondary hover:bg-subtle"
+                          }`}
+                        >
+                          {emp.full_name}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+
+              {canEdit ? (
+                <div className="flex justify-end">
+                  <Button size="sm" onClick={handleSave} disabled={saving}>
+                    {saving ? "Saving..." : "Save Opportunity"}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {detailTab === "quotes" ? (
+            <div className="space-y-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-text-primary">
+                  Quotations &amp; Proforma Invoices ({quotes.length})
+                </h3>
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setQuoteOpen((v) => !v)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {quoteOpen ? "Close Builder" : "New Quotation"}
+                  </Button>
+                ) : null}
+              </div>
+
+              {quoteOpen ? (
+                <form
+                  onSubmit={handleCreateQuote}
+                  className="mb-3 space-y-3 rounded-lg border border-border-default bg-subtle p-3 text-xs"
+                >
+                  <div className="grid gap-2.5 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-medium">Quote Title</label>
+                      <Input
+                        required
+                        value={quoteTitle}
+                        onChange={(e) => setQuoteTitle(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-medium">Valid Until</label>
+                      <Input
+                        type="date"
+                        value={quoteValidUntil}
+                        onChange={(e) => setQuoteValidUntil(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-text-primary">
+                        Line Items
+                      </span>
+                      <button
+                        type="button"
+                        className="cursor-pointer font-medium text-brand-accent hover:underline"
+                        onClick={() =>
+                          setQuoteItems((prev) => [
+                            ...prev,
+                            {
+                              productId: "",
+                              itemName: "",
+                              skuSnapshot: "",
+                              description: "",
+                              quantity: "1",
+                              unitPrice: "0",
+                              discountPct: "0",
+                            },
+                          ])
+                        }
+                      >
+                        + Add Line
+                      </button>
+                    </div>
+
+                    {quoteItems.map((row, idx) => {
+                      const selectedProduct = row.productId
+                        ? catalogProducts.find((p) => p.id === row.productId)
+                        : undefined;
+                      const rowUnit = selectedProduct?.unit_of_measure || "pcs";
+                      return (
+                        <div
+                          key={idx}
+                          className="space-y-2 rounded-md border border-border-default bg-surface p-2.5"
+                        >
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <Select
+                              value={row.productId}
+                              onChange={(e) => {
+                                const pid = e.target.value;
+                                const found = catalogProducts.find((p) => p.id === pid);
                                 setQuoteItems((prev) =>
-                                  prev.filter((_, i) => i !== idx)
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          productId: pid,
+                                          itemName: found ? found.name : item.itemName,
+                                          skuSnapshot: found ? found.sku : "",
+                                          unitPrice: found
+                                            ? String(found.unit_price)
+                                            : item.unitPrice,
+                                        }
+                                      : item
+                                  )
+                                );
+                              }}
+                            >
+                              <option value="">Custom item or select product...</option>
+                              {catalogProducts.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} ({p.sku}) — {currency}{" "}
+                                  {formatNumber(p.unit_price)}
+                                </option>
+                              ))}
+                            </Select>
+                            <Input
+                              required
+                              placeholder="Item name"
+                              value={row.itemName}
+                              onChange={(e) =>
+                                setQuoteItems((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? { ...item, itemName: e.target.value }
+                                      : item
+                                  )
                                 )
                               }
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          ) : null}
+                            />
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                            <div>
+                              <label className="mb-0.5 block text-[11px] text-text-muted">
+                                Qty ({rowUnit})
+                              </label>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                required
+                                value={row.quantity}
+                                onChange={(e) =>
+                                  setQuoteItems((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...item, quantity: e.target.value }
+                                        : item
+                                    )
+                                  )
+                                }
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-0.5 block text-[11px] text-text-muted">
+                                Rate ({currency})
+                              </label>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                required
+                                value={row.unitPrice}
+                                onChange={(e) =>
+                                  setQuoteItems((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...item, unitPrice: e.target.value }
+                                        : item
+                                    )
+                                  )
+                                }
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-0.5 block text-[11px] text-text-muted">
+                                Disc %
+                              </label>
+                              <Input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                max="100"
+                                value={row.discountPct}
+                                onChange={(e) =>
+                                  setQuoteItems((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? { ...item, discountPct: e.target.value }
+                                        : item
+                                    )
+                                  )
+                                }
+                              />
+                            </div>
+                            <div className="col-span-3 flex items-end justify-between sm:col-span-1">
+                              <span className="font-semibold text-text-primary">
+                                {currency}{" "}
+                                {formatNumber(liveQuoteTotals.lineTotals[idx] ?? 0)}
+                              </span>
+                              {quoteItems.length > 1 ? (
+                                <button
+                                  type="button"
+                                  aria-label="Remove quote line"
+                                  className="cursor-pointer rounded p-1 text-text-muted hover:text-red-600"
+                                  onClick={() =>
+                                    setQuoteItems((prev) =>
+                                      prev.filter((_, i) => i !== idx)
+                                    )
+                                  }
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  ))}
+                      );
+                    })}
                 </div>
 
                 <div className="grid gap-2.5 sm:grid-cols-3">
@@ -1472,91 +1619,93 @@ function OpportunityDetailDialog({
               </div>
             )}
           </div>
+          ) : null}
 
-          <div className="border-t border-border-default pt-4">
-            <h3 className="mb-2 text-xs font-semibold text-text-primary">
-              Sales Interactions ({interactions.length})
-            </h3>
-            <form
-              onSubmit={handleLogInteraction}
-              className="mb-3 flex flex-wrap gap-2"
-            >
-              <Select
-                value={intType}
-                onChange={(e) => setIntType(e.target.value as typeof intType)}
-                className="w-32"
-              >
-                <option value="call">Call</option>
-                <option value="meeting">Meeting</option>
-                <option value="visit">Visit</option>
-                <option value="demo">Demo</option>
-                <option value="discussion">Discussion</option>
-                <option value="note">Note</option>
-              </Select>
-              <Input
-                className="flex-1"
-                value={intSummary}
-                onChange={(e) => setIntSummary(e.target.value)}
-                placeholder="Record discussion, demo outcome, or pricing notes..."
-              />
-              <Button type="submit" size="sm" variant="secondary">
-                <MessageSquarePlus className="h-3.5 w-3.5" />
-                Log
-              </Button>
-            </form>
-            <div className="space-y-1.5">
-              {interactions.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded border border-border-default px-3 py-2 text-xs"
+          {detailTab === "activity" ? (
+            <div className="space-y-4">
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-text-primary">
+                  Sales Interactions ({interactions.length})
+                </h3>
+                <form
+                  onSubmit={handleLogInteraction}
+                  className="mb-3 flex flex-wrap gap-2"
                 >
-                  <div className="flex justify-between">
-                    <Badge tone="slate" className="capitalize">
-                      {item.interaction_type}
-                    </Badge>
-                    <span className="text-text-muted">
-                      {formatDateTime(item.occurred_at)}
-                    </span>
-                  </div>
-                  <p className="mt-1 font-medium text-text-primary">
-                    {item.summary}
-                  </p>
+                  <Select
+                    value={intType}
+                    onChange={(e) => setIntType(e.target.value as typeof intType)}
+                    className="w-32"
+                  >
+                    <option value="call">Call</option>
+                    <option value="meeting">Meeting</option>
+                    <option value="visit">Visit</option>
+                    <option value="demo">Demo</option>
+                    <option value="discussion">Discussion</option>
+                    <option value="note">Note</option>
+                  </Select>
+                  <Input
+                    className="flex-1"
+                    value={intSummary}
+                    onChange={(e) => setIntSummary(e.target.value)}
+                    placeholder="Record discussion, demo outcome, or pricing notes..."
+                  />
+                  <Button type="submit" size="sm" variant="secondary">
+                    <MessageSquarePlus className="h-3.5 w-3.5" />
+                    Log
+                  </Button>
+                </form>
+                <div className="space-y-1.5">
+                  {interactions.length === 0 ? (
+                    <p className="text-xs text-text-muted">
+                      No interactions logged yet.
+                    </p>
+                  ) : (
+                    interactions.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded border border-border-default px-3 py-2 text-xs"
+                      >
+                        <div className="flex justify-between">
+                          <Badge tone="slate" className="capitalize">
+                            {item.interaction_type}
+                          </Badge>
+                          <span className="text-text-muted">
+                            {formatDateTime(item.occurred_at)}
+                          </span>
+                        </div>
+                        <p className="mt-1 font-medium text-text-primary">
+                          {item.summary}
+                        </p>
+                      </div>
+                    ))
+                  )}
                 </div>
-              ))}
+              </div>
+
+              <div className="border-t border-border-default pt-4">
+                <h3 className="mb-2 text-xs font-semibold text-text-primary">
+                  Add Follow-up
+                </h3>
+                <form onSubmit={handleAddFollowUp} className="flex flex-wrap gap-2">
+                  <Input
+                    className="flex-1"
+                    value={followTitle}
+                    onChange={(e) => setFollowTitle(e.target.value)}
+                    placeholder="Follow-up task..."
+                  />
+                  <Input
+                    type="datetime-local"
+                    className="w-48"
+                    value={followDue}
+                    onChange={(e) => setFollowDue(e.target.value)}
+                  />
+                  <Button type="submit" size="sm" variant="secondary">
+                    Add
+                  </Button>
+                </form>
+              </div>
             </div>
-          </div>
-
-          <div className="border-t border-border-default pt-4">
-            <h3 className="mb-2 text-xs font-semibold text-text-primary">
-              Add Follow-up
-            </h3>
-            <form onSubmit={handleAddFollowUp} className="flex flex-wrap gap-2">
-              <Input
-                className="flex-1"
-                value={followTitle}
-                onChange={(e) => setFollowTitle(e.target.value)}
-                placeholder="Follow-up task..."
-              />
-              <Input
-                type="datetime-local"
-                className="w-48"
-                value={followDue}
-                onChange={(e) => setFollowDue(e.target.value)}
-              />
-              <Button type="submit" size="sm" variant="secondary">
-                Add
-              </Button>
-            </form>
-          </div>
-
-          <div className="border-t border-border-default pt-4">
-            <AttachmentsPanel
-              entityType="opportunity"
-              entityId={opp.id}
-              attachments={attachments}
-              canUpload={canEdit}
-            />
-          </div>
+          ) : null}
         </div>
       </Dialog>
 

@@ -41,6 +41,7 @@ import { EntityTimeline } from "@/components/shared/entity-timeline";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -146,6 +147,7 @@ export function Customer360Client({
   initialTab,
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const {
     customer,
     contacts,
@@ -177,10 +179,18 @@ export function Customer360Client({
     setArchiving(true);
     const res = await archiveCustomerAction(customer.id);
     setArchiving(false);
-    if (res.ok) {
-      router.push("/customers");
-      router.refresh();
+    if (!res.ok) {
+      toast({
+        tone: "error",
+        title: "Could not archive customer",
+        description: res.error,
+      });
+      return;
     }
+    toast({ tone: "success", title: "Customer archived" });
+    setArchiveOpen(false);
+    router.push("/customers");
+    router.refresh();
   }
 
   return (
@@ -211,6 +221,8 @@ export function Customer360Client({
                 variant="ghost"
                 size="sm"
                 onClick={() => setArchiveOpen(true)}
+                aria-label="Archive customer"
+                title="Archive customer"
               >
                 <Archive className="h-3.5 w-3.5 text-red-600" />
               </Button>
@@ -220,13 +232,22 @@ export function Customer360Client({
       />
 
       <Tabs
-        activeTab={activeTab}
+        activeTab={
+          activeTab === "locations"
+            ? "contacts"
+            : activeTab === "notes"
+              ? "timeline"
+              : activeTab
+        }
         onChange={setActiveTab}
         className="mb-6"
         items={[
           { id: "overview", label: "Overview" },
-          { id: "contacts", label: "Contacts", count: contacts.length },
-          { id: "locations", label: "Locations", count: locations.length },
+          {
+            id: "contacts",
+            label: "Contacts & Sites",
+            count: contacts.length + locations.length,
+          },
           {
             id: "sales",
             label: "Sales",
@@ -248,8 +269,11 @@ export function Customer360Client({
             count: serviceTickets.length + data.amcContracts.length,
           },
           { id: "documents", label: "Documents", count: attachments.length },
-          { id: "notes", label: "Notes", count: comments.length },
-          { id: "timeline", label: "Activity Timeline", count: activity.length },
+          {
+            id: "timeline",
+            label: "Notes & Activity",
+            count: comments.length + activity.length,
+          },
         ]}
       />
 
@@ -463,110 +487,110 @@ export function Customer360Client({
         </div>
       ) : null}
 
-      {activeTab === "contacts" ? (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-text-primary">
-              Customer Contacts
-            </h2>
-            {canEdit ? (
-              <Button size="sm" onClick={() => setAddContactOpen(true)}>
-                <UserPlus className="h-3.5 w-3.5" />
-                Add Contact
-              </Button>
-            ) : null}
-          </div>
-
-          {contacts.length === 0 ? (
-            <EmptyState
-              icon={UserPlus}
-              title="No contacts recorded"
-              description="Add key decision makers, operators, or accounts contacts with multiple phones and emails."
-            />
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {contacts.map((c) => (
-                <Card key={c.id}>
-                  <CardContent className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-text-primary">
-                          {c.full_name}
-                        </p>
-                        <p className="text-xs text-text-muted">
-                          {[c.designation, c.department].filter(Boolean).join(" · ") ||
-                            "Contact"}
-                        </p>
-                      </div>
-                      {c.is_primary ? <Badge tone="blue">Primary</Badge> : null}
-                    </div>
-                    {c.phones.length > 0 ? (
-                      <div className="flex items-start gap-2 text-xs text-text-secondary">
-                        <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
-                        <span>{c.phones.join(" / ")}</span>
-                      </div>
-                    ) : null}
-                    {c.emails.length > 0 ? (
-                      <div className="flex items-start gap-2 text-xs text-text-secondary">
-                        <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
-                        <span>{c.emails.join(", ")}</span>
-                      </div>
-                    ) : null}
-                  </CardContent>
-                </Card>
-              ))}
+      {activeTab === "contacts" || activeTab === "locations" ? (
+        <div className="space-y-8">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-text-primary">
+                Customer Contacts ({contacts.length})
+              </h2>
+              {canEdit ? (
+                <Button size="sm" onClick={() => setAddContactOpen(true)}>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Add Contact
+                </Button>
+              ) : null}
             </div>
-          )}
-        </div>
-      ) : null}
 
-      {activeTab === "locations" ? (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-text-primary">
-              Business & Plant Locations
-            </h2>
-            {canEdit ? (
-              <Button size="sm" onClick={() => setAddLocationOpen(true)}>
-                <MapPin className="h-3.5 w-3.5" />
-                Add Location
-              </Button>
-            ) : null}
-          </div>
-
-          {locations.length === 0 ? (
-            <EmptyState
-              icon={MapPin}
-              title="No site locations added"
-              description="Track printing facilities, branches, and machine installation addresses."
-            />
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {locations.map((loc) => (
-                <Card key={loc.id}>
-                  <CardContent className="space-y-1.5 text-sm">
-                    <div className="flex items-center justify-between">
-                      <p className="font-semibold text-text-primary">
-                        {loc.location_name}
-                      </p>
-                      {loc.is_primary ? (
-                        <Badge tone="emerald">Primary Site</Badge>
+            {contacts.length === 0 ? (
+              <EmptyState
+                icon={UserPlus}
+                title="No contacts recorded"
+                description="Add key decision makers, operators, or accounts contacts with multiple phones and emails."
+              />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {contacts.map((c) => (
+                  <Card key={c.id}>
+                    <CardContent className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-text-primary">
+                            {c.full_name}
+                          </p>
+                          <p className="text-xs text-text-muted">
+                            {[c.designation, c.department].filter(Boolean).join(" · ") ||
+                              "Contact"}
+                          </p>
+                        </div>
+                        {c.is_primary ? <Badge tone="blue">Primary</Badge> : null}
+                      </div>
+                      {c.phones.length > 0 ? (
+                        <div className="flex items-start gap-2 text-xs text-text-secondary">
+                          <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
+                          <span>{c.phones.join(" / ")}</span>
+                        </div>
                       ) : null}
-                    </div>
-                    <p className="text-xs text-text-secondary">
-                      {loc.address_line1}
-                      {loc.address_line2 ? `, ${loc.address_line2}` : ""}
-                    </p>
-                    <p className="text-xs text-text-secondary">
-                      {[loc.city, loc.state, loc.postal_code, loc.country]
-                        .filter(Boolean)
-                        .join(", ")}
-                    </p>
-                  </CardContent>
-                </Card>
-              ))}
+                      {c.emails.length > 0 ? (
+                        <div className="flex items-start gap-2 text-xs text-text-secondary">
+                          <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
+                          <span>{c.emails.join(", ")}</span>
+                        </div>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-4 border-t border-border-default pt-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-text-primary">
+                Business &amp; Plant Locations ({locations.length})
+              </h2>
+              {canEdit ? (
+                <Button size="sm" onClick={() => setAddLocationOpen(true)}>
+                  <MapPin className="h-3.5 w-3.5" />
+                  Add Location
+                </Button>
+              ) : null}
             </div>
-          )}
+
+            {locations.length === 0 ? (
+              <EmptyState
+                icon={MapPin}
+                title="No site locations added"
+                description="Track printing facilities, branches, and machine installation addresses."
+              />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {locations.map((loc) => (
+                  <Card key={loc.id}>
+                    <CardContent className="space-y-1.5 text-sm">
+                      <div className="flex items-center justify-between">
+                        <p className="font-semibold text-text-primary">
+                          {loc.location_name}
+                        </p>
+                        {loc.is_primary ? (
+                          <Badge tone="emerald">Primary Site</Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-text-secondary">
+                        {loc.address_line1}
+                        {loc.address_line2 ? `, ${loc.address_line2}` : ""}
+                      </p>
+                      <p className="text-xs text-text-secondary">
+                        {[loc.city, loc.state, loc.postal_code, loc.country]
+                          .filter(Boolean)
+                          .join(", ")}
+                      </p>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       ) : null}
 
@@ -618,7 +642,7 @@ export function Customer360Client({
               <CardHeader>
                 <CardTitle>Follow-ups ({followUps.length})</CardTitle>
                 <Link
-                  href="/crm/follow-ups?new=1"
+                  href={`/crm/follow-ups?new=1&customerId=${customer.id}`}
                   className="text-xs font-medium text-brand-accent hover:underline"
                 >
                   + Add Follow-up
@@ -928,11 +952,12 @@ export function Customer360Client({
         />
       ) : null}
 
-      {activeTab === "notes" ? (
-        <CommentsPanel customerId={customer.id} comments={comments} />
+      {activeTab === "timeline" || activeTab === "notes" ? (
+        <div className="space-y-6">
+          <CommentsPanel customerId={customer.id} comments={comments} />
+          <EntityTimeline items={activity} />
+        </div>
       ) : null}
-
-      {activeTab === "timeline" ? <EntityTimeline items={activity} /> : null}
 
       <EditCustomerDialog
         open={editOpen}

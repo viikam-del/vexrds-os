@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowUpRight,
   Bell,
   ChevronLeft,
   ChevronRight,
@@ -244,6 +245,19 @@ export function AppShell({
           </Link>
           {!isCompact ? (
             <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                data-tour="tour-trigger"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  triggerPlatformTour();
+                }}
+                title="Interactive Platform Tour"
+                aria-label="Start platform tour"
+                className="rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary cursor-pointer"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
               <Link
                 href="/settings"
                 prefetch={false}
@@ -308,7 +322,7 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="shrink-0 rounded-md p-2 text-text-secondary hover:bg-subtle lg:hidden cursor-pointer"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-subtle lg:hidden cursor-pointer"
               aria-label="Open navigation"
             >
               <Menu className="h-5 w-5" />
@@ -318,7 +332,7 @@ export function AppShell({
               type="button"
               data-tour="search"
               onClick={() => setSearchOpen(true)}
-              className="flex h-10 min-w-0 flex-1 max-w-72 items-center justify-between gap-2 rounded-md border border-border-default bg-canvas px-3 text-xs text-text-muted transition-colors hover:border-border-strong sm:h-9 cursor-pointer"
+              className="flex h-11 min-w-0 flex-1 max-w-72 items-center justify-between gap-2 rounded-md border border-border-default bg-canvas px-3 text-xs text-text-muted transition-colors hover:border-border-strong sm:h-9 cursor-pointer"
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="h-4 w-4 shrink-0" strokeWidth={1.5} />
@@ -348,7 +362,7 @@ export function AppShell({
                   type="button"
                   data-tour="quick-create"
                   onClick={() => setQuickCreateOpen((v) => !v)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
+                  className="inline-flex h-11 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800 sm:h-9 cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Quick Create</span>
@@ -359,87 +373,121 @@ export function AppShell({
                       className="fixed inset-0 z-30"
                       onClick={() => setQuickCreateOpen(false)}
                     />
-                    <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-lg border border-border-default bg-surface p-1.5 shadow-lg">
-                      {canCreateEvent ? (
-                        <Link
-                          href="/calendar?new=1"
-                          onClick={() => setQuickCreateOpen(false)}
-                          className="block rounded-md px-3 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
-                        >
-                          Schedule Event
-                        </Link>
+                    <div className="absolute right-0 z-40 mt-1.5 w-56 rounded-lg border border-border-default bg-surface p-1.5 shadow-lg">
+                      {canCreateTask || canCreateLead || canCreateTicket ? (
+                        <div className="space-y-0.5">
+                          <p className="px-2.5 py-1 text-[11px] font-medium text-text-muted">
+                            Create Inline
+                          </p>
+                          {canCreateTask ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickCreateOpen(false);
+                                setQuickCreateMode("task");
+                              }}
+                              className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
+                            >
+                              <span>New Task</span>
+                              <Plus className="h-3.5 w-3.5 text-text-muted" />
+                            </button>
+                          ) : null}
+                          {canCreateLead ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickCreateOpen(false);
+                                setQuickCreateMode("lead");
+                              }}
+                              className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
+                            >
+                              <span>New Lead</span>
+                              <Plus className="h-3.5 w-3.5 text-text-muted" />
+                            </button>
+                          ) : null}
+                          {canCreateTicket ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickCreateOpen(false);
+                                setQuickCreateMode("ticket");
+                              }}
+                              className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
+                            >
+                              <span>New Service Ticket</span>
+                              <Plus className="h-3.5 w-3.5 text-text-muted" />
+                            </button>
+                          ) : null}
+                        </div>
                       ) : null}
-                      {canCreateTask ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuickCreateOpen(false);
-                            setQuickCreateMode("task");
-                          }}
-                          className="block w-full rounded-md px-3 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
-                        >
-                          New Task
-                        </button>
+                      {(canCreateTask || canCreateLead || canCreateTicket) &&
+                      (canCreateEvent ||
+                        canCreateMachine ||
+                        canCreateKb ||
+                        canCreateCustomer ||
+                        canCreateEmployee) ? (
+                        <div className="my-1.5 border-t border-border-default" />
                       ) : null}
-                      {canCreateLead ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuickCreateOpen(false);
-                            setQuickCreateMode("lead");
-                          }}
-                          className="block w-full rounded-md px-3 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
-                        >
-                          New Lead
-                        </button>
-                      ) : null}
-                      {canCreateTicket ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuickCreateOpen(false);
-                            setQuickCreateMode("ticket");
-                          }}
-                          className="block w-full rounded-md px-3 py-2 text-left text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
-                        >
-                          New Service Ticket
-                        </button>
-                      ) : null}
-                      {canCreateMachine ? (
-                        <Link
-                          href="/machines?new=1"
-                          onClick={() => setQuickCreateOpen(false)}
-                          className="block rounded-md px-3 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
-                        >
-                          Register Machine
-                        </Link>
-                      ) : null}
-                      {canCreateKb ? (
-                        <Link
-                          href="/knowledge?new=1"
-                          onClick={() => setQuickCreateOpen(false)}
-                          className="block rounded-md px-3 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
-                        >
-                          New Knowledge Article
-                        </Link>
-                      ) : null}
-                      {canCreateCustomer ? (
-                        <Link
-                          href="/customers?new=1"
-                          onClick={() => setQuickCreateOpen(false)}
-                          className="block rounded-md px-3 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
-                        >
-                          New Customer
-                        </Link>
-                      ) : null}
-                      {canCreateEmployee ? (
-                        <Link
-                          href="/admin/employees?invite=1"
-                          onClick={() => setQuickCreateOpen(false)}
-                          className="block rounded-md px-3 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
-                        >
-                          Invite Employee
-                        </Link>
+                      {canCreateEvent ||
+                      canCreateMachine ||
+                      canCreateKb ||
+                      canCreateCustomer ||
+                      canCreateEmployee ? (
+                        <div className="space-y-0.5">
+                          <p className="px-2.5 py-1 text-[11px] font-medium text-text-muted">
+                            Open Form
+                          </p>
+                          {canCreateEvent ? (
+                            <Link
+                              href="/calendar?new=1"
+                              onClick={() => setQuickCreateOpen(false)}
+                              className="flex items-center justify-between rounded-md px-2.5 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
+                            >
+                              <span>Schedule Event</span>
+                              <ArrowUpRight className="h-3.5 w-3.5 text-text-muted" />
+                            </Link>
+                          ) : null}
+                          {canCreateMachine ? (
+                            <Link
+                              href="/machines?new=1"
+                              onClick={() => setQuickCreateOpen(false)}
+                              className="flex items-center justify-between rounded-md px-2.5 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
+                            >
+                              <span>Register Machine</span>
+                              <ArrowUpRight className="h-3.5 w-3.5 text-text-muted" />
+                            </Link>
+                          ) : null}
+                          {canCreateKb ? (
+                            <Link
+                              href="/knowledge?new=1"
+                              onClick={() => setQuickCreateOpen(false)}
+                              className="flex items-center justify-between rounded-md px-2.5 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
+                            >
+                              <span>New Knowledge Article</span>
+                              <ArrowUpRight className="h-3.5 w-3.5 text-text-muted" />
+                            </Link>
+                          ) : null}
+                          {canCreateCustomer ? (
+                            <Link
+                              href="/customers?new=1"
+                              onClick={() => setQuickCreateOpen(false)}
+                              className="flex items-center justify-between rounded-md px-2.5 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
+                            >
+                              <span>New Customer</span>
+                              <ArrowUpRight className="h-3.5 w-3.5 text-text-muted" />
+                            </Link>
+                          ) : null}
+                          {canCreateEmployee ? (
+                            <Link
+                              href="/admin/employees?invite=1"
+                              onClick={() => setQuickCreateOpen(false)}
+                              className="flex items-center justify-between rounded-md px-2.5 py-2 text-xs font-medium text-text-primary hover:bg-subtle"
+                            >
+                              <span>Invite Employee</span>
+                              <ArrowUpRight className="h-3.5 w-3.5 text-text-muted" />
+                            </Link>
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
                   </>
@@ -449,20 +497,9 @@ export function AppShell({
 
             <button
               type="button"
-              data-tour="tour-trigger"
-              onClick={triggerPlatformTour}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border-default bg-surface text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
-              aria-label="Start platform tour"
-              title="Interactive Platform Tour"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
               data-tour="notifications"
               onClick={() => setNotificationsOpen(true)}
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-border-default bg-surface text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+              className="relative inline-flex h-11 w-11 items-center justify-center rounded-md border border-border-default bg-surface text-text-secondary hover:bg-subtle hover:text-text-primary sm:h-9 sm:w-9 cursor-pointer"
               aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
@@ -505,15 +542,24 @@ export function AppShell({
                 }
               }}
               className={cn(
-                "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium",
+                "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium",
                 active ? "text-brand-accent" : "text-text-muted"
               )}
             >
               <Icon className="h-4 w-4" />
-              <span>{item.label}</span>
+              <span className="truncate">{item.label}</span>
             </Link>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label="Open all navigation modules"
+          className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium text-text-muted hover:text-text-primary cursor-pointer"
+        >
+          <Menu className="h-4 w-4" />
+          <span>More</span>
+        </button>
       </nav>
 
       <UniversalSearchModal

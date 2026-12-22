@@ -20,10 +20,12 @@ export function UniversalSearchModal({
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<SearchResultItem[]>([]);
   const [loading, setLoading] = React.useState(false);
+  const [activeIndex, setActiveIndex] = React.useState(0);
 
   const handleClose = React.useCallback(() => {
     setQuery("");
     setResults([]);
+    setActiveIndex(0);
     onClose();
   }, [onClose]);
 
@@ -69,6 +71,10 @@ export function UniversalSearchModal({
   if (!open) return null;
 
   const visibleResults = query.trim().length < 2 ? [] : results;
+  const safeActiveIndex =
+    visibleResults.length > 0
+      ? Math.min(Math.max(activeIndex, 0), visibleResults.length - 1)
+      : -1;
   const grouped = visibleResults.reduce<Record<string, SearchResultItem[]>>(
     (acc, item) => {
       acc[item.group] = acc[item.group] ?? [];
@@ -82,6 +88,27 @@ export function UniversalSearchModal({
     handleClose();
     router.push(href);
   }
+
+  function handleInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (visibleResults.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % visibleResults.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((prev) =>
+        prev <= 0 ? visibleResults.length - 1 : prev - 1
+      );
+    } else if (e.key === "Enter" && safeActiveIndex >= 0) {
+      e.preventDefault();
+      const target = visibleResults[safeActiveIndex];
+      if (target) {
+        handleSelect(target.href);
+      }
+    }
+  }
+
+  let runningIndex = -1;
 
   return (
     <div
@@ -97,8 +124,12 @@ export function UniversalSearchModal({
           <input
             ref={inputRef}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search records"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Search customers, phones, TKT-, MCH-, serials..."
             className="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
           />
           <button
@@ -114,11 +145,11 @@ export function UniversalSearchModal({
         <div className="max-h-[56vh] overflow-y-auto p-2">
           {query.trim().length < 2 ? (
             <p className="px-3 py-8 text-center text-xs text-text-muted">
-              Type at least 2 characters to search across Company OS records.
+              Type at least 2 characters to search across Company OS records. Use ↑↓ and Enter to navigate.
             </p>
           ) : loading ? (
             <p className="px-3 py-8 text-center text-xs text-text-muted">
-              Searching
+              Searching...
             </p>
           ) : visibleResults.length === 0 ? (
             <p className="px-3 py-8 text-center text-xs text-text-muted">
@@ -131,29 +162,41 @@ export function UniversalSearchModal({
                   {group}
                 </div>
                 <div className="space-y-0.5">
-                  {items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelect(item.href)}
-                      className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-subtle cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-text-primary">
-                          {item.title}
-                        </p>
-                        <p className="truncate text-xs text-text-secondary">
-                          {item.subtitle}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {item.badge ? (
-                          <Badge tone="slate">{item.badge}</Badge>
-                        ) : null}
-                        <ArrowRight className="h-3.5 w-3.5 text-text-muted" />
-                      </div>
-                    </button>
-                  ))}
+                  {items.map((item) => {
+                    runningIndex += 1;
+                    const isActive = runningIndex === safeActiveIndex;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelect(item.href)}
+                        onMouseEnter={() => {
+                          const idx = visibleResults.findIndex(
+                            (r) => r.id === item.id
+                          );
+                          if (idx >= 0) setActiveIndex(idx);
+                        }}
+                        className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left cursor-pointer ${
+                          isActive ? "bg-subtle ring-1 ring-inset ring-brand-accent/40" : "hover:bg-subtle"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-text-primary">
+                            {item.title}
+                          </p>
+                          <p className="truncate text-xs text-text-secondary">
+                            {item.subtitle}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {item.badge ? (
+                            <Badge tone="slate">{item.badge}</Badge>
+                          ) : null}
+                          <ArrowRight className="h-3.5 w-3.5 text-text-muted" />
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ))

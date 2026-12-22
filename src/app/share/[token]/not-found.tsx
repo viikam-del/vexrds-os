@@ -17,7 +17,7 @@ export default function SharedReportNotFound() {
         </p>
         <Link
           href="/login"
-          className="mt-5 inline-flex h-9 items-center rounded-md border border-border-default bg-surface px-3 text-xs font-medium text-text-primary hover:bg-subtle"
+          className="mt-5 inline-flex h-11 items-center rounded-md border border-border-default bg-surface px-4 text-xs font-medium text-text-primary hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent focus-visible:ring-offset-2 sm:h-9"
         >
           Staff Sign In
         </Link>

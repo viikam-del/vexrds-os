@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
 import { ToastProvider } from "@/components/ui/toast";
 import "./globals.css";
 

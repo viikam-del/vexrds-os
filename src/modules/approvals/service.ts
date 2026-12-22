@@ -17,6 +17,8 @@ import type { createApprovalRequestSchema, decideApprovalSchema } from "./schema
 export interface ApprovalRequestView extends ApprovalRequestRow {
   requester: { id: string; full_name: string; designation: string } | null;
   approver: { id: string; full_name: string; designation: string } | null;
+  entityLabel?: string;
+  entityHref?: string | null;
 }
 
 export async function listApprovalRequests(
@@ -50,7 +52,120 @@ export async function listApprovalRequests(
   if (error) {
     throw new Error(`Failed to load approval requests: ${error.message}`);
   }
-  return (data ?? []) as unknown as ApprovalRequestView[];
+  const rows = (data ?? []) as unknown as ApprovalRequestView[];
+  if (rows.length === 0) return rows;
+
+  const idsFor = (type: string) =>
+    Array.from(
+      new Set(rows.filter((r) => r.entity_type === type).map((r) => r.entity_id))
+    );
+
+  const ticketIds = idsFor("service_ticket");
+  const eventIds = idsFor("calendar_event");
+  const oppIds = idsFor("sales_opportunity");
+  const custIds = idsFor("customer");
+  const empIds = idsFor("employee");
+
+  const [ticketsRes, eventsRes, oppsRes, custsRes, empsRes] = await Promise.all([
+    ticketIds.length > 0
+      ? supabase
+          .from("service_tickets")
+          .select("id, ticket_number, problem_description")
+          .eq("company_id", ctx.company.id)
+          .in("id", ticketIds)
+      : Promise.resolve({ data: [] }),
+    eventIds.length > 0
+      ? supabase
+          .from("calendar_events")
+          .select("id, title")
+          .eq("company_id", ctx.company.id)
+          .in("id", eventIds)
+      : Promise.resolve({ data: [] }),
+    oppIds.length > 0
+      ? supabase
+          .from("sales_opportunities")
+          .select("id, opportunity_code, title")
+          .eq("company_id", ctx.company.id)
+          .in("id", oppIds)
+      : Promise.resolve({ data: [] }),
+    custIds.length > 0
+      ? supabase
+          .from("customers")
+          .select("id, customer_code, business_name")
+          .eq("company_id", ctx.company.id)
+          .in("id", custIds)
+      : Promise.resolve({ data: [] }),
+    empIds.length > 0
+      ? supabase
+          .from("employees")
+          .select("id, employee_code, full_name")
+          .eq("company_id", ctx.company.id)
+          .in("id", empIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const ticketMap = new Map(
+    (ticketsRes.data ?? []).map((t) => [
+      t.id,
+      {
+        label: `${t.ticket_number} · ${t.problem_description.slice(0, 60)}`,
+        href: `/service/tickets?ticket=${t.id}`,
+      },
+    ])
+  );
+  const eventMap = new Map(
+    (eventsRes.data ?? []).map((e) => [
+      e.id,
+      { label: e.title, href: `/calendar?event=${e.id}` },
+    ])
+  );
+  const oppMap = new Map(
+    (oppsRes.data ?? []).map((o) => [
+      o.id,
+      {
+        label: `${o.opportunity_code} · ${o.title}`,
+        href: `/crm/pipeline`,
+      },
+    ])
+  );
+  const custMap = new Map(
+    (custsRes.data ?? []).map((c) => [
+      c.id,
+      {
+        label: `${c.customer_code} · ${c.business_name}`,
+        href: `/customers/${c.id}`,
+      },
+    ])
+  );
+  const empMap = new Map(
+    (empsRes.data ?? []).map((e) => [
+      e.id,
+      {
+        label: `${e.employee_code} · ${e.full_name}`,
+        href: `/admin/employees`,
+      },
+    ])
+  );
+
+  return rows.map((row) => {
+    let resolved: { label: string; href: string } | undefined;
+    if (row.entity_type === "service_ticket") resolved = ticketMap.get(row.entity_id);
+    else if (row.entity_type === "calendar_event") {
+      resolved = eventMap.get(row.entity_id);
+      if (!resolved && typeof row.payload?.title === "string") {
+        resolved = { label: row.payload.title, href: "/calendar" };
+      }
+    } else if (row.entity_type === "sales_opportunity") resolved = oppMap.get(row.entity_id);
+    else if (row.entity_type === "customer") resolved = custMap.get(row.entity_id);
+    else if (row.entity_type === "employee") resolved = empMap.get(row.entity_id);
+
+    return {
+      ...row,
+      entityLabel:
+        resolved?.label ?? `${row.entity_type.replace(/_/g, " ")} · ${row.entity_id.slice(0, 8)}`,
+      entityHref: resolved?.href ?? null,
+    };
+  });
 }
 
 export async function createApprovalRequest(

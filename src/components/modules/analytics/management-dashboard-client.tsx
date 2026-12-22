@@ -339,48 +339,61 @@ export function ManagementDashboardClient({
               </CardHeader>
               <CardContent>
                 <div className="grid h-48 grid-cols-6 items-end gap-3 border-b border-border-default pb-3">
-                  {report.trends.map((b) => (
-                    <div
-                      key={b.bucketLabel}
-                      className="flex h-full flex-col items-center justify-end gap-1.5"
-                    >
-                      <div className="flex h-36 w-full items-end justify-center gap-1">
-                        <div
-                          className="w-2.5 rounded-t bg-blue-600"
-                          style={{
-                            height: `${Math.max(
-                              6,
-                              Math.round((b.leadsCount / maxTrend) * 100)
-                            )}%`,
-                          }}
-                          title={`Leads: ${b.leadsCount}`}
-                        />
-                        <div
-                          className="w-2.5 rounded-t bg-amber-500"
-                          style={{
-                            height: `${Math.max(
-                              6,
-                              Math.round((b.ticketsCount / maxTrend) * 100)
-                            )}%`,
-                          }}
-                          title={`Reported Tickets: ${b.ticketsCount}`}
-                        />
-                        <div
-                          className="w-2.5 rounded-t bg-emerald-600"
-                          style={{
-                            height: `${Math.max(
-                              6,
-                              Math.round((b.resolvedTicketsCount / maxTrend) * 100)
-                            )}%`,
-                          }}
-                          title={`Resolved Tickets: ${b.resolvedTicketsCount}`}
-                        />
+                  {report.trends.map((b) => {
+                    const leadsPct =
+                      b.leadsCount > 0
+                        ? Math.max(4, Math.round((b.leadsCount / maxTrend) * 100))
+                        : 0;
+                    const ticketsPct =
+                      b.ticketsCount > 0
+                        ? Math.max(4, Math.round((b.ticketsCount / maxTrend) * 100))
+                        : 0;
+                    const resolvedPct =
+                      b.resolvedTicketsCount > 0
+                        ? Math.max(
+                            4,
+                            Math.round((b.resolvedTicketsCount / maxTrend) * 100)
+                          )
+                        : 0;
+                    return (
+                      <div
+                        key={b.bucketLabel}
+                        className="flex h-full flex-col items-center justify-end gap-1"
+                      >
+                        <span className="font-mono text-[10px] text-text-muted tabular-nums">
+                          {b.leadsCount}/{b.ticketsCount}/{b.resolvedTicketsCount}
+                        </span>
+                        <div className="flex h-32 w-full items-end justify-center gap-1">
+                          <div
+                            className={`w-2.5 rounded-t ${
+                              leadsPct > 0 ? "bg-blue-600" : "h-0.5 bg-border-default"
+                            }`}
+                            style={leadsPct > 0 ? { height: `${leadsPct}%` } : undefined}
+                            title={`Leads: ${b.leadsCount}`}
+                          />
+                          <div
+                            className={`w-2.5 rounded-t ${
+                              ticketsPct > 0 ? "bg-amber-500" : "h-0.5 bg-border-default"
+                            }`}
+                            style={ticketsPct > 0 ? { height: `${ticketsPct}%` } : undefined}
+                            title={`Reported Tickets: ${b.ticketsCount}`}
+                          />
+                          <div
+                            className={`w-2.5 rounded-t ${
+                              resolvedPct > 0
+                                ? "bg-emerald-600"
+                                : "h-0.5 bg-border-default"
+                            }`}
+                            style={resolvedPct > 0 ? { height: `${resolvedPct}%` } : undefined}
+                            title={`Resolved Tickets: ${b.resolvedTicketsCount}`}
+                          />
+                        </div>
+                        <span className="text-[11px] font-medium text-text-muted">
+                          {b.bucketLabel}
+                        </span>
                       </div>
-                      <span className="text-[11px] font-medium text-text-muted">
-                        {b.bucketLabel}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-4 text-xs text-text-secondary">
                   <span className="flex items-center gap-1.5">
