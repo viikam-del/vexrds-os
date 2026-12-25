@@ -31,7 +31,8 @@ export const updateLeadSchema = createLeadSchema.extend({
 export const convertLeadSchema = z.object({
   leadId: z.string().uuid(),
   existingCustomerId: z.string().uuid().nullable().optional(),
-  customerBusinessName: z.string().trim().min(2).max(180).optional(),
+  createCustomerNow: z.boolean().optional().default(false),
+  customerBusinessName: z.string().trim().max(180).optional().default(""),
   customerCategory: z.string().trim().min(1).max(80).optional().default("commercial_print"),
   opportunityTitle: z.string().trim().min(2, "Opportunity title is required").max(180),
   stageCode: z.string().trim().min(1).max(60).default("interested"),

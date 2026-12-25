@@ -351,10 +351,10 @@ export async function getSalesQuoteDetail(
       : Promise.resolve({ data: null }),
     supabase
       .from("sales_opportunities")
-      .select("opportunity_code, title")
+      .select("opportunity_code, title, lead_id")
       .eq("company_id", ctx.company.id)
       .eq("id", quote.opportunity_id)
-      .maybeSingle<{ opportunity_code: string; title: string }>(),
+      .maybeSingle<{ opportunity_code: string; title: string; lead_id: string | null }>(),
     quote.created_by
       ? supabase
           .from("employees")
@@ -369,6 +369,34 @@ export async function getSalesQuoteDetail(
     throw new ValidationError(`Could not read quote items: ${itemsRes.error.message}`);
   }
 
+  let customerFallback = custRes.data ?? null;
+  if (!customerFallback && oppRes.data?.lead_id) {
+    const { data: leadRow } = await supabase
+      .from("leads")
+      .select("business_name, lead_name, lead_code, address, city, phone, email")
+      .eq("company_id", ctx.company.id)
+      .eq("id", oppRes.data.lead_id)
+      .maybeSingle<{
+        business_name: string | null;
+        lead_name: string;
+        lead_code: string;
+        address: string | null;
+        city: string | null;
+        phone: string | null;
+        email: string | null;
+      }>();
+    if (leadRow) {
+      customerFallback = {
+        business_name: leadRow.business_name || leadRow.lead_name,
+        customer_code: leadRow.lead_code,
+        billing_address:
+          [leadRow.address, leadRow.city].filter(Boolean).join(", ") || null,
+        primary_phone: leadRow.phone,
+        primary_email: leadRow.email,
+      };
+    }
+  }
+
   return {
     quote,
     items: (itemsRes.data ?? []) as SalesQuoteItemRow[],
@@ -378,8 +406,10 @@ export async function getSalesQuoteDetail(
       contact_phone: ctx.company.contact_phone,
       currency: ctx.company.currency,
     },
-    customer: custRes.data ?? null,
-    opportunity: oppRes.data ?? null,
+    customer: customerFallback,
+    opportunity: oppRes.data
+      ? { opportunity_code: oppRes.data.opportunity_code, title: oppRes.data.title }
+      : null,
     creatorName: empRes.data?.full_name ?? ctx.employee.full_name,
   };
 }

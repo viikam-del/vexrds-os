@@ -738,7 +738,7 @@ function LeadDetailDialog({
           {canEdit && lead.status_code !== "converted" ? (
             <Button size="sm" variant="accent" onClick={onConvert}>
               <ArrowRightCircle className="h-3.5 w-3.5" />
-              Convert to Opportunity
+              Move to Pipeline
             </Button>
           ) : null}
         </div>
@@ -917,7 +917,12 @@ function ConvertLeadDialog({
   onClose: () => void;
   onConverted: (opportunityId: string) => void;
 }) {
-  const [existingCustomerId, setExistingCustomerId] = React.useState("");
+  const [accountMode, setAccountMode] = React.useState<
+    "lead_only" | "existing_customer" | "create_now"
+  >(lead.converted_customer_id ? "existing_customer" : "lead_only");
+  const [existingCustomerId, setExistingCustomerId] = React.useState(
+    lead.converted_customer_id ?? ""
+  );
   const [customerBusinessName, setCustomerBusinessName] = React.useState(
     lead.business_name || lead.lead_name
   );
@@ -945,7 +950,7 @@ function ConvertLeadDialog({
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (existingCustomerId) {
+    if (accountMode !== "create_now") {
       return;
     }
     const timer = setTimeout(async () => {
@@ -957,7 +962,7 @@ function ConvertLeadDialog({
       if (res.ok) setDuplicates(res.data);
     }, 250);
     return () => clearTimeout(timer);
-  }, [existingCustomerId, customerBusinessName, lead.phone, lead.email]);
+  }, [accountMode, customerBusinessName, lead.phone, lead.email]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -965,8 +970,13 @@ function ConvertLeadDialog({
     setError(null);
     const res = await convertLeadAction({
       leadId: lead.id,
-      existingCustomerId: existingCustomerId || null,
-      customerBusinessName,
+      existingCustomerId:
+        accountMode === "existing_customer" && existingCustomerId
+          ? existingCustomerId
+          : null,
+      createCustomerNow: accountMode === "create_now",
+      customerBusinessName:
+        accountMode === "create_now" ? customerBusinessName : "",
       customerCategory,
       opportunityTitle,
       stageCode,
@@ -987,85 +997,14 @@ function ConvertLeadDialog({
     <Dialog
       open
       onClose={onClose}
-      title="Convert Lead to Customer & Opportunity"
-      description="Links an existing Customer 360 record or creates a new canonical customer before opening the pipeline deal."
+      title="Move Lead to Sales Pipeline"
+      description="Track this enquiry in the Kanban pipeline as a Lead — a Customer record is created automatically only when the deal is Won."
       maxWidthClass="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <FormAlert message={error} />
 
-        <FormSection title="1. Canonical Customer Record">
-          <FormField label="Link Existing Customer (or leave blank to create new)">
-            <Select
-              value={existingCustomerId}
-              onChange={(e) => setExistingCustomerId(e.target.value)}
-            >
-              <option value="">Create New Canonical Customer</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.business_name} ({c.customer_code})
-                </option>
-              ))}
-            </Select>
-          </FormField>
-
-          {!existingCustomerId ? (
-            <>
-              {duplicates.length > 0 ? (
-                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
-                  <p className="flex items-center gap-1.5 font-semibold">
-                    <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-                    Possible existing customer match: {duplicates[0].businessName}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() =>
-                        setExistingCustomerId(duplicates[0].customerId)
-                      }
-                    >
-                      Link to {duplicates[0].businessName}
-                    </Button>
-                  </div>
-                  <label className="mt-2 flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={confirmNotDuplicate}
-                      onChange={(e) => setConfirmNotDuplicate(e.target.checked)}
-                    />
-                    Create as separate customer anyway
-                  </label>
-                </div>
-              ) : null}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label="New Customer Business Name" required>
-                  <Input
-                    required
-                    value={customerBusinessName}
-                    onChange={(e) => setCustomerBusinessName(e.target.value)}
-                  />
-                </FormField>
-                <FormField label="Customer Category">
-                  <Select
-                    value={customerCategory}
-                    onChange={(e) => setCustomerCategory(e.target.value)}
-                  >
-                    {customerCategories.map((c) => (
-                      <option key={c.id} value={c.code}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
-              </div>
-            </>
-          ) : null}
-        </FormSection>
-
-        <FormSection title="2. Pipeline Opportunity">
+        <FormSection title="1. Pipeline Opportunity">
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="Opportunity Title" required className="sm:col-span-2">
               <Input
@@ -1080,7 +1019,7 @@ function ConvertLeadDialog({
                 onChange={(e) => setStageCode(e.target.value)}
               >
                 {stages
-                  .filter((s) => s.code !== "won" && s.code !== "lost")
+                  .filter((s) => s.code !== "lost")
                   .map((s) => (
                     <option key={s.id} value={s.code}>
                       {s.label}
@@ -1125,12 +1064,117 @@ function ConvertLeadDialog({
           </FormField>
         </FormSection>
 
+        <FormSection
+          title="2. Account Status"
+          description="Leads stay out of your Customer Directory until Won, unless you link a repeat customer."
+        >
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["lead_only", "Keep as Lead (Auto-convert on Won)"],
+                ["existing_customer", "Link Existing Customer"],
+                ["create_now", "Create Customer Now"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setAccountMode(mode)}
+                className={`min-h-9 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer sm:min-h-8 ${
+                  accountMode === mode
+                    ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-200"
+                    : "border-border-default bg-surface text-text-secondary hover:bg-subtle"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {accountMode === "existing_customer" ? (
+            <FormField label="Select Existing Customer" required>
+              <Select
+                required
+                value={existingCustomerId}
+                onChange={(e) => setExistingCustomerId(e.target.value)}
+              >
+                <option value="">Choose repeat customer...</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.business_name} ({c.customer_code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
+
+          {accountMode === "create_now" ? (
+            <>
+              {duplicates.length > 0 ? (
+                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
+                  <p className="flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                    Possible existing customer match: {duplicates[0].businessName}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setExistingCustomerId(duplicates[0].customerId);
+                        setAccountMode("existing_customer");
+                      }}
+                    >
+                      Link to {duplicates[0].businessName}
+                    </Button>
+                  </div>
+                  <label className="mt-2 flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmNotDuplicate}
+                      onChange={(e) => setConfirmNotDuplicate(e.target.checked)}
+                    />
+                    Create as separate customer anyway
+                  </label>
+                </div>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField label="New Customer Business Name" required>
+                  <Input
+                    required
+                    value={customerBusinessName}
+                    onChange={(e) => setCustomerBusinessName(e.target.value)}
+                  />
+                </FormField>
+                <FormField label="Customer Category">
+                  <Select
+                    value={customerCategory}
+                    onChange={(e) => setCustomerCategory(e.target.value)}
+                  >
+                    {customerCategories.map((c) => (
+                      <option key={c.id} value={c.code}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+              </div>
+            </>
+          ) : null}
+        </FormSection>
+
         <FormFooter
           onCancel={onClose}
           saving={saving}
-          savingLabel="Converting..."
-          submitLabel="Convert Lead"
-          disabled={!existingCustomerId && duplicates.length > 0 && !confirmNotDuplicate}
+          savingLabel="Moving..."
+          submitLabel="Move to Pipeline"
+          disabled={
+            accountMode === "create_now" &&
+            duplicates.length > 0 &&
+            !confirmNotDuplicate
+          }
         />
       </form>
     </Dialog>

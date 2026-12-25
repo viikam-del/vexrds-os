@@ -38,6 +38,7 @@ function revalidateCrmPaths(customerId?: string | null) {
   revalidatePath("/crm/leads");
   revalidatePath("/crm/pipeline");
   revalidatePath("/crm/follow-ups");
+  revalidatePath("/customers");
   revalidatePath("/calendar");
   revalidatePath("/");
   if (customerId) {
@@ -75,7 +76,7 @@ export async function updateLeadAction(
 
 export async function convertLeadAction(
   raw: unknown
-): Promise<ActionResult<{ customerId: string; opportunityId: string }>> {
+): Promise<ActionResult<{ customerId: string | null; opportunityId: string }>> {
   try {
     const ctx = await requireActionAuthContext();
     const parsed = convertLeadSchema.parse(raw);

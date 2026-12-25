@@ -17,7 +17,11 @@ import type { EmployeeDirectoryItem } from "@/modules/admin/service";
 import type { ProductListItem } from "@/modules/catalog/service";
 import type { SalesQuoteView } from "@/modules/crm/quotes-service";
 import { calculateQuoteTotals } from "@/modules/crm/schemas";
-import type { InteractionView, OpportunityView } from "@/modules/crm/service";
+import type {
+  InteractionView,
+  LeadView,
+  OpportunityView,
+} from "@/modules/crm/service";
 import type { CustomerListItem } from "@/modules/customers/service";
 import {
   createFollowUpAction,
@@ -53,6 +57,7 @@ interface Props {
   currentEmployeeId: string;
   currency: string;
   opportunities: OpportunityView[];
+  leads?: LeadView[];
   stages: SystemConfigRow[];
   eventCategories: SystemConfigRow[];
   employees: EmployeeDirectoryItem[];
@@ -73,6 +78,7 @@ export function PipelineClient({
   currentEmployeeId,
   currency,
   opportunities,
+  leads = [],
   stages,
   eventCategories,
   employees,
@@ -123,7 +129,9 @@ export function PipelineClient({
       return (
         opp.title.toLowerCase().includes(q) ||
         opp.opportunity_code.toLowerCase().includes(q) ||
-        (opp.customer?.business_name ?? "").toLowerCase().includes(q)
+        (opp.customer?.business_name ?? "").toLowerCase().includes(q) ||
+        (opp.lead?.business_name ?? "").toLowerCase().includes(q) ||
+        (opp.lead?.lead_name ?? "").toLowerCase().includes(q)
       );
     });
   }, [optimisticOpportunities, search, ownerFilter]);
@@ -319,6 +327,13 @@ export function PipelineClient({
                         <p className="mt-1 truncate text-text-secondary">
                           {opp.customer.business_name}
                         </p>
+                      ) : opp.lead ? (
+                        <p className="mt-1 truncate text-text-secondary">
+                          {opp.lead.business_name || opp.lead.lead_name}{" "}
+                          <span className="text-[10px] text-amber-700 dark:text-amber-300">
+                            · Lead
+                          </span>
+                        </p>
                       ) : null}
                       {opp.next_action ? (
                         <p className="mt-2 rounded bg-canvas px-2 py-1 text-[11px] text-text-secondary">
@@ -377,6 +392,7 @@ export function PipelineClient({
         stages={stages}
         employees={employees}
         customers={customers}
+        leads={leads}
         defaultCustomerId={defaultCustomerId}
         onSaved={() => {
           setCreateOpen(false);
@@ -433,6 +449,7 @@ function CreateOpportunityDialog({
   stages,
   employees,
   customers,
+  leads,
   defaultCustomerId = "",
   onSaved,
 }: {
@@ -443,11 +460,13 @@ function CreateOpportunityDialog({
   stages: SystemConfigRow[];
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
+  leads: LeadView[];
   defaultCustomerId?: string;
   onSaved: () => void;
 }) {
   const [title, setTitle] = React.useState("");
   const [customerId, setCustomerId] = React.useState(defaultCustomerId);
+  const [leadId, setLeadId] = React.useState("");
   const [stageCode, setStageCode] = React.useState(
     stages[0]?.code ?? "new_lead"
   );
@@ -467,6 +486,7 @@ function CreateOpportunityDialog({
     const res = await createOpportunityAction({
       title,
       customerId: customerId || null,
+      leadId: leadId || null,
       stageCode,
       estimatedValue: Number(estimatedValue || 0),
       currency,
@@ -482,6 +502,7 @@ function CreateOpportunityDialog({
       return;
     }
     setTitle("");
+    setLeadId("");
     setNextAction("");
     onSaved();
   }
@@ -491,13 +512,13 @@ function CreateOpportunityDialog({
       open={open}
       onClose={onClose}
       title="New Sales Opportunity"
-      description="Track a machinery, consumable supply, or AMC deal with an accountable owner and concrete next step."
+      description="Track a deal against a Lead or an existing Customer — Leads auto-promote to Customers only when Won."
       maxWidthClass="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <FormAlert message={error} />
 
-        <FormSection title="1. Deal & Customer">
+        <FormSection title="1. Deal & Prospect">
           <FormChipGroup
             label="Deal Scope Presets"
             items={[
@@ -522,12 +543,51 @@ function CreateOpportunityDialog({
           </FormField>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Customer">
+            <FormField label="Active Lead (optional)">
+              <Select
+                value={leadId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setLeadId(id);
+                  if (id) {
+                    setCustomerId("");
+                    const found = leads.find((l) => l.id === id);
+                    if (found) {
+                      if (!title.trim()) {
+                        setTitle(
+                          found.product_interest
+                            ? `${found.business_name || found.lead_name} — ${found.product_interest}`
+                            : found.lead_name
+                        );
+                      }
+                      if (
+                        estimatedValue === "0" &&
+                        found.estimated_value &&
+                        found.estimated_value > 0
+                      ) {
+                        setEstimatedValue(String(found.estimated_value));
+                      }
+                    }
+                  }
+                }}
+              >
+                <option value="">No lead linked</option>
+                {leads.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.business_name || l.lead_name} ({l.lead_code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Existing Customer (optional)">
               <Select
                 value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
+                onChange={(e) => {
+                  setCustomerId(e.target.value);
+                  if (e.target.value) setLeadId("");
+                }}
               >
-                <option value="">Select customer...</option>
+                <option value="">Not a customer yet (Lead / Prospect)</option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.business_name}
@@ -968,12 +1028,23 @@ function OpportunityDetailDialog({
               >
                 Open Customer 360 →
               </Link>
+            ) : opp.lead ? (
+              <Link
+                href={`/crm/leads?lead=${opp.lead.id}`}
+                className="text-xs font-medium text-amber-700 hover:underline dark:text-amber-300"
+              >
+                Lead: {opp.lead.business_name || opp.lead.lead_name} (auto-converts when Won) →
+              </Link>
             ) : (
-              <span />
+              <span className="text-xs text-text-muted">
+                Prospect deal (not yet converted to Customer)
+              </span>
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              {canCreateHandoff && opp.customer_id && stageCode === "won" ? (
+              {canCreateHandoff &&
+              (opp.customer_id || opp.lead_id) &&
+              stageCode === "won" ? (
                 <Button
                   size="sm"
                   variant="accent"

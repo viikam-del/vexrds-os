@@ -2,7 +2,7 @@ import { Shield } from "lucide-react";
 import { can, requirePageAuthContext } from "@/core/auth/context";
 import { listEmployees, listSystemConfigs } from "@/modules/admin/service";
 import { listProducts } from "@/modules/catalog/service";
-import { listOpportunities } from "@/modules/crm/service";
+import { listLeads, listOpportunities } from "@/modules/crm/service";
 import { listCustomers } from "@/modules/customers/service";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -28,9 +28,10 @@ export default async function CrmPipelinePage({
   const canViewCustomers = can(auth, "customers", "view");
   const canViewCatalog = can(auth, "catalog", "view") || can(auth, "service", "view");
 
-  const [opportunities, stages, eventCategories, employees, customers, catalogProducts] =
+  const [opportunities, leads, stages, eventCategories, employees, customers, catalogProducts] =
     await Promise.all([
       listOpportunities(auth),
+      listLeads(auth),
       listSystemConfigs(auth.company.id, "pipeline_stage"),
       listSystemConfigs(auth.company.id, "event_category"),
       listEmployees(auth.company.id),
@@ -38,6 +39,9 @@ export default async function CrmPipelinePage({
       canViewCatalog ? listProducts(auth) : Promise.resolve([]),
     ]);
 
+  const activeLeads = leads.filter(
+    (l) => l.status_code !== "converted" && l.status_code !== "archived"
+  );
   const machineProducts = catalogProducts.filter((p) => p.product_type === "machine");
 
   return (
@@ -55,6 +59,7 @@ export default async function CrmPipelinePage({
         currentEmployeeId={auth.employee.id}
         currency={auth.company.currency}
         opportunities={opportunities}
+        leads={activeLeads}
         stages={stages}
         eventCategories={eventCategories}
         employees={employees}

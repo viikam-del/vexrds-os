@@ -18,7 +18,10 @@ import {
   ValidationError,
 } from "@/core/errors/app-error";
 import { createNotification } from "@/core/notifications/notification-service";
-import { createCustomer } from "@/modules/customers/service";
+import {
+  checkCustomerDuplicates,
+  createCustomer,
+} from "@/modules/customers/service";
 import { createMachine } from "@/modules/catalog/service";
 import { createServiceTicket } from "@/modules/service/service";
 import { computeCrmMetrics } from "./analytics";
@@ -45,6 +48,12 @@ export interface LeadView extends LeadRow {
 
 export interface OpportunityView extends SalesOpportunityRow {
   customer: { id: string; business_name: string; customer_code: string } | null;
+  lead: {
+    id: string;
+    lead_name: string;
+    business_name: string | null;
+    lead_code: string;
+  } | null;
   owner: { id: string; full_name: string; designation: string } | null;
   supporters: Array<{ employee: { id: string; full_name: string } | null }>;
 }
@@ -272,10 +281,137 @@ export async function updateLead(
   return updated;
 }
 
+async function ensureCustomerForWonOpportunity(
+  ctx: AuthContext,
+  opp: SalesOpportunityRow
+): Promise<string | null> {
+  const supabase = await createServerSupabaseClient();
+  const nowIso = new Date().toISOString();
+
+  if (opp.customer_id) {
+    await supabase
+      .from("customers")
+      .update({ status: "active", updated_by: ctx.employee.id })
+      .eq("id", opp.customer_id)
+      .eq("company_id", ctx.company.id)
+      .eq("status", "prospect");
+    return opp.customer_id;
+  }
+
+  if (!opp.lead_id) {
+    return null;
+  }
+
+  const { data: lead } = await supabase
+    .from("leads")
+    .select("*")
+    .eq("id", opp.lead_id)
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .maybeSingle<LeadRow>();
+
+  if (!lead) {
+    return null;
+  }
+
+  let customerId = lead.converted_customer_id ?? null;
+
+  if (!customerId) {
+    const businessName = lead.business_name?.trim() || lead.lead_name;
+    const matches = await checkCustomerDuplicates(ctx, {
+      businessName,
+      primaryPhone: lead.phone,
+      primaryEmail: lead.email,
+    });
+    const highMatch = matches.find((m) => m.confidence === "high");
+
+    if (highMatch) {
+      customerId = highMatch.customerId;
+      await supabase
+        .from("customers")
+        .update({ status: "active", updated_by: ctx.employee.id })
+        .eq("id", customerId)
+        .eq("company_id", ctx.company.id)
+        .eq("status", "prospect");
+    } else {
+      const createdCustomer = await createCustomer(ctx, {
+        businessName,
+        category: "commercial_print",
+        status: "active",
+        relationshipManagerId: opp.owner_id,
+        primaryPhone: lead.phone ?? "",
+        primaryEmail: lead.email ?? "",
+        gstTaxId: "",
+        primaryContactName: lead.contact_person ?? "",
+        primaryContactDesignation: "",
+        billingAddress:
+          lead.address || lead.city
+            ? {
+                line1: lead.address ?? "",
+                line2: "",
+                city: lead.city ?? "",
+                state: "",
+                postalCode: "",
+                country: "India",
+              }
+            : undefined,
+        notes: lead.requirements ?? lead.notes ?? "",
+        confirmNotDuplicate: true,
+      });
+      customerId = createdCustomer.id;
+    }
+  }
+
+  await Promise.all([
+    supabase
+      .from("sales_opportunities")
+      .update({ customer_id: customerId, updated_by: ctx.employee.id })
+      .eq("id", opp.id)
+      .eq("company_id", ctx.company.id),
+    supabase
+      .from("leads")
+      .update({
+        status_code: "converted",
+        converted_customer_id: customerId,
+        converted_at: lead.converted_at ?? nowIso,
+        updated_by: ctx.employee.id,
+      })
+      .eq("id", lead.id)
+      .eq("company_id", ctx.company.id),
+    supabase
+      .from("sales_quotes")
+      .update({ customer_id: customerId, updated_by: ctx.employee.id })
+      .eq("opportunity_id", opp.id)
+      .eq("company_id", ctx.company.id)
+      .is("customer_id", null),
+    supabase
+      .from("follow_ups")
+      .update({ customer_id: customerId, updated_by: ctx.employee.id })
+      .eq("company_id", ctx.company.id)
+      .or(`opportunity_id.eq.${opp.id},lead_id.eq.${lead.id}`)
+      .is("customer_id", null),
+    supabase
+      .from("customer_interactions")
+      .update({ customer_id: customerId })
+      .eq("company_id", ctx.company.id)
+      .or(`opportunity_id.eq.${opp.id},lead_id.eq.${lead.id}`)
+      .is("customer_id", null),
+    logActivity(ctx, {
+      action: "lead.converted",
+      summary: `Promoted lead ${lead.lead_code} to Customer on Won deal ${opp.opportunity_code}`,
+      entityType: "lead",
+      entityId: lead.id,
+      customerId,
+    }),
+  ]);
+
+  return customerId;
+}
+
 export async function convertLeadToOpportunity(
   ctx: AuthContext,
   input: z.infer<typeof convertLeadSchema>
-): Promise<{ customerId: string; opportunityId: string }> {
+): Promise<{ customerId: string | null; opportunityId: string }> {
   requirePermission(ctx, "crm", "create");
   const supabase = await createServerSupabaseClient();
 
@@ -291,7 +427,7 @@ export async function convertLeadToOpportunity(
 
   let customerId = input.existingCustomerId ?? lead.converted_customer_id ?? null;
 
-  if (!customerId) {
+  if (!customerId && (input.createCustomerNow || input.stageCode === "won")) {
     const businessName =
       input.customerBusinessName?.trim() ||
       lead.business_name?.trim() ||
@@ -300,7 +436,7 @@ export async function convertLeadToOpportunity(
     const createdCustomer = await createCustomer(ctx, {
       businessName,
       category: input.customerCategory,
-      status: "prospect",
+      status: input.stageCode === "won" ? "active" : "prospect",
       relationshipManagerId: input.ownerId,
       primaryPhone: lead.phone ?? "",
       primaryEmail: lead.email ?? "",
@@ -343,26 +479,32 @@ export async function convertLeadToOpportunity(
     notes: lead.requirements ?? "",
   });
 
+  const promotedCustomerId = opp.customer_id ?? customerId;
+
   await supabase
     .from("leads")
     .update({
-      status_code: "converted",
-      converted_customer_id: customerId,
-      converted_at: new Date().toISOString(),
+      status_code: promotedCustomerId ? "converted" : "qualified",
+      converted_customer_id: promotedCustomerId,
+      converted_at: promotedCustomerId
+        ? (lead.converted_at ?? new Date().toISOString())
+        : null,
       updated_by: ctx.employee.id,
     })
     .eq("id", lead.id)
     .eq("company_id", ctx.company.id);
 
   await logActivity(ctx, {
-    action: "lead.converted",
-    summary: `Converted lead ${lead.lead_code} to opportunity ${opp.opportunity_code}`,
+    action: promotedCustomerId ? "lead.converted" : "lead.qualified",
+    summary: promotedCustomerId
+      ? `Converted lead ${lead.lead_code} to opportunity ${opp.opportunity_code}`
+      : `Moved lead ${lead.lead_code} into pipeline as ${opp.opportunity_code}`,
     entityType: "lead",
     entityId: lead.id,
-    customerId,
+    customerId: promotedCustomerId,
   });
 
-  return { customerId, opportunityId: opp.id };
+  return { customerId: promotedCustomerId, opportunityId: opp.id };
 }
 
 export async function listOpportunities(
@@ -378,6 +520,7 @@ export async function listOpportunities(
       `
       *,
       customer:customers!sales_opportunities_customer_id_fkey (id, business_name, customer_code),
+      lead:leads!sales_opportunities_lead_id_fkey (id, lead_name, business_name, lead_code),
       owner:employees!sales_opportunities_owner_id_fkey (id, full_name, designation),
       supporters:opportunity_supporters (
         employee:employees!opportunity_supporters_employee_id_fkey (id, full_name)
@@ -452,6 +595,20 @@ export async function createOpportunity(
     );
   }
 
+  if (created.stage_code === "won") {
+    const promotedCustomerId = await ensureCustomerForWonOpportunity(ctx, created);
+    if (promotedCustomerId && !created.customer_id) {
+      created.customer_id = promotedCustomerId;
+    }
+  } else if (created.lead_id) {
+    await supabase
+      .from("leads")
+      .update({ status_code: "qualified", updated_by: ctx.employee.id })
+      .eq("id", created.lead_id)
+      .eq("company_id", ctx.company.id)
+      .in("status_code", ["new", "contacted"]);
+  }
+
   const supporters = Array.from(
     new Set(input.supportingEmployeeIds.filter((id) => id !== input.ownerId))
   );
@@ -514,7 +671,7 @@ export async function updateOpportunity(
     .from("sales_opportunities")
     .update({
       title: input.title,
-      customer_id: input.customerId ?? null,
+      customer_id: input.customerId ?? existing.customer_id ?? null,
       stage_code: input.stageCode,
       estimated_value: input.estimatedValue,
       currency: input.currency || existing.currency,
@@ -542,6 +699,13 @@ export async function updateOpportunity(
     throw new Error(
       `Failed to update opportunity: ${error?.message ?? "Unknown error"}`
     );
+  }
+
+  if (updated.stage_code === "won") {
+    const promotedCustomerId = await ensureCustomerForWonOpportunity(ctx, updated);
+    if (promotedCustomerId && !updated.customer_id) {
+      updated.customer_id = promotedCustomerId;
+    }
   }
 
   if (hasPermission(ctx.permissions, "crm", "edit")) {
@@ -638,13 +802,11 @@ export async function moveOpportunityStage(
     throw new Error(`Failed to move stage: ${error?.message ?? "Unknown error"}`);
   }
 
-  if (updated.stage_code === "won" && updated.customer_id) {
-    await supabase
-      .from("customers")
-      .update({ status: "active", updated_by: ctx.employee.id })
-      .eq("id", updated.customer_id)
-      .eq("company_id", ctx.company.id)
-      .eq("status", "prospect");
+  if (updated.stage_code === "won") {
+    const promotedCustomerId = await ensureCustomerForWonOpportunity(ctx, updated);
+    if (promotedCustomerId && !updated.customer_id) {
+      updated.customer_id = promotedCustomerId;
+    }
   }
 
   await Promise.all([
@@ -994,11 +1156,6 @@ export async function wonDealHandoff(
     .maybeSingle<SalesOpportunityRow>();
 
   if (!opp) throw new NotFoundError("Sales opportunity");
-  if (!opp.customer_id) {
-    throw new ValidationError(
-      "Link this opportunity to a Customer record before scheduling installation."
-    );
-  }
 
   if (opp.stage_code !== "won") {
     await moveOpportunityStage(ctx, {
@@ -1006,6 +1163,16 @@ export async function wonDealHandoff(
       stageCode: "won",
     });
   }
+
+  const resolvedCustomerId =
+    opp.customer_id ?? (await ensureCustomerForWonOpportunity(ctx, opp));
+
+  if (!resolvedCustomerId) {
+    throw new ValidationError(
+      "Link this opportunity to a Customer or Lead before scheduling installation."
+    );
+  }
+  opp.customer_id = resolvedCustomerId;
 
   const today = new Date();
   const todayIso = today.toISOString().slice(0, 10);
