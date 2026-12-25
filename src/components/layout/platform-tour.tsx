@@ -213,7 +213,7 @@ export function PlatformTour({ auth }: { auth: AuthContext }) {
       ) : (
         <div
           aria-hidden="true"
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px]"
+          className="fixed inset-0 bg-slate-950/60"
           onClick={closeTour}
         />
       )}

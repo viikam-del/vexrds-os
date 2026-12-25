@@ -202,7 +202,7 @@ export function AmcClient({
           <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-44"
+            className="w-full sm:w-44"
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
@@ -307,7 +307,7 @@ export function AmcClient({
                         href={`/api/amc/${c.id}/certificate`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md border border-border-default bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary hover:bg-subtle"
+                        className="inline-flex min-h-10 items-center gap-1 rounded-md border border-border-default bg-surface px-3 py-1.5 text-xs font-medium text-text-primary hover:bg-subtle sm:min-h-8 sm:px-2.5"
                       >
                         <FileText className="h-3.5 w-3.5" />
                         Certificate
@@ -315,7 +315,7 @@ export function AmcClient({
                       {c.renewal_opportunity_id ? (
                         <Link
                           href={`/crm/pipeline?opp=${c.renewal_opportunity_id}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-950/80"
+                          className="inline-flex min-h-10 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 sm:min-h-8 sm:px-2.5 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-950/80"
                         >
                           Renewal Deal →
                         </Link>

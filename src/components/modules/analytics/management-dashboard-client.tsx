@@ -120,7 +120,7 @@ export function ManagementDashboardClient({
             {canExport ? (
               <a
                 href={exportHref("executive_summary")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800"
+                className="inline-flex h-11 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800 sm:h-9"
               >
                 <Download className="h-3.5 w-3.5" />
                 Export CSV
@@ -896,8 +896,47 @@ export function ManagementDashboardClient({
               </a>
             ) : null}
           </CardHeader>
-          <CardContent className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <CardContent>
+            {/* Mobile Employee Matrix Cards */}
+            <div className="space-y-3 md:hidden">
+              {report.employeeWorkload.map((w) => {
+                const overdueTotal = w.overdueFollowUps + w.overdueTasks;
+                return (
+                  <div
+                    key={w.employeeId}
+                    className="rounded-md border border-border-default bg-canvas p-3 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-text-primary">
+                          {w.fullName}
+                        </p>
+                        <p className="text-[11px] text-text-muted">
+                          {w.employeeCode} · {w.designation}
+                        </p>
+                      </div>
+                      {overdueTotal > 0 ? (
+                        <Badge tone="rose">{overdueTotal} overdue</Badge>
+                      ) : (
+                        <Badge tone="emerald">On track</Badge>
+                      )}
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-3 gap-2 text-[11px] text-text-secondary">
+                      <span>Leads: <strong className="text-text-primary">{w.leadsAssigned}</strong></span>
+                      <span>Deals: <strong className="text-text-primary">{w.activeOpps}</strong></span>
+                      <span>Won: <strong className="text-emerald-700 dark:text-emerald-400">{w.wonDeals}</strong></span>
+                      <span>Tickets: <strong className="text-text-primary">{w.openServiceTickets}</strong></span>
+                      <span>Visits: <strong className="text-text-primary">{w.scheduledVisits}/{w.completedVisits}</strong></span>
+                      <span>Tasks: <strong className="text-text-primary">{w.openTasks}</strong></span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-xs">
               <thead className="border-b border-border-default text-text-muted">
                 <tr>
                   <th className="py-2.5 pr-3 font-medium">Employee</th>
@@ -925,14 +964,14 @@ export function ManagementDashboardClient({
                     </td>
                     <td className="py-2.5 px-2">{w.leadsAssigned}</td>
                     <td className="py-2.5 px-2">{w.activeOpps}</td>
-                    <td className="py-2.5 px-2 text-emerald-700 font-medium">
+                    <td className="py-2.5 px-2 text-emerald-700 dark:text-emerald-400 font-medium">
                       {w.wonDeals}
                     </td>
                     <td className="py-2.5 px-2 font-medium">
                       {w.openServiceTickets}
                     </td>
                     <td className="py-2.5 px-2">{w.scheduledVisits}</td>
-                    <td className="py-2.5 px-2 text-blue-700">
+                    <td className="py-2.5 px-2 text-blue-700 dark:text-blue-400">
                       {w.completedVisits}
                     </td>
                     <td className="py-2.5 px-2">{w.openTasks}</td>
@@ -949,7 +988,8 @@ export function ManagementDashboardClient({
                   </tr>
                 ))}
               </tbody>
-            </table>
+              </table>
+            </div>
           </CardContent>
         </Card>
       ) : null}

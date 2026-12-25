@@ -176,8 +176,56 @@ export function PredictiveClient({ overview, canCreateTicket }: Props) {
               Register machines in the Machine Registry to see live predictive health scores.
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <div className="space-y-4">
+              {/* Mobile Predictive Risk Cards */}
+              <div className="space-y-3 md:hidden">
+                {overview.assessments.map((a) => (
+                  <div
+                    key={a.machineId}
+                    className="rounded-md border border-border-default bg-canvas p-3 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/machines/${a.machineId}`}
+                          className="font-mono font-semibold text-brand-accent hover:underline"
+                        >
+                          {a.machineCode} · {a.modelName}
+                        </Link>
+                        <p className="text-text-muted">
+                          {a.customerName}
+                          {a.serialNumber ? ` · SN ${a.serialNumber}` : ""}
+                        </p>
+                      </div>
+                      <Badge tone={RISK_TONE[a.riskLevel]}>
+                        {a.riskScore}/100
+                      </Badge>
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-text-secondary">
+                      <span>60d Failures: <strong className="text-text-primary">{a.breakdownsLast60d}</strong></span>
+                      <span>Last Service: <strong className="text-text-primary">{a.daysSinceLastService !== null ? `${a.daysSinceLastService}d ago` : "—"}</strong></span>
+                    </div>
+                    <p className="mt-1.5 text-text-secondary">
+                      Signals: {a.reasons.length > 0 ? a.reasons.join("; ") : "Healthy"}
+                    </p>
+                    <p className="mt-1 font-medium text-text-primary">
+                      {a.recommendedAction}
+                    </p>
+                    {canCreateTicket && a.riskScore >= 20 ? (
+                      <Link
+                        href={`/service/tickets?new=1&customerId=${a.customerId}`}
+                        className="mt-2 inline-flex min-h-9 items-center font-medium text-brand-accent hover:underline"
+                      >
+                        + Schedule Maintenance Ticket
+                      </Link>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full text-left text-xs">
                 <thead className="border-b border-border-default text-text-muted">
                   <tr>
                     <th className="py-2.5 pr-3 font-medium">Machine &amp; Customer</th>
@@ -233,7 +281,8 @@ export function PredictiveClient({ overview, canCreateTicket }: Props) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+                </table>
+              </div>
             </div>
           )}
         </CardContent>

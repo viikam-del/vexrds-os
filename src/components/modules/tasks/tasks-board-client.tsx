@@ -152,7 +152,7 @@ export function TasksBoardClient({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 rounded-lg border border-border-default bg-surface p-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap rounded-md border border-border-default bg-canvas p-0.5">
+          <div className="flex w-full flex-wrap rounded-md border border-border-default bg-canvas p-0.5 sm:w-auto">
             {(
               [
                 { id: "mine", label: "My Tasks" },
@@ -165,7 +165,7 @@ export function TasksBoardClient({
                 key={s.id}
                 type="button"
                 onClick={() => setScope(s.id)}
-                className={`rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                className={`min-h-10 flex-1 rounded px-2.5 py-1.5 text-xs font-medium cursor-pointer sm:min-h-8 sm:flex-none sm:py-1 ${
                   scope === s.id
                     ? "bg-surface text-text-primary shadow-2xs"
                     : "text-text-secondary hover:text-text-primary"
@@ -189,7 +189,7 @@ export function TasksBoardClient({
           <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-36"
+            className="w-full sm:w-36"
           >
             <option value="all">All Statuses</option>
             <option value="todo">To Do</option>
@@ -201,7 +201,7 @@ export function TasksBoardClient({
           <Select
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
-            className="w-36"
+            className="w-full sm:w-36"
           >
             <option value="all">All Priorities</option>
             <option value="urgent">Urgent</option>

@@ -32,7 +32,45 @@ export default async function AdminAuditLogsPage() {
         ]}
       />
 
-      <div className="overflow-hidden rounded-lg border border-border-default bg-surface">
+      {/* Mobile Audit Cards */}
+      <div className="space-y-3 md:hidden">
+        {logs.length === 0 ? (
+          <div className="rounded-lg border border-border-default bg-surface px-4 py-10 text-center text-xs text-text-muted">
+            No audit records logged yet.
+          </div>
+        ) : (
+          logs.map((log) => (
+            <div
+              key={log.id}
+              className="rounded-lg border border-border-default bg-surface p-3.5 text-xs shadow-2xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Badge tone="slate" className="font-mono">
+                  {log.action}
+                </Badge>
+                <span className="font-mono text-[11px] text-text-muted">
+                  {formatDateTime(log.created_at, auth.company.timezone)}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-text-primary">
+                  {log.actor?.full_name ?? "System"}
+                </span>
+                <span className="text-text-secondary">
+                  {log.entity_type}
+                  {log.entity_id ? ` · ${log.entity_id.slice(0, 8)}` : ""}
+                </span>
+              </div>
+              <pre className="mt-2 overflow-x-auto rounded bg-canvas p-2 font-mono text-[11px] text-text-secondary whitespace-pre-wrap break-all">
+                {JSON.stringify(log.new_values ?? {}, null, 0)}
+              </pre>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Audit Table */}
+      <div className="hidden overflow-hidden rounded-lg border border-border-default bg-surface md:block">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border-default bg-subtle/70 text-xs font-medium text-text-secondary">

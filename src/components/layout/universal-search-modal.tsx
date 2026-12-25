@@ -112,7 +112,7 @@ export function UniversalSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/40 px-4 pt-[12vh] backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/50 px-3 pt-[8vh] sm:px-4 sm:pt-[12vh]"
       role="dialog"
       aria-modal="true"
       aria-label="Universal Search"

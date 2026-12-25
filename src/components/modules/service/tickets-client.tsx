@@ -153,7 +153,7 @@ export function TicketsClient({
           <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-44"
+            className="w-full sm:w-44"
           >
             <option value="all">All Statuses</option>
             {statuses.map((s) => (
@@ -165,7 +165,7 @@ export function TicketsClient({
           <Select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="w-44"
+            className="w-full sm:w-44"
           >
             <option value="all">All Categories</option>
             {categories.map((c) => (

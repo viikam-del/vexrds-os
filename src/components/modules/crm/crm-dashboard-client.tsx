@@ -65,11 +65,11 @@ export function CrmDashboardClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border-default bg-surface p-3.5">
+      <div className="flex flex-col gap-2.5 rounded-lg border border-border-default bg-surface p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <Select
           value={String(selectedDays)}
           onChange={(e) => applyFilters(selectedEmployeeId, Number(e.target.value))}
-          className="w-44"
+          className="w-full sm:w-44"
         >
           <option value="7">Last 7 days</option>
           <option value="30">Last 30 days</option>
@@ -79,7 +79,7 @@ export function CrmDashboardClient({
         <Select
           value={selectedEmployeeId}
           onChange={(e) => applyFilters(e.target.value, selectedDays)}
-          className="w-56"
+          className="w-full sm:w-56"
         >
           <option value="all">All Employees</option>
           {employees.map((e) => (
@@ -266,7 +266,46 @@ export function CrmDashboardClient({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Sales Activity Cards */}
+          <div className="space-y-2.5 md:hidden">
+            {metrics.employeeActivity.length === 0 ? (
+              <p className="py-6 text-center text-xs text-text-muted">
+                No sales activity recorded in this timeframe.
+              </p>
+            ) : (
+              metrics.employeeActivity.map((row) => (
+                <div
+                  key={row.employeeId}
+                  className="rounded-md border border-border-default bg-canvas p-3 text-xs"
+                >
+                  <p className="font-semibold text-text-primary">
+                    {empMap.get(row.employeeId) ?? "Team Member"}
+                  </p>
+                  <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-text-secondary">
+                    <span>Leads: <strong className="text-text-primary">{row.leadsCount}</strong></span>
+                    <span>Deals: <strong className="text-text-primary">{row.activeOppsCount}</strong></span>
+                    <span>Won: <strong className="text-emerald-700 dark:text-emerald-400">{row.wonCount}</strong></span>
+                    <span>Notes: <strong className="text-text-primary">{row.interactionsCount}</strong></span>
+                    <span className="col-span-2">
+                      Overdue:{" "}
+                      <strong
+                        className={
+                          row.overdueFollowUpsCount > 0
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-text-muted"
+                        }
+                      >
+                        {row.overdueFollowUpsCount}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border-default text-xs text-text-secondary">
                 <tr>

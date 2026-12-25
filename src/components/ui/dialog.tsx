@@ -47,7 +47,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -69,13 +69,13 @@ export function Dialog({
           <button
             type="button"
             onClick={attemptClose}
-            className="shrink-0 rounded-md p-2 text-text-muted hover:bg-subtle hover:text-text-primary sm:p-1 cursor-pointer"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-subtle hover:text-text-primary sm:h-8 sm:w-8 cursor-pointer"
             aria-label="Close dialog"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+        <div className="overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">{children}</div>
       </div>
     </div>
   );

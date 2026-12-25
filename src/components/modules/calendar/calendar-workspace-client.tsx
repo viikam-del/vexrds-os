@@ -295,13 +295,13 @@ export function CalendarWorkspaceClient({
       {/* Controls Toolbar */}
       <div className="flex flex-col gap-3 rounded-lg border border-border-default bg-surface p-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md border border-border-default bg-canvas p-0.5">
+          <div className="flex w-full rounded-md border border-border-default bg-canvas p-0.5 sm:inline-flex sm:w-auto">
             {(["personal", "employee", "company"] as const).map((s) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => setScopeMode(s)}
-                className={`rounded px-2.5 py-1 text-xs font-medium capitalize cursor-pointer ${
+                className={`min-h-10 flex-1 rounded px-2.5 py-1.5 text-xs font-medium capitalize cursor-pointer sm:min-h-8 sm:flex-none sm:py-1 ${
                   scopeMode === s
                     ? "bg-surface text-text-primary shadow-2xs"
                     : "text-text-secondary hover:text-text-primary"
@@ -376,35 +376,37 @@ export function CalendarWorkspaceClient({
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7"
+              className="h-10 w-10 sm:h-7 sm:w-7"
               onClick={() => stepAnchor(-1)}
+              aria-label="Previous period"
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <button
               type="button"
               onClick={() => setAnchorDate(new Date())}
-              className="px-2 text-xs font-medium text-text-primary hover:underline cursor-pointer"
+              className="min-h-10 px-2.5 text-xs font-medium text-text-primary hover:underline cursor-pointer sm:min-h-7 sm:px-2"
             >
               Today
             </button>
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7"
+              className="h-10 w-10 sm:h-7 sm:w-7"
               onClick={() => stepAnchor(1)}
+              aria-label="Next period"
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
 
-          <div className="inline-flex rounded-md border border-border-default bg-canvas p-0.5">
+          <div className="flex w-full rounded-md border border-border-default bg-canvas p-0.5 sm:inline-flex sm:w-auto">
             {(["day", "week", "month", "agenda"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
                 onClick={() => setViewMode(v)}
-                className={`rounded px-2.5 py-1 text-xs font-medium capitalize cursor-pointer ${
+                className={`min-h-10 flex-1 rounded px-2.5 py-1.5 text-xs font-medium capitalize cursor-pointer sm:min-h-8 sm:flex-none sm:py-1 ${
                   viewMode === v
                     ? "bg-surface text-text-primary shadow-2xs"
                     : "text-text-secondary hover:text-text-primary"
@@ -516,11 +518,16 @@ export function CalendarWorkspaceClient({
 
       {viewMode === "month" ? (
         <div className="rounded-lg border border-border-default bg-surface p-3">
-          <div className="mb-3 text-sm font-semibold text-text-primary">
-            {anchorDate.toLocaleDateString([], {
-              month: "long",
-              year: "numeric",
-            })}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-text-primary">
+              {anchorDate.toLocaleDateString([], {
+                month: "long",
+                year: "numeric",
+              })}
+            </span>
+            <span className="text-[11px] text-text-muted md:hidden">
+              Swipe grid →
+            </span>
           </div>
           <div className="overflow-x-auto pb-1">
             <div className="min-w-[640px]">

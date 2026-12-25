@@ -124,7 +124,6 @@ export function AppShell({
       <div className="flex h-14 items-center justify-between gap-2 border-b border-border-default px-3.5">
         <Link
           href="/"
-          prefetch={false}
           onClick={() => {
             setMobileMenuOpen(false);
             setNavTarget("/");
@@ -146,10 +145,10 @@ export function AppShell({
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="shrink-0 rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary lg:hidden cursor-pointer"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-subtle hover:text-text-primary lg:hidden cursor-pointer"
           aria-label="Close navigation menu"
         >
-          <X className="h-4 w-4" />
+          <X className="h-5 w-5" />
         </button>
         <button
           type="button"
@@ -167,7 +166,7 @@ export function AppShell({
 
       <nav
         data-tour="sidebar-nav"
-        className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4"
+        className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-2.5 py-4"
       >
         {navGroups.map((group) => (
           <div key={group.label}>
@@ -184,8 +183,8 @@ export function AppShell({
                   <Link
                     key={item.id}
                     href={item.href}
-                    prefetch={false}
                     onMouseEnter={() => router.prefetch(item.href)}
+                    onTouchStart={() => router.prefetch(item.href)}
                     onClick={() => {
                       setMobileMenuOpen(false);
                       if (item.href !== pathname) {
@@ -194,7 +193,7 @@ export function AppShell({
                     }}
                     title={isCompact ? item.label : undefined}
                     className={cn(
-                      "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
+                      "flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors lg:min-h-9",
                       active
                         ? "bg-subtle text-text-primary"
                         : "text-text-secondary hover:bg-subtle/70 hover:text-text-primary",
@@ -222,14 +221,13 @@ export function AppShell({
         <div className={cn("flex items-center gap-2.5", isCompact && "justify-center")}>
           <Link
             href="/settings"
-            prefetch={false}
             onClick={() => {
               setMobileMenuOpen(false);
               setNavTarget("/settings");
             }}
             title="My Account & Security"
             className={cn(
-              "flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 transition-colors hover:bg-subtle",
+              "flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 transition-colors hover:bg-subtle lg:min-h-9",
               isCompact && "flex-none justify-center"
             )}
           >
@@ -258,20 +256,19 @@ export function AppShell({
                 }}
                 title="Interactive Platform Tour"
                 aria-label="Start platform tour"
-                className="rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary cursor-pointer"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-text-muted hover:bg-subtle hover:text-text-primary lg:h-8 lg:w-8 cursor-pointer"
               >
                 <HelpCircle className="h-4 w-4" />
               </button>
               <Link
                 href="/settings"
-                prefetch={false}
                 onClick={() => {
                   setMobileMenuOpen(false);
                   setNavTarget("/settings");
                 }}
                 title="Account Settings"
                 aria-label="Account Settings"
-                className="rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-text-muted hover:bg-subtle hover:text-text-primary lg:h-8 lg:w-8"
               >
                 <Settings className="h-4 w-4" />
               </Link>
@@ -279,7 +276,7 @@ export function AppShell({
                 type="button"
                 onClick={handleSignOut}
                 title="Sign out"
-                className="rounded-md p-1.5 text-text-muted hover:bg-subtle hover:text-text-primary cursor-pointer"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-text-muted hover:bg-subtle hover:text-text-primary lg:h-8 lg:w-8 cursor-pointer"
                 aria-label="Sign out"
               >
                 <LogOut className="h-4 w-4" />
@@ -321,7 +318,7 @@ export function AppShell({
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border-default bg-surface/95 px-3 backdrop-blur-xs sm:gap-3 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border-default bg-surface px-3 sm:gap-3 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
@@ -529,11 +526,11 @@ export function AppShell({
 
         {/* Top Navigation Progress Bar */}
         {isNavigating ? (
-          <div className="fixed inset-x-0 top-0 z-50 h-1 bg-brand-accent/80" />
+          <div className="fixed inset-x-0 top-0 z-50 h-0.5 bg-brand-accent" />
         ) : null}
 
         {/* Main Workspace Canvas */}
-        <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 overflow-x-clip px-4 py-6 sm:px-6">
+        <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 overflow-x-clip px-3 py-4 sm:px-6 sm:py-6">
           {children}
         </main>
       </div>
@@ -541,7 +538,7 @@ export function AppShell({
       {/* Mobile Bottom Tab Bar */}
       <nav
         data-tour="mobile-bottom-nav"
-        className="fixed bottom-0 left-0 right-0 z-30 flex min-h-14 items-center justify-around border-t border-border-default bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 flex min-h-14 items-center justify-around border-t border-border-default bg-surface px-1 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {mobileBottomItems.map((item) => {
           const Icon = item.icon;
@@ -550,14 +547,14 @@ export function AppShell({
             <Link
               key={item.id}
               href={item.href}
-              prefetch={false}
+              onTouchStart={() => router.prefetch(item.href)}
               onClick={() => {
                 if (item.href !== pathname) {
                   setNavTarget(item.href);
                 }
               }}
               className={cn(
-                "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium",
+                "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-transform active:scale-95",
                 active ? "text-brand-accent" : "text-text-muted"
               )}
             >
@@ -570,7 +567,7 @@ export function AppShell({
           type="button"
           onClick={() => setMobileMenuOpen(true)}
           aria-label="Open all navigation modules"
-          className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium text-text-muted hover:text-text-primary cursor-pointer"
+          className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium text-text-muted transition-transform hover:text-text-primary active:scale-95 cursor-pointer"
         >
           <Menu className="h-4 w-4" />
           <span>More</span>

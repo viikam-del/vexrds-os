@@ -152,7 +152,54 @@ export default async function ServiceDashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            {/* Mobile Engineer Workload Cards */}
+            <div className="space-y-2.5 md:hidden">
+              {metrics.engineerWorkload.length === 0 ? (
+                <p className="py-6 text-center text-xs text-text-muted">
+                  No engineer assignments recorded yet.
+                </p>
+              ) : (
+                metrics.engineerWorkload.map((row) => (
+                  <div
+                    key={row.employeeId}
+                    className="rounded-md border border-border-default bg-canvas p-3 text-xs"
+                  >
+                    <p className="font-semibold text-text-primary">
+                      {empMap.get(row.employeeId) ?? "Engineer"}
+                    </p>
+                    <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
+                      <span className="text-text-secondary">
+                        Open Tickets:{" "}
+                        <strong className="text-text-primary">
+                          {row.openAssignedTickets}
+                        </strong>
+                      </span>
+                      <span className="text-text-secondary">
+                        High/Urgent:{" "}
+                        <strong className="text-amber-700 dark:text-amber-400">
+                          {row.urgentOrHighTickets}
+                        </strong>
+                      </span>
+                      <span className="text-text-secondary">
+                        Scheduled Visits:{" "}
+                        <strong className="text-text-primary">
+                          {row.scheduledVisits}
+                        </strong>
+                      </span>
+                      <span className="text-text-secondary">
+                        Completed:{" "}
+                        <strong className="text-emerald-700 dark:text-emerald-400">
+                          {row.completedVisits}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-border-default text-text-secondary">
                   <tr>

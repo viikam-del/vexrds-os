@@ -134,7 +134,7 @@ export function EmployeesDirectoryClient({
           <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-40"
+            className="w-full sm:w-40"
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
@@ -829,7 +829,7 @@ function EmployeeOverridesDialog({
           <Select
             value={moduleFilter}
             onChange={(e) => setModuleFilter(e.target.value)}
-            className="w-40"
+            className="w-full sm:w-40"
           >
             <option value="all">All Modules</option>
             {modules.map((m) => (

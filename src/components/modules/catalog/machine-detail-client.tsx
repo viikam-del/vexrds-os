@@ -175,7 +175,7 @@ export function MachineDetailClient({
             {canCreateTicket ? (
               <Link
                 href={`/service/tickets?new=1&customerId=${machine.customer_id}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800"
+                className="inline-flex h-11 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800 sm:h-9"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Log Service Ticket
@@ -425,8 +425,33 @@ export function MachineDetailClient({
                   No spare parts logged on service visits for this machine yet.
                 </p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                <div className="space-y-3">
+                  {/* Mobile Parts Cards */}
+                  <div className="space-y-2 md:hidden">
+                    {partsReplaced.map((p) => (
+                      <div
+                        key={p.id}
+                        className="rounded-md border border-border-default bg-canvas p-3 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-medium text-text-primary">
+                            {p.part_name}
+                          </span>
+                          <Badge tone="slate">Qty {p.quantity}</Badge>
+                        </div>
+                        <p className="mt-1 font-mono text-[11px] text-text-muted">
+                          {p.part_number || "No part #"} · {formatDate(p.visit_date)}
+                        </p>
+                        {p.notes ? (
+                          <p className="mt-1 text-text-secondary">{p.notes}</p>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-left text-xs">
                     <thead className="border-b border-border-default text-text-muted">
                       <tr>
                         <th className="py-2 pr-3 font-medium">Part</th>
@@ -455,7 +480,8 @@ export function MachineDetailClient({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                    </table>
+                  </div>
                 </div>
               )}
             </CardContent>

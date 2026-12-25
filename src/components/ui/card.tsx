@@ -23,7 +23,7 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        "flex items-center justify-between gap-4 border-b border-border-default px-5 py-3.5",
+        "flex flex-wrap items-center justify-between gap-3 border-b border-border-default px-4 py-3 sm:px-5 sm:py-3.5",
         className
       )}
       {...props}
@@ -47,5 +47,5 @@ export function CardContent({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("min-w-0 p-5", className)} {...props} />;
+  return <div className={cn("min-w-0 p-4 sm:p-5", className)} {...props} />;
 }

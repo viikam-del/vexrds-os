@@ -88,7 +88,7 @@ export function CustomersDirectoryClient({
           <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-36"
+            className="w-full sm:w-36"
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
@@ -98,7 +98,7 @@ export function CustomersDirectoryClient({
           <Select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="w-48"
+            className="w-full sm:w-48"
           >
             <option value="all">All Categories</option>
             {categories.map((cat) => (
@@ -109,11 +109,11 @@ export function CustomersDirectoryClient({
           </Select>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canExport ? (
             <a
               href="/api/customers/export"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-medium text-text-primary hover:bg-subtle"
+              className="inline-flex h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-medium text-text-primary hover:bg-subtle sm:h-9"
             >
               <Download className="h-3.5 w-3.5" />
               Export CSV

@@ -110,7 +110,7 @@ export function LeadsClient({
           <Select
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value)}
-            className="w-40"
+            className="w-full sm:w-40"
           >
             <option value="all">All Sources</option>
             {sources.map((s) => (
@@ -122,7 +122,7 @@ export function LeadsClient({
           <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-36"
+            className="w-full sm:w-36"
           >
             <option value="all">All Statuses</option>
             <option value="new">New</option>
@@ -800,7 +800,7 @@ function LeadDetailDialog({
             />
             <Input
               type="datetime-local"
-              className="w-48"
+              className="w-full sm:w-48"
               value={followDue}
               onChange={(e) => setFollowDue(e.target.value)}
             />

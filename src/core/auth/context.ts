@@ -56,27 +56,60 @@ export const getCurrentAuthContext = cache(
       return null;
     }
 
-    const { data: employee, error: empError } = await supabase
-      .from("employees")
-      .select("*")
-      .eq("auth_user_id", authUserId)
-      .is("deleted_at", null)
-      .maybeSingle<EmployeeRow>();
+    const unwrapOne = <T>(val: T | T[] | null | undefined): T | null =>
+      Array.isArray(val) ? (val[0] ?? null) : (val ?? null);
 
-    if (empError || !employee || employee.status !== "active") {
-      return null;
+    interface JoinedEmployeeRow extends EmployeeRow {
+      company: CompanyRow | CompanyRow[] | null;
+      employee_roles: Array<{
+        role:
+          | {
+              id: string;
+              code: string;
+              name: string;
+              role_permissions?: Array<{
+                permission:
+                  | { module: string; action: string }
+                  | Array<{ module: string; action: string }>
+                  | null;
+              }>;
+            }
+          | Array<{
+              id: string;
+              code: string;
+              name: string;
+              role_permissions?: Array<{
+                permission:
+                  | { module: string; action: string }
+                  | Array<{ module: string; action: string }>
+                  | null;
+              }>;
+            }>
+          | null;
+      }> | null;
+      employee_capabilities: Array<{
+        proficiency_level: number;
+        capability:
+          | { id: string; code: string; name: string; category: string }
+          | Array<{ id: string; code: string; name: string; category: string }>
+          | null;
+      }> | null;
+      employee_permission_overrides: Array<{
+        effect: "allow" | "deny";
+        permission:
+          | { module: string; action: string }
+          | Array<{ module: string; action: string }>
+          | null;
+      }> | null;
     }
 
-    const [companyRes, rolesRes, capsRes, overridesRes] = await Promise.all([
-      supabase
-        .from("companies")
-        .select("*")
-        .eq("id", employee.company_id)
-        .single<CompanyRow>(),
-      supabase
-        .from("employee_roles")
-        .select(
-          `
+    const { data: joined, error: empError } = await supabase
+      .from("employees")
+      .select(
+        `
+        *,
+        company:companies!employees_company_id_fkey (*),
+        employee_roles (
           role:roles (
             id,
             code,
@@ -85,65 +118,42 @@ export const getCurrentAuthContext = cache(
               permission:permissions (module, action)
             )
           )
-        `
-        )
-        .eq("employee_id", employee.id),
-      supabase
-        .from("employee_capabilities")
-        .select(
-          `
+        ),
+        employee_capabilities (
           proficiency_level,
           capability:capabilities (id, code, name, category)
-        `
-        )
-        .eq("employee_id", employee.id),
-      supabase
-        .from("employee_permission_overrides")
-        .select(
-          `
+        ),
+        employee_permission_overrides (
           effect,
           permission:permissions (module, action)
-        `
         )
-        .eq("employee_id", employee.id),
-    ]);
+      `
+      )
+      .eq("auth_user_id", authUserId)
+      .is("deleted_at", null)
+      .maybeSingle<JoinedEmployeeRow>();
 
-    if (companyRes.error || !companyRes.data) {
+    if (empError || !joined || joined.status !== "active") {
       return null;
     }
 
-    const unwrapOne = <T>(val: T | T[] | null | undefined): T | null =>
-      Array.isArray(val) ? (val[0] ?? null) : (val ?? null);
+    const {
+      company: rawCompany,
+      employee_roles: rawRoles,
+      employee_capabilities: rawCaps,
+      employee_permission_overrides: rawOverrides,
+      ...employee
+    } = joined;
+
+    const company = unwrapOne(rawCompany);
+    if (!company) {
+      return null;
+    }
 
     const roles: AuthContext["roles"] = [];
     const roleGrants: PermissionGrantInput[] = [];
 
-    for (const row of (rolesRes.data ?? []) as unknown as Array<{
-      role:
-        | {
-            id: string;
-            code: string;
-            name: string;
-            role_permissions?: Array<{
-              permission:
-                | { module: string; action: string }
-                | Array<{ module: string; action: string }>
-                | null;
-            }>;
-          }
-        | Array<{
-            id: string;
-            code: string;
-            name: string;
-            role_permissions?: Array<{
-              permission:
-                | { module: string; action: string }
-                | Array<{ module: string; action: string }>
-                | null;
-            }>;
-          }>
-        | null;
-    }>) {
+    for (const row of rawRoles ?? []) {
       const role = unwrapOne(row.role);
       if (!role) continue;
       roles.push({ id: role.id, code: role.code, name: role.name });
@@ -159,13 +169,7 @@ export const getCurrentAuthContext = cache(
     }
 
     const capabilities: AuthContext["capabilities"] = [];
-    for (const row of (capsRes.data ?? []) as unknown as Array<{
-      proficiency_level: number;
-      capability:
-        | { id: string; code: string; name: string; category: string }
-        | Array<{ id: string; code: string; name: string; category: string }>
-        | null;
-    }>) {
+    for (const row of rawCaps ?? []) {
       const cap = unwrapOne(row.capability);
       if (!cap) continue;
       capabilities.push({
@@ -178,13 +182,7 @@ export const getCurrentAuthContext = cache(
     }
 
     const overrides: PermissionOverrideInput[] = [];
-    for (const row of (overridesRes.data ?? []) as unknown as Array<{
-      effect: "allow" | "deny";
-      permission:
-        | { module: string; action: string }
-        | Array<{ module: string; action: string }>
-        | null;
-    }>) {
+    for (const row of rawOverrides ?? []) {
       const perm = unwrapOne(row.permission);
       if (perm) {
         overrides.push({
@@ -211,7 +209,7 @@ export const getCurrentAuthContext = cache(
     return {
       authUserId,
       email: authEmail ?? employee.email,
-      company: companyRes.data,
+      company,
       employee,
       roles,
       capabilities,

@@ -91,7 +91,7 @@ export function CatalogClient({
           <div className="flex flex-wrap gap-2">
             <Link
               href="/machines"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-medium text-text-primary hover:bg-subtle"
+              className="inline-flex h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-medium text-text-primary hover:bg-subtle sm:h-9"
             >
               <Printer className="h-3.5 w-3.5" />
               Machine Registry
@@ -156,8 +156,8 @@ export function CatalogClient({
       {/* Filters */}
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-text-muted" />
+          <div className="relative w-full sm:min-w-[220px] sm:flex-1">
+            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-text-muted sm:top-2.5" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -165,7 +165,7 @@ export function CatalogClient({
               className="pl-9"
             />
           </div>
-          <div className="w-44">
+          <div className="w-full sm:w-44">
             <Select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
@@ -178,7 +178,7 @@ export function CatalogClient({
               ))}
             </Select>
           </div>
-          <div className="w-48">
+          <div className="w-full sm:w-48">
             <Select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}

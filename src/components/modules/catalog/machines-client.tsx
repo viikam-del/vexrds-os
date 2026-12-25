@@ -109,7 +109,7 @@ export function MachinesClient({
           <div className="flex flex-wrap gap-2">
             <Link
               href="/catalog"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-medium text-text-primary hover:bg-subtle"
+              className="inline-flex h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-medium text-text-primary hover:bg-subtle sm:h-9"
             >
               Product Catalogue
             </Link>

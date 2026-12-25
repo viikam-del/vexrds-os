@@ -113,7 +113,7 @@ export function FollowUpsClient({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap rounded-md border border-border-default bg-surface p-0.5">
+          <div className="flex w-full flex-wrap rounded-md border border-border-default bg-surface p-0.5 sm:w-auto">
             {(
               [
                 { id: "pending", label: "Pending" },
@@ -126,7 +126,7 @@ export function FollowUpsClient({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
-                className={`rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                className={`min-h-10 flex-1 rounded px-2.5 py-1.5 text-xs font-medium cursor-pointer sm:min-h-8 sm:flex-none sm:py-1 ${
                   filter === tab.id
                     ? "bg-subtle text-text-primary"
                     : "text-text-secondary hover:text-text-primary"
@@ -140,7 +140,7 @@ export function FollowUpsClient({
           <Select
             value={ownerFilter}
             onChange={(e) => setOwnerFilter(e.target.value)}
-            className="w-48"
+            className="w-full sm:w-48"
           >
             <option value="all">All Employees</option>
             {employees.map((e) => (

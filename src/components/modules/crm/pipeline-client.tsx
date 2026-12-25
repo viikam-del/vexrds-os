@@ -84,6 +84,7 @@ export function PipelineClient({
   const { toast } = useToast();
   const [search, setSearch] = React.useState("");
   const [ownerFilter, setOwnerFilter] = React.useState("all");
+  const [mobileStage, setMobileStage] = React.useState("all");
   const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
   const [selectedOpp, setSelectedOpp] =
     React.useState<OpportunityView | null>(
@@ -182,7 +183,7 @@ export function PipelineClient({
           <Select
             value={ownerFilter}
             onChange={(e) => setOwnerFilter(e.target.value)}
-            className="w-48"
+            className="w-full sm:w-48"
           >
             <option value="all">All Owners</option>
             {employees.map((e) => (
@@ -201,6 +202,40 @@ export function PipelineClient({
         ) : null}
       </div>
 
+      {/* Mobile Stage Quick-Filter Bar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileStage("all")}
+          className={`min-h-10 shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+            mobileStage === "all"
+              ? "border-brand-accent bg-brand-accent text-white"
+              : "border-border-default bg-surface text-text-secondary hover:text-text-primary"
+          }`}
+        >
+          All Stages ({filtered.length})
+        </button>
+        {stages.map((stage) => {
+          const count = filtered.filter(
+            (o) => o.stage_code === stage.code
+          ).length;
+          return (
+            <button
+              key={stage.id}
+              type="button"
+              onClick={() => setMobileStage(stage.code)}
+              className={`min-h-10 shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                mobileStage === stage.code
+                  ? "border-brand-accent bg-brand-accent text-white"
+                  : "border-border-default bg-surface text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              {stage.label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
       {/* Horizontal Kanban Board (touch swipe snap on mobile) */}
       <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-4">
         {stages.map((stage) => {
@@ -209,6 +244,8 @@ export function PipelineClient({
             (sum, c) => sum + Number(c.estimated_value || 0),
             0
           );
+          const hiddenOnMobile =
+            mobileStage !== "all" && mobileStage !== stage.code;
 
           return (
             <div
@@ -220,7 +257,11 @@ export function PipelineClient({
                 setDraggedOppId(null);
                 if (opp) handleStageMove(opp, stage.code);
               }}
-              className="flex w-[84vw] shrink-0 snap-start flex-col rounded-lg border border-border-default bg-subtle/60 sm:w-72"
+              className={`${
+                hiddenOnMobile ? "hidden lg:flex" : "flex"
+              } ${
+                mobileStage !== "all" ? "w-full" : "w-[84vw]"
+              } shrink-0 snap-start flex-col rounded-lg border border-border-default bg-subtle/60 sm:w-72`}
             >
               <div className="border-b border-border-default bg-surface px-3.5 py-2.5 rounded-t-lg">
                 <div className="flex items-center justify-between gap-2">
@@ -1695,7 +1736,7 @@ function OpportunityDetailDialog({
                   />
                   <Input
                     type="datetime-local"
-                    className="w-48"
+                    className="w-full sm:w-48"
                     value={followDue}
                     onChange={(e) => setFollowDue(e.target.value)}
                   />

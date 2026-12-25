@@ -32,6 +32,18 @@ export async function createNotification(
   }
 }
 
+export async function getUnreadNotificationCount(
+  employeeId: string
+): Promise<number> {
+  const supabase = await createServerSupabaseClient();
+  const { count } = await supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("recipient_employee_id", employeeId)
+    .eq("is_read", false);
+  return count ?? 0;
+}
+
 export async function listMyNotifications(
   employeeId: string,
   options?: { unreadOnly?: boolean; limit?: number }
