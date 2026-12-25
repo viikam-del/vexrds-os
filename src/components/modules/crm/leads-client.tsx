@@ -6,7 +6,10 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRightCircle,
+  CalendarPlus,
+  Clock,
   MessageSquarePlus,
+  Phone,
   Plus,
   Search,
   UserPlus,
@@ -22,6 +25,7 @@ import {
   createFollowUpAction,
   createLeadAction,
   logInteractionAction,
+  setLeadStatusAction,
   updateLeadAction,
 } from "@/modules/crm/actions";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +41,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
+import { EventModal } from "@/components/modules/calendar/event-modal";
+import { QuickFollowUpDialog } from "@/components/modules/crm/quick-followup-dialog";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -53,10 +60,13 @@ interface Props {
   sources: SystemConfigRow[];
   customerCategories: SystemConfigRow[];
   stages: SystemConfigRow[];
+  eventCategories: SystemConfigRow[];
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
   canCreate: boolean;
   canEdit: boolean;
+  canSchedule: boolean;
+  canOverrideConflict?: boolean;
   openNewOnLoad?: boolean;
   initialLeadId?: string;
 }
@@ -68,14 +78,18 @@ export function LeadsClient({
   sources,
   customerCategories,
   stages,
+  eventCategories,
   employees,
   customers,
   canCreate,
   canEdit,
+  canSchedule,
+  canOverrideConflict = false,
   openNewOnLoad = false,
   initialLeadId = "",
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const [search, setSearch] = React.useState("");
   const [sourceFilter, setSourceFilter] = React.useState("all");
   const [statusFilter, setStatusFilter] = React.useState("all");
@@ -86,12 +100,27 @@ export function LeadsClient({
   const [convertTarget, setConvertTarget] = React.useState<LeadView | null>(
     null
   );
+  const [scheduleLead, setScheduleLead] = React.useState<LeadView | null>(null);
+  const [quickLogLead, setQuickLogLead] = React.useState<LeadView | null>(null);
+  const [quickFollowLead, setQuickFollowLead] = React.useState<LeadView | null>(
+    null
+  );
+  const [optimisticLeads, addOptimisticStatus] = React.useOptimistic(
+    leads,
+    (
+      state: LeadView[],
+      update: { id: string; statusCode: LeadView["status_code"] }
+    ): LeadView[] =>
+      state.map((l) =>
+        l.id === update.id ? { ...l, status_code: update.statusCode } : l
+      )
+  );
 
   const sourceLabels = new Map(sources.map((s) => [s.code, s.label]));
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return leads.filter((l) => {
+    return optimisticLeads.filter((l) => {
       if (sourceFilter !== "all" && l.source_code !== sourceFilter) return false;
       if (statusFilter !== "all" && l.status_code !== statusFilter) return false;
       if (!q) return true;
@@ -103,7 +132,35 @@ export function LeadsClient({
         (l.product_interest ?? "").toLowerCase().includes(q)
       );
     });
-  }, [leads, search, sourceFilter, statusFilter]);
+  }, [optimisticLeads, search, sourceFilter, statusFilter]);
+
+  function handleQuickStatusChange(
+    lead: LeadView,
+    nextStatus: LeadView["status_code"]
+  ) {
+    if (lead.status_code === nextStatus) return;
+    React.startTransition(async () => {
+      addOptimisticStatus({ id: lead.id, statusCode: nextStatus });
+      const res = await setLeadStatusAction({
+        leadId: lead.id,
+        statusCode: nextStatus,
+      });
+      if (!res.ok) {
+        toast({
+          tone: "error",
+          title: "Could not update status",
+          description: res.error,
+        });
+        return;
+      }
+      toast({
+        tone: "success",
+        title: `Marked ${nextStatus}`,
+        description: lead.lead_name,
+      });
+      router.refresh();
+    });
+  }
 
   return (
     <div className="space-y-4">
@@ -169,101 +226,252 @@ export function LeadsClient({
         <div className="space-y-3">
           {/* Mobile Cards */}
           <div className="space-y-3 md:hidden">
-            {filtered.map((lead) => (
-              <div
-                key={lead.id}
-                onClick={() => setSelectedLead(lead)}
-                className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs active:bg-canvas cursor-pointer"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-text-primary">
-                      {lead.lead_name}
-                    </p>
-                    <p className="font-mono text-text-muted">
-                      {lead.lead_code}
-                      {lead.business_name ? ` · ${lead.business_name}` : ""}
-                    </p>
+            {filtered.map((lead) => {
+              const canManageLead =
+                canEdit || lead.assigned_to === currentEmployeeId;
+              return (
+                <div
+                  key={lead.id}
+                  onClick={() => setSelectedLead(lead)}
+                  className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs active:bg-canvas cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-text-primary">
+                        {lead.lead_name}
+                      </p>
+                      <p className="font-mono text-text-muted">
+                        {lead.lead_code}
+                        {lead.business_name ? ` · ${lead.business_name}` : ""}
+                      </p>
+                    </div>
+                    {canManageLead && lead.status_code !== "converted" ? (
+                      <div onClick={(e) => e.stopPropagation()}>
+                        <select
+                          aria-label={`Status for ${lead.lead_name}`}
+                          value={lead.status_code}
+                          onChange={(e) =>
+                            handleQuickStatusChange(
+                              lead,
+                              e.target.value as LeadView["status_code"]
+                            )
+                          }
+                          className="h-9 rounded-md border border-border-default bg-canvas px-2 text-xs font-medium text-text-primary"
+                        >
+                          <option value="new">New</option>
+                          <option value="contacted">Contacted</option>
+                          <option value="qualified">Qualified</option>
+                          <option value="archived">Archived</option>
+                        </select>
+                      </div>
+                    ) : (
+                      <StatusBadge status={lead.status_code} />
+                    )}
                   </div>
-                  <StatusBadge status={lead.status_code} />
+                  {lead.product_interest ? (
+                    <p className="mt-2 text-text-secondary">
+                      Interest: {lead.product_interest}
+                    </p>
+                  ) : null}
+                  <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border-default pt-2.5">
+                    <span className="truncate text-text-muted">
+                      {lead.assignee?.full_name ?? "Unassigned"} ·{" "}
+                      {lead.phone || lead.email || "No contact"}
+                    </span>
+                    <span className="shrink-0 font-mono font-semibold text-text-primary">
+                      {lead.estimated_value
+                        ? `${currency} ${formatNumber(lead.estimated_value)}`
+                        : "—"}
+                    </span>
+                  </div>
+
+                  {canManageLead ? (
+                    <div
+                      className="mt-2.5 flex flex-wrap gap-1.5 border-t border-border-default pt-2.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setQuickLogLead(lead)}
+                        className="inline-flex min-h-10 items-center gap-1 rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        Log Call
+                      </button>
+                      {canSchedule ? (
+                        <button
+                          type="button"
+                          onClick={() => setScheduleLead(lead)}
+                          className="inline-flex min-h-10 items-center gap-1 rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
+                        >
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                          Meeting / Demo
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setQuickFollowLead(lead)}
+                        className="inline-flex min-h-10 items-center gap-1 rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary hover:bg-subtle cursor-pointer"
+                      >
+                        <Clock className="h-3.5 w-3.5" />
+                        Follow-up
+                      </button>
+                      {lead.status_code !== "converted" ? (
+                        <button
+                          type="button"
+                          onClick={() => setConvertTarget(lead)}
+                          className="inline-flex min-h-10 items-center gap-1 rounded-md bg-brand-accent px-2.5 text-xs font-medium text-white hover:opacity-95 cursor-pointer"
+                        >
+                          <ArrowRightCircle className="h-3.5 w-3.5" />
+                          Pipeline
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-                {lead.product_interest ? (
-                  <p className="mt-2 text-text-secondary">
-                    Interest: {lead.product_interest}
-                  </p>
-                ) : null}
-                <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border-default pt-2.5">
-                  <span className="text-text-muted">
-                    {lead.assignee?.full_name ?? "Unassigned"} ·{" "}
-                    {lead.phone || lead.email || "No contact"}
-                  </span>
-                  <span className="font-mono font-semibold text-text-primary">
-                    {lead.estimated_value
-                      ? `${currency} ${formatNumber(lead.estimated_value)}`
-                      : "—"}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Desktop Table */}
           <div className="hidden overflow-hidden rounded-lg border border-border-default bg-surface md:block">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-              <thead className="border-b border-border-default bg-subtle/70 text-xs font-medium text-text-secondary">
-                <tr>
-                  <th className="px-4 py-3">Lead</th>
-                  <th className="px-4 py-3">Product Interest</th>
-                  <th className="px-4 py-3">Source & Contact</th>
-                  <th className="px-4 py-3">Owner</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Est. Value</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-default">
-                {filtered.map((lead) => (
-                  <tr key={lead.id} className="hover:bg-canvas/70">
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedLead(lead)}
-                        className="text-left font-medium text-text-primary hover:text-brand-accent cursor-pointer"
-                      >
-                        {lead.lead_name}
-                      </button>
-                      <p className="text-xs text-text-muted">
-                        <span className="font-mono">{lead.lead_code}</span>
-                        {lead.business_name ? ` · ${lead.business_name}` : ""}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-text-secondary">
-                      {lead.product_interest || "—"}
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <p className="text-text-primary">
-                        {sourceLabels.get(lead.source_code) ?? lead.source_code}
-                      </p>
-                      <p className="text-text-muted">
-                        {lead.phone || lead.email || "—"}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-text-secondary">
-                      {lead.assignee?.full_name}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={lead.status_code} />
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs text-text-primary">
-                      {lead.estimated_value
-                        ? `${currency} ${formatNumber(lead.estimated_value)}`
-                        : "—"}
-                    </td>
+                <thead className="border-b border-border-default bg-subtle/70 text-xs font-medium text-text-secondary">
+                  <tr>
+                    <th className="px-4 py-3">Lead</th>
+                    <th className="px-4 py-3">Product Interest</th>
+                    <th className="px-4 py-3">Source & Contact</th>
+                    <th className="px-4 py-3">Owner</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Est. Value</th>
+                    <th className="px-4 py-3 text-right">Quick Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-border-default">
+                  {filtered.map((lead) => {
+                    const canManageLead =
+                      canEdit || lead.assigned_to === currentEmployeeId;
+                    return (
+                      <tr key={lead.id} className="hover:bg-canvas/70">
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedLead(lead)}
+                            className="text-left font-medium text-text-primary hover:text-brand-accent cursor-pointer"
+                          >
+                            {lead.lead_name}
+                          </button>
+                          <p className="text-xs text-text-muted">
+                            <span className="font-mono">{lead.lead_code}</span>
+                            {lead.business_name
+                              ? ` · ${lead.business_name}`
+                              : ""}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-text-secondary">
+                          {lead.product_interest || "—"}
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          <p className="text-text-primary">
+                            {sourceLabels.get(lead.source_code) ??
+                              lead.source_code}
+                          </p>
+                          <p className="text-text-muted">
+                            {lead.phone ? (
+                              <a
+                                href={`tel:${lead.phone}`}
+                                className="hover:text-brand-accent hover:underline"
+                              >
+                                {lead.phone}
+                              </a>
+                            ) : (
+                              lead.email || "—"
+                            )}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-text-secondary">
+                          {lead.assignee?.full_name}
+                        </td>
+                        <td className="px-4 py-3">
+                          {canManageLead && lead.status_code !== "converted" ? (
+                            <select
+                              aria-label={`Status for ${lead.lead_name}`}
+                              value={lead.status_code}
+                              onChange={(e) =>
+                                handleQuickStatusChange(
+                                  lead,
+                                  e.target.value as LeadView["status_code"]
+                                )
+                              }
+                              className="h-8 rounded-md border border-border-default bg-canvas px-2 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
+                            >
+                              <option value="new">New</option>
+                              <option value="contacted">Contacted</option>
+                              <option value="qualified">Qualified</option>
+                              <option value="archived">Archived</option>
+                            </select>
+                          ) : (
+                            <StatusBadge status={lead.status_code} />
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-xs text-text-primary">
+                          {lead.estimated_value
+                            ? `${currency} ${formatNumber(lead.estimated_value)}`
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {canManageLead ? (
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                title="Log call / interaction"
+                                onClick={() => setQuickLogLead(lead)}
+                                className="inline-flex h-8 items-center gap-1 rounded border border-border-default bg-surface px-2 text-xs font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                              >
+                                <Phone className="h-3 w-3" />
+                                Log
+                              </button>
+                              {canSchedule ? (
+                                <button
+                                  type="button"
+                                  title="Book meeting or demo on calendar"
+                                  onClick={() => setScheduleLead(lead)}
+                                  className="inline-flex h-8 items-center gap-1 rounded border border-border-default bg-surface px-2 text-xs font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                                >
+                                  <CalendarPlus className="h-3 w-3" />
+                                  Demo
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                title="Schedule follow-up reminder"
+                                onClick={() => setQuickFollowLead(lead)}
+                                className="inline-flex h-8 items-center gap-1 rounded border border-border-default bg-surface px-2 text-xs font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                              >
+                                <Clock className="h-3 w-3" />
+                                Remind
+                              </button>
+                              {lead.status_code !== "converted" ? (
+                                <button
+                                  type="button"
+                                  title="Move lead into sales pipeline"
+                                  onClick={() => setConvertTarget(lead)}
+                                  className="inline-flex h-8 items-center gap-1 rounded bg-brand-accent px-2 text-xs font-medium text-white hover:opacity-95 cursor-pointer"
+                                >
+                                  <ArrowRightCircle className="h-3 w-3" />
+                                  Pipeline
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -286,7 +494,12 @@ export function LeadsClient({
           sources={sources}
           employees={employees}
           canEdit={canEdit || selectedLead.assigned_to === currentEmployeeId}
+          canSchedule={canSchedule}
           onClose={() => setSelectedLead(null)}
+          onSchedule={() => {
+            setScheduleLead(selectedLead);
+            setSelectedLead(null);
+          }}
           onConvert={() => {
             setConvertTarget(selectedLead);
             setSelectedLead(null);
@@ -309,6 +522,92 @@ export function LeadsClient({
           onConverted={(oppId) => {
             setConvertTarget(null);
             router.push(`/crm/pipeline?opp=${oppId}`);
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {scheduleLead ? (
+        <EventModal
+          open
+          onClose={() => setScheduleLead(null)}
+          onSaved={async (saved) => {
+            const leadRef = scheduleLead;
+            setScheduleLead(null);
+            if (saved) {
+              await logInteractionAction({
+                leadId: leadRef.id,
+                customerId: leadRef.converted_customer_id,
+                interactionType:
+                  saved.categoryCode === "product_demo" ? "demo" : "meeting",
+                summary: `Scheduled "${saved.title}" (${new Date(
+                  saved.startAt
+                ).toLocaleString([], {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })})`,
+              });
+              toast({
+                tone: "success",
+                title: "Added to Central Calendar",
+                description:
+                  leadRef.status_code === "new"
+                    ? `${leadRef.lead_name} also marked Contacted`
+                    : saved.title,
+              });
+            }
+            router.refresh();
+          }}
+          currentEmployeeId={currentEmployeeId}
+          categories={eventCategories}
+          employees={employees}
+          customers={customers}
+          canOverrideConflict={canOverrideConflict}
+          defaultCustomerId={scheduleLead.converted_customer_id ?? ""}
+          defaultTitle={`${scheduleLead.business_name || scheduleLead.lead_name} — ${
+            scheduleLead.product_interest || "Product Demo & Consultation"
+          }`}
+          defaultCategoryCode="sales_meeting"
+          defaultLocation={scheduleLead.city ?? ""}
+          defaultModuleSource="crm"
+        />
+      ) : null}
+
+      {quickLogLead ? (
+        <QuickLogLeadDialog
+          lead={quickLogLead}
+          onClose={() => setQuickLogLead(null)}
+          onSaved={() => {
+            setQuickLogLead(null);
+            toast({
+              tone: "success",
+              title: "Interaction logged",
+              description:
+                quickLogLead.status_code === "new"
+                  ? `${quickLogLead.lead_name} moved to Contacted`
+                  : quickLogLead.lead_name,
+            });
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {quickFollowLead ? (
+        <QuickFollowUpDialog
+          dialogTitle={`Follow-up · ${quickFollowLead.lead_name}`}
+          defaultTitle={`Follow up with ${quickFollowLead.business_name || quickFollowLead.lead_name}`}
+          leadId={quickFollowLead.id}
+          customerId={quickFollowLead.converted_customer_id}
+          assignedTo={quickFollowLead.assigned_to || currentEmployeeId}
+          priority={quickFollowLead.priority}
+          onClose={() => setQuickFollowLead(null)}
+          onSaved={() => {
+            setQuickFollowLead(null);
+            toast({
+              tone: "success",
+              title: "Follow-up scheduled",
+              description: "Added to Central Calendar & Follow-ups",
+            });
             router.refresh();
           }}
         />
@@ -591,7 +890,9 @@ function LeadDetailDialog({
   sources,
   employees,
   canEdit,
+  canSchedule,
   onClose,
+  onSchedule,
   onConvert,
   onSaved,
 }: {
@@ -599,7 +900,9 @@ function LeadDetailDialog({
   sources: SystemConfigRow[];
   employees: EmployeeDirectoryItem[];
   canEdit: boolean;
+  canSchedule: boolean;
   onClose: () => void;
+  onSchedule: () => void;
   onConvert: () => void;
   onSaved: () => void;
 }) {
@@ -735,12 +1038,20 @@ function LeadDetailDialog({
             ) : null}
           </div>
 
-          {canEdit && lead.status_code !== "converted" ? (
-            <Button size="sm" variant="accent" onClick={onConvert}>
-              <ArrowRightCircle className="h-3.5 w-3.5" />
-              Move to Pipeline
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {canSchedule ? (
+              <Button size="sm" variant="secondary" onClick={onSchedule}>
+                <CalendarPlus className="h-3.5 w-3.5" />
+                Schedule Meeting / Demo
+              </Button>
+            ) : null}
+            {canEdit && lead.status_code !== "converted" ? (
+              <Button size="sm" variant="accent" onClick={onConvert}>
+                <ArrowRightCircle className="h-3.5 w-3.5" />
+                Move to Pipeline
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1175,6 +1486,97 @@ function ConvertLeadDialog({
             duplicates.length > 0 &&
             !confirmNotDuplicate
           }
+        />
+      </form>
+    </Dialog>
+  );
+}
+
+function QuickLogLeadDialog({
+  lead,
+  onClose,
+  onSaved,
+}: {
+  lead: LeadView;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [interactionType, setInteractionType] = React.useState<
+    "call" | "meeting" | "visit" | "demo" | "discussion" | "note"
+  >("call");
+  const [summary, setSummary] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!summary.trim()) return;
+    setSaving(true);
+    setError(null);
+    const res = await logInteractionAction({
+      leadId: lead.id,
+      customerId: lead.converted_customer_id,
+      interactionType,
+      summary,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Log Interaction · ${lead.lead_name}`}
+      description={
+        lead.status_code === "new"
+          ? "Logging a call, visit, or demo automatically moves this lead from New to Contacted."
+          : "Record call notes or discussion summary on the lead timeline."
+      }
+      maxWidthClass="max-w-md"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
+        <FormChipGroup
+          label="Quick Outcomes"
+          items={[
+            { label: "Called · Interested", value: "Spoke with buyer — interested, asked for machine brochure & price." },
+            { label: "No Answer · Retry", value: "Called lead — no answer, will retry tomorrow." },
+            { label: "Requested Sample", value: "Client requested printed material samples before booking demo." },
+          ]}
+          selectedValue={summary}
+          onSelect={setSummary}
+        />
+        <FormField label="Type">
+          <Select
+            value={interactionType}
+            onChange={(e) => setInteractionType(e.target.value as typeof interactionType)}
+          >
+            <option value="call">Phone Call</option>
+            <option value="meeting">Meeting</option>
+            <option value="visit">Customer Visit</option>
+            <option value="demo">Product Demo</option>
+            <option value="discussion">Commercial Discussion</option>
+            <option value="note">Internal Note</option>
+          </Select>
+        </FormField>
+        <FormField label="Summary" required>
+          <Textarea
+            required
+            rows={2}
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            placeholder="Key takeaways from call, machine specs requested, budget..."
+          />
+        </FormField>
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          submitLabel="Log Interaction"
         />
       </form>
     </Dialog>

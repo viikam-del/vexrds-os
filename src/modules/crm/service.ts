@@ -281,6 +281,67 @@ export async function updateLead(
   return updated;
 }
 
+export async function setLeadStatus(
+  ctx: AuthContext,
+  input: { leadId: string; statusCode: LeadRow["status_code"] }
+): Promise<LeadRow> {
+  const supabase = await createServerSupabaseClient();
+  const { data: existing } = await supabase
+    .from("leads")
+    .select("*")
+    .eq("id", input.leadId)
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .maybeSingle<LeadRow>();
+
+  if (!existing) throw new NotFoundError("Lead");
+
+  if (
+    existing.assigned_to !== ctx.employee.id &&
+    !hasPermission(ctx.permissions, "crm", "edit")
+  ) {
+    throw new PermissionError("crm", "edit");
+  }
+
+  if (existing.status_code === input.statusCode) {
+    return existing;
+  }
+
+  const { data: updated, error } = await supabase
+    .from("leads")
+    .update({
+      status_code: input.statusCode,
+      updated_by: ctx.employee.id,
+    })
+    .eq("id", existing.id)
+    .eq("company_id", ctx.company.id)
+    .select("*")
+    .single<LeadRow>();
+
+  if (error || !updated) {
+    throw new Error(`Failed to update lead status: ${error?.message ?? "Unknown error"}`);
+  }
+
+  await Promise.all([
+    logActivity(ctx, {
+      action: "lead.status_changed",
+      summary: `Updated lead ${updated.lead_name} (${updated.lead_code}): ${existing.status_code} → ${updated.status_code}`,
+      entityType: "lead",
+      entityId: updated.id,
+      customerId: updated.converted_customer_id,
+    }),
+    writeAuditLog(ctx, {
+      action: "lead.status_changed",
+      entityType: "lead",
+      entityId: updated.id,
+      previousValues: { status_code: existing.status_code },
+      newValues: { status_code: updated.status_code },
+    }),
+  ]);
+
+  return updated;
+}
+
 async function ensureCustomerForWonOpportunity(
   ctx: AuthContext,
   opp: SalesOpportunityRow
@@ -892,6 +953,22 @@ export async function logInteraction(
 
   if (error || !data) {
     throw new Error(`Failed to log interaction: ${error?.message ?? "Unknown error"}`);
+  }
+
+  if (
+    input.leadId &&
+    (input.interactionType === "call" ||
+      input.interactionType === "meeting" ||
+      input.interactionType === "visit" ||
+      input.interactionType === "demo" ||
+      input.interactionType === "discussion")
+  ) {
+    await supabase
+      .from("leads")
+      .update({ status_code: "contacted", updated_by: ctx.employee.id })
+      .eq("id", input.leadId)
+      .eq("company_id", ctx.company.id)
+      .eq("status_code", "new");
   }
 
   await logActivity(ctx, {

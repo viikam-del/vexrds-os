@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CalendarPlus,
+  Clock,
   FileText,
   MessageSquarePlus,
+  Pencil,
   Plus,
   Printer,
   Search,
@@ -50,6 +52,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EventModal } from "@/components/modules/calendar/event-modal";
+import { QuickFollowUpDialog } from "@/components/modules/crm/quick-followup-dialog";
 import { DEAL_NEXT_ACTION_CHIPS } from "@/lib/form-presets";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 
@@ -104,6 +107,22 @@ export function PipelineClient({
     React.useState<OpportunityView | null>(
       () => opportunities.find((o) => o.id === initialOppId) ?? null
     );
+  const [initialDetailTab, setInitialDetailTab] = React.useState<
+    "deal" | "quotes" | "activity" | "handoff"
+  >("deal");
+  const [scheduleOpp, setScheduleOpp] =
+    React.useState<OpportunityView | null>(null);
+  const [followOpp, setFollowOpp] =
+    React.useState<OpportunityView | null>(null);
+  const [editingNextOppId, setEditingNextOppId] = React.useState<string | null>(
+    null
+  );
+  const [editingNextText, setEditingNextText] = React.useState("");
+  const [stagePrompt, setStagePrompt] = React.useState<{
+    opp: OpportunityView;
+    stageCode: string;
+    stageLabel: string;
+  } | null>(null);
   const [lostTarget, setLostTarget] = React.useState<{
     opp: OpportunityView;
     stageCode: string;
@@ -114,10 +133,18 @@ export function PipelineClient({
     opportunities,
     (
       state: OpportunityView[],
-      update: { id: string; stageCode: string }
+      update: { id: string; stageCode: string; nextAction?: string }
     ): OpportunityView[] =>
       state.map((o) =>
-        o.id === update.id ? { ...o, stage_code: update.stageCode } : o
+        o.id === update.id
+          ? {
+              ...o,
+              stage_code: update.stageCode,
+              ...(update.nextAction !== undefined
+                ? { next_action: update.nextAction }
+                : {}),
+            }
+          : o
       )
   );
 
@@ -135,6 +162,46 @@ export function PipelineClient({
       );
     });
   }, [optimisticOpportunities, search, ownerFilter]);
+
+  function openOppDetail(
+    opp: OpportunityView,
+    tab: "deal" | "quotes" | "activity" | "handoff" = "deal"
+  ) {
+    setInitialDetailTab(tab);
+    setSelectedOpp(opp);
+  }
+
+  function handleQuickSaveNextAction(opp: OpportunityView) {
+    const next = editingNextText.trim();
+    if (!next) return;
+    setEditingNextOppId(null);
+    React.startTransition(async () => {
+      addOptimisticStageMove({
+        id: opp.id,
+        stageCode: opp.stage_code,
+        nextAction: next,
+      });
+      const res = await moveOpportunityStageAction({
+        opportunityId: opp.id,
+        stageCode: opp.stage_code,
+        nextAction: next,
+      });
+      if (!res.ok) {
+        toast({
+          tone: "error",
+          title: "Could not update Next Action",
+          description: res.error,
+        });
+        return;
+      }
+      toast({
+        tone: "success",
+        title: "Next Action updated",
+        description: next,
+      });
+      router.refresh();
+    });
+  }
 
   function handleStageMove(opp: OpportunityView, nextStageCode: string) {
     if (opp.stage_code === nextStageCode) return;
@@ -167,6 +234,18 @@ export function PipelineClient({
         title: `Moved to ${stageLabel}`,
         description: opp.title,
       });
+      if (
+        nextStageCode === "meeting_scheduled" ||
+        nextStageCode === "product_demonstration" ||
+        nextStageCode === "negotiation" ||
+        nextStageCode === "won"
+      ) {
+        setStagePrompt({
+          opp: { ...opp, stage_code: nextStageCode },
+          stageCode: nextStageCode,
+          stageLabel,
+        });
+      }
       router.refresh();
     });
   }
@@ -185,6 +264,71 @@ export function PipelineClient({
           </button>
         </div>
       ) : null}
+
+      {stagePrompt ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs text-blue-950 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+          <div>
+            <span className="font-semibold">{stagePrompt.opp.title}</span> moved
+            to <span className="font-semibold">{stagePrompt.stageLabel}</span>
+            {stagePrompt.stageCode === "won"
+              ? " — customer promoted cleanly."
+              : " — trigger the next step directly:"}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(stagePrompt.stageCode === "meeting_scheduled" ||
+              stagePrompt.stageCode === "product_demonstration") &&
+            canSchedule ? (
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={() => {
+                  setScheduleOpp(stagePrompt.opp);
+                  setStagePrompt(null);
+                }}
+              >
+                <CalendarPlus className="h-3.5 w-3.5" />
+                {stagePrompt.stageCode === "product_demonstration"
+                  ? "Book Demo on Calendar"
+                  : "Schedule Meeting on Calendar"}
+              </Button>
+            ) : null}
+            {stagePrompt.stageCode === "negotiation" ? (
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={() => {
+                  openOppDetail(stagePrompt.opp, "quotes");
+                  setStagePrompt(null);
+                }}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Prepare Quotation
+              </Button>
+            ) : null}
+            {stagePrompt.stageCode === "won" && canCreateHandoff ? (
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={() => {
+                  openOppDetail(stagePrompt.opp, "handoff");
+                  setStagePrompt(null);
+                }}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Register Machine &amp; Schedule Install
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setStagePrompt(null)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-64">
@@ -301,12 +445,16 @@ export function PipelineClient({
                         : opp.priority === "low"
                           ? "bg-slate-400"
                           : "bg-blue-500";
+                  const canManageOpp =
+                    canEdit || opp.owner_id === currentEmployeeId;
+                  const isEditingNext = editingNextOppId === opp.id;
+
                   return (
                     <div
                       key={opp.id}
-                      draggable={canEdit || opp.owner_id === currentEmployeeId}
+                      draggable={canManageOpp}
                       onDragStart={() => setDraggedOppId(opp.id)}
-                      onClick={() => setSelectedOpp(opp)}
+                      onClick={() => openOppDetail(opp, "deal")}
                       className="rounded-md border border-border-default bg-surface p-3 text-xs shadow-2xs transition-colors hover:border-border-strong cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -335,11 +483,59 @@ export function PipelineClient({
                           </span>
                         </p>
                       ) : null}
-                      {opp.next_action ? (
-                        <p className="mt-2 rounded bg-canvas px-2 py-1 text-[11px] text-text-secondary">
-                          Next: {opp.next_action}
-                        </p>
+
+                      {isEditingNext ? (
+                        <div
+                          className="mt-2 flex items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Input
+                            value={editingNextText}
+                            onChange={(e) => setEditingNextText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleQuickSaveNextAction(opp);
+                              } else if (e.key === "Escape") {
+                                setEditingNextOppId(null);
+                              }
+                            }}
+                            placeholder="Next action..."
+                            className="h-8 flex-1 text-[11px]"
+                            autoFocus
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="accent"
+                            className="h-8 px-2 text-[11px]"
+                            onClick={() => handleQuickSaveNextAction(opp)}
+                          >
+                            Save
+                          </Button>
+                        </div>
+                      ) : opp.next_action ? (
+                        <div className="mt-2 flex items-start justify-between gap-1 rounded bg-canvas px-2 py-1 text-[11px] text-text-secondary">
+                          <span className="min-w-0 flex-1 break-words">
+                            Next: {opp.next_action}
+                          </span>
+                          {canManageOpp ? (
+                            <button
+                              type="button"
+                              title="Edit next action inline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingNextOppId(opp.id);
+                                setEditingNextText(opp.next_action ?? "");
+                              }}
+                              className="shrink-0 rounded p-0.5 text-text-muted hover:text-text-primary cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          ) : null}
+                        </div>
                       ) : null}
+
                       <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-text-muted">
                         <span className="truncate">{opp.owner?.full_name}</span>
                         <span className="shrink-0 font-mono">
@@ -356,25 +552,60 @@ export function PipelineClient({
                             : opp.updated_at.slice(0, 10)}
                         </span>
                       </div>
-                    {canEdit || opp.owner_id === currentEmployeeId ? (
-                      <div
-                        className="mt-2 border-t border-border-default pt-2 lg:hidden"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <select
-                          aria-label={`Move stage for ${opp.title}`}
-                          value={opp.stage_code}
-                          onChange={(e) => handleStageMove(opp, e.target.value)}
-                          className="h-11 w-full rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
+
+                      {canManageOpp ? (
+                        <div
+                          className="mt-2 flex flex-wrap items-center gap-1 border-t border-border-default pt-2"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          {stages.map((st) => (
-                            <option key={st.id} value={st.code}>
-                              Stage: {st.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : null}
+                          {canSchedule ? (
+                            <button
+                              type="button"
+                              onClick={() => setScheduleOpp(opp)}
+                              className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                            >
+                              <CalendarPlus className="h-3 w-3" />
+                              Meet
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => setFollowOpp(opp)}
+                            className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                          >
+                            <Clock className="h-3 w-3" />
+                            Remind
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openOppDetail(opp, "quotes")}
+                            className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                          >
+                            <FileText className="h-3 w-3" />
+                            Quote
+                          </button>
+                        </div>
+                      ) : null}
+
+                      {canManageOpp ? (
+                        <div
+                          className="mt-2 border-t border-border-default pt-2 lg:hidden"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <select
+                            aria-label={`Move stage for ${opp.title}`}
+                            value={opp.stage_code}
+                            onChange={(e) => handleStageMove(opp, e.target.value)}
+                            className="h-11 w-full rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
+                          >
+                            {stages.map((st) => (
+                              <option key={st.id} value={st.code}>
+                                Stage: {st.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -402,7 +633,9 @@ export function PipelineClient({
 
       {selectedOpp ? (
         <OpportunityDetailDialog
+          key={`${selectedOpp.id}-${initialDetailTab}`}
           opp={selectedOpp}
+          initialTab={initialDetailTab}
           currentEmployeeId={currentEmployeeId}
           currency={currency}
           stages={stages}
@@ -422,6 +655,89 @@ export function PipelineClient({
           }}
           onSaved={() => {
             setSelectedOpp(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {scheduleOpp ? (
+        <EventModal
+          open
+          onClose={() => setScheduleOpp(null)}
+          onSaved={async (saved) => {
+            const target = scheduleOpp;
+            setScheduleOpp(null);
+            if (saved) {
+              const formattedWhen = new Date(saved.startAt).toLocaleString([], {
+                dateStyle: "medium",
+                timeStyle: "short",
+              });
+              const autoStage =
+                target.stage_code === "new_lead" ||
+                target.stage_code === "contacted" ||
+                target.stage_code === "interested"
+                  ? saved.categoryCode === "product_demo"
+                    ? "product_demonstration"
+                    : "meeting_scheduled"
+                  : target.stage_code;
+              const nextActionText = `${saved.title} scheduled · ${formattedWhen}`;
+
+              await moveOpportunityStageAction({
+                opportunityId: target.id,
+                stageCode: autoStage,
+                nextAction: nextActionText,
+              });
+              toast({
+                tone: "success",
+                title: "Booked on Central Calendar",
+                description: `Next Action updated: ${nextActionText}`,
+              });
+            }
+            router.refresh();
+          }}
+          currentEmployeeId={currentEmployeeId}
+          categories={eventCategories}
+          employees={employees}
+          customers={customers}
+          canOverrideConflict={canOverrideConflict}
+          defaultCustomerId={scheduleOpp.customer_id ?? ""}
+          defaultOpportunityId={scheduleOpp.id}
+          defaultTitle={`${
+            scheduleOpp.customer?.business_name ??
+            scheduleOpp.lead?.business_name ??
+            scheduleOpp.lead?.lead_name ??
+            scheduleOpp.title
+          } — ${
+            scheduleOpp.stage_code === "product_demonstration"
+              ? "Product Demo"
+              : "Sales Meeting"
+          }`}
+          defaultCategoryCode={
+            scheduleOpp.stage_code === "product_demonstration"
+              ? "product_demo"
+              : "sales_meeting"
+          }
+          defaultModuleSource="crm"
+        />
+      ) : null}
+
+      {followOpp ? (
+        <QuickFollowUpDialog
+          dialogTitle={`Follow-up · ${followOpp.opportunity_code}`}
+          defaultTitle={`Follow up on ${followOpp.title}`}
+          customerId={followOpp.customer_id}
+          leadId={followOpp.lead_id}
+          opportunityId={followOpp.id}
+          assignedTo={followOpp.owner_id || currentEmployeeId}
+          priority={followOpp.priority}
+          onClose={() => setFollowOpp(null)}
+          onSaved={() => {
+            setFollowOpp(null);
+            toast({
+              tone: "success",
+              title: "Follow-up scheduled",
+              description: "Added to Central Calendar & Follow-ups",
+            });
             router.refresh();
           }}
         />
@@ -676,6 +992,7 @@ function CreateOpportunityDialog({
 
 function OpportunityDetailDialog({
   opp,
+  initialTab = "deal",
   currentEmployeeId,
   currency,
   stages,
@@ -693,6 +1010,7 @@ function OpportunityDetailDialog({
   onSaved,
 }: {
   opp: OpportunityView;
+  initialTab?: "deal" | "quotes" | "activity" | "handoff";
   currentEmployeeId: string;
   currency: string;
   stages: SystemConfigRow[];
@@ -726,7 +1044,7 @@ function OpportunityDetailDialog({
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const [handoffOpen, setHandoffOpen] = React.useState(false);
+  const [handoffOpen, setHandoffOpen] = React.useState(initialTab === "handoff");
   const [handoffProductId, setHandoffProductId] = React.useState(
     machineProducts[0]?.id ?? ""
   );
@@ -751,7 +1069,7 @@ function OpportunityDetailDialog({
   const { toast } = useToast();
   const [detailTab, setDetailTab] = React.useState<
     "deal" | "quotes" | "activity" | "handoff"
-  >("deal");
+  >(initialTab);
   const [scheduleOpen, setScheduleOpen] = React.useState(false);
   const [interactions, setInteractions] = React.useState<InteractionView[]>([]);
   const [attachments, setAttachments] = React.useState<
@@ -760,7 +1078,7 @@ function OpportunityDetailDialog({
   const [quotes, setQuotes] = React.useState<SalesQuoteView[]>([]);
   const [recordsLoading, setRecordsLoading] = React.useState(true);
   const [recordsError, setRecordsError] = React.useState<string | null>(null);
-  const [quoteOpen, setQuoteOpen] = React.useState(false);
+  const [quoteOpen, setQuoteOpen] = React.useState(initialTab === "quotes");
   const [quoteTitle, setQuoteTitle] = React.useState(`${opp.title} — Proforma`);
   const [quoteValidUntil, setQuoteValidUntil] = React.useState("");
   const [quoteTaxRate, setQuoteTaxRate] = React.useState("18");
@@ -1841,8 +2159,28 @@ function OpportunityDetailDialog({
         <EventModal
           open={scheduleOpen}
           onClose={() => setScheduleOpen(false)}
-          onSaved={() => {
+          onSaved={async (saved) => {
             setScheduleOpen(false);
+            if (saved) {
+              const formattedWhen = new Date(saved.startAt).toLocaleString([], {
+                dateStyle: "medium",
+                timeStyle: "short",
+              });
+              const autoStage =
+                stageCode === "new_lead" ||
+                stageCode === "contacted" ||
+                stageCode === "interested"
+                  ? saved.categoryCode === "product_demo"
+                    ? "product_demonstration"
+                    : "meeting_scheduled"
+                  : stageCode;
+              const nextActionText = `${saved.title} scheduled · ${formattedWhen}`;
+              await moveOpportunityStageAction({
+                opportunityId: opp.id,
+                stageCode: autoStage,
+                nextAction: nextActionText,
+              });
+            }
             onSaved();
           }}
           currentEmployeeId={currentEmployeeId}
@@ -1851,6 +2189,23 @@ function OpportunityDetailDialog({
           customers={customers}
           canOverrideConflict={canOverrideConflict}
           defaultCustomerId={opp.customer_id ?? ""}
+          defaultOpportunityId={opp.id}
+          defaultTitle={`${
+            opp.customer?.business_name ??
+            opp.lead?.business_name ??
+            opp.lead?.lead_name ??
+            opp.title
+          } — ${
+            stageCode === "product_demonstration"
+              ? "Product Demo"
+              : "Sales Meeting"
+          }`}
+          defaultCategoryCode={
+            stageCode === "product_demonstration"
+              ? "product_demo"
+              : "sales_meeting"
+          }
+          defaultModuleSource="crm"
         />
       ) : null}
     </>

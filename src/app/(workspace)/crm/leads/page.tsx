@@ -26,12 +26,13 @@ export default async function CrmLeadsPage({
   const sp = await searchParams;
   const canViewCustomers = can(auth, "customers", "view");
 
-  const [leads, sources, customerCategories, stages, employees, customers] =
+  const [leads, sources, customerCategories, stages, eventCategories, employees, customers] =
     await Promise.all([
       listLeads(auth),
       listSystemConfigs(auth.company.id, "lead_source"),
       listSystemConfigs(auth.company.id, "customer_category"),
       listSystemConfigs(auth.company.id, "pipeline_stage"),
+      listSystemConfigs(auth.company.id, "event_category"),
       listEmployees(auth.company.id),
       canViewCustomers ? listCustomers(auth) : Promise.resolve([]),
     ]);
@@ -54,10 +55,13 @@ export default async function CrmLeadsPage({
         sources={sources}
         customerCategories={customerCategories}
         stages={stages}
+        eventCategories={eventCategories}
         employees={employees}
         customers={customers}
         canCreate={can(auth, "crm", "create")}
         canEdit={can(auth, "crm", "edit")}
+        canSchedule={can(auth, "calendar", "create")}
+        canOverrideConflict={can(auth, "calendar", "override_conflict")}
         openNewOnLoad={sp.new === "1"}
         initialLeadId={sp.lead ?? ""}
       />

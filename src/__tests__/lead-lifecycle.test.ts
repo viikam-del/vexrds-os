@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { convertLeadSchema } from "@/modules/crm/schemas";
+import { convertLeadSchema, setLeadStatusSchema } from "@/modules/crm/schemas";
 
 describe("fluid lead lifecycle schemas", () => {
   it("allows moving a lead into pipeline without creating a customer", () => {
@@ -15,5 +15,19 @@ describe("fluid lead lifecycle schemas", () => {
     expect(parsed.createCustomerNow).toBe(false);
     expect(parsed.existingCustomerId).toBeUndefined();
     expect(parsed.customerBusinessName).toBe("");
+  });
+
+  it("validates quick inline lead status changes", () => {
+    const ok = setLeadStatusSchema.safeParse({
+      leadId: "11111111-1111-4111-8111-111111111111",
+      statusCode: "contacted",
+    });
+    expect(ok.success).toBe(true);
+
+    const bad = setLeadStatusSchema.safeParse({
+      leadId: "11111111-1111-4111-8111-111111111111",
+      statusCode: "invalid_status",
+    });
+    expect(bad.success).toBe(false);
   });
 });

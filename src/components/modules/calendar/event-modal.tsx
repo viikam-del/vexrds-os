@@ -33,13 +33,22 @@ import {
 interface EventModalProps {
   open: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (saved?: {
+    title: string;
+    startAt: string;
+    categoryCode: string;
+  }) => void;
   currentEmployeeId: string;
   categories: SystemConfigRow[];
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
   canOverrideConflict: boolean;
   defaultCustomerId?: string;
+  defaultTitle?: string;
+  defaultCategoryCode?: string;
+  defaultLocation?: string;
+  defaultOpportunityId?: string | null;
+  defaultModuleSource?: "calendar" | "crm";
   existingEvent?: CalendarEventView | null;
 }
 
@@ -66,15 +75,23 @@ export function EventModal({
   customers,
   canOverrideConflict,
   defaultCustomerId = "",
+  defaultTitle = "",
+  defaultCategoryCode = "",
+  defaultLocation = "",
+  defaultOpportunityId = null,
+  defaultModuleSource = "calendar",
   existingEvent = null,
 }: EventModalProps) {
   const isEdit = Boolean(existingEvent);
   const defaultCategory =
-    categories.find((c) => c.is_default)?.code ??
-    categories[0]?.code ??
+    defaultCategoryCode ||
+    categories.find((c) => c.is_default)?.code ||
+    categories[0]?.code ||
     "sales_meeting";
 
-  const [title, setTitle] = React.useState(existingEvent?.title ?? "");
+  const [title, setTitle] = React.useState(
+    existingEvent?.title ?? defaultTitle
+  );
   const [categoryCode, setCategoryCode] = React.useState(
     existingEvent?.category_code ?? defaultCategory
   );
@@ -82,7 +99,7 @@ export function EventModal({
     existingEvent?.customer_id ?? defaultCustomerId
   );
   const [locationText, setLocationText] = React.useState(
-    existingEvent?.location_text ?? ""
+    existingEvent?.location_text ?? defaultLocation
   );
   const [dateStr, setDateStr] = React.useState(
     toLocalDateInput(existingEvent?.start_at)
@@ -220,9 +237,10 @@ export function EventModal({
     const payload = {
       title,
       categoryCode,
-      moduleSource: "calendar" as const,
+      moduleSource: existingEvent?.module_source ?? defaultModuleSource,
       description,
       customerId: customerId || null,
+      opportunityId: existingEvent?.opportunity_id ?? defaultOpportunityId ?? null,
       locationText,
       startAt: startIso,
       endAt: endIso,
@@ -251,7 +269,7 @@ export function EventModal({
       return;
     }
 
-    onSaved();
+    onSaved({ title, startAt: startIso, categoryCode });
   }
 
   const hasUnresolvedConflict =

@@ -28,6 +28,11 @@ export const updateLeadSchema = createLeadSchema.extend({
     .default("new"),
 });
 
+export const setLeadStatusSchema = z.object({
+  leadId: z.string().uuid(),
+  statusCode: z.enum(["new", "contacted", "qualified", "converted", "archived"]),
+});
+
 export const convertLeadSchema = z.object({
   leadId: z.string().uuid(),
   existingCustomerId: z.string().uuid().nullable().optional(),

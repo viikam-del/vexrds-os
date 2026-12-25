@@ -11,6 +11,7 @@ import {
   createSalesQuoteSchema,
   moveOpportunityStageSchema,
   opportunitySchema,
+  setLeadStatusSchema,
   updateLeadSchema,
   updateSalesQuoteStatusSchema,
   wonDealHandoffSchema,
@@ -28,6 +29,7 @@ import {
   createOpportunity,
   logInteraction,
   moveOpportunityStage,
+  setLeadStatus,
   updateLead,
   updateOpportunity,
   wonDealHandoff,
@@ -67,6 +69,20 @@ export async function updateLeadAction(
     const ctx = await requireActionAuthContext();
     const parsed = updateLeadSchema.parse(raw);
     const updated = await updateLead(ctx, parsed);
+    revalidateCrmPaths();
+    return { ok: true, data: { id: updated.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function setLeadStatusAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = setLeadStatusSchema.parse(raw);
+    const updated = await setLeadStatus(ctx, parsed);
     revalidateCrmPaths();
     return { ok: true, data: { id: updated.id } };
   } catch (err) {
