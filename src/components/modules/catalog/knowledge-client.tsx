@@ -23,9 +23,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { KB_SOP_TEMPLATE } from "@/lib/form-presets";
 import { formatDate } from "@/lib/utils";
 
 interface Props {
@@ -340,176 +347,149 @@ export function KbArticleFormDialog({
       description="Share manuals, error-code resolutions, SOPs, and field notes. Upload PDFs after saving."
       maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <div>
-          <label className="mb-1 block text-xs font-medium text-text-secondary">
-            Title *
-          </label>
-          <Input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Epson i3200 White Ink Capping Station Flush SOP"
-            required
-          />
-        </div>
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Document Type
-            </label>
-            <Select
-              value={articleType}
-              onChange={(e) => setArticleType(e.target.value)}
+        <FormSection title="1. Article Classification">
+          <FormField label="Title" required>
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Epson i3200 White Ink Capping Station Flush SOP"
+              required
+            />
+          </FormField>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="Document Type">
+              <Select
+                value={articleType}
+                onChange={(e) => setArticleType(e.target.value)}
+              >
+                {KB_ARTICLE_TYPE_OPTIONS.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Product Category">
+              <Select
+                value={productCategoryCode}
+                onChange={(e) => setProductCategoryCode(e.target.value)}
+              >
+                <option value="">All / General</option>
+                {categories.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Specific Model">
+              <Select
+                value={productId}
+                onChange={(e) => setProductId(e.target.value)}
+              >
+                <option value="">Multiple / General</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} · {p.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
+        </FormSection>
+
+        <FormSection title="2. Error Code & Troubleshooting Index">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <FormField label="Brand">
+              <Input
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="e.g., Epson / Mimaki"
+              />
+            </FormField>
+            <FormField label="Error Code">
+              <Input
+                value={errorCode}
+                onChange={(e) => setErrorCode(e.target.value)}
+                placeholder="e.g., ERR-014"
+              />
+            </FormField>
+            <FormField label="Problem Category">
+              <Input
+                value={problemCategory}
+                onChange={(e) => setProblemCategory(e.target.value)}
+                placeholder="e.g., Printhead / Ink Flow"
+              />
+            </FormField>
+            <FormField label="Technical Topic">
+              <Input
+                value={technicalTopic}
+                onChange={(e) => setTechnicalTopic(e.target.value)}
+                placeholder="e.g., Calibration"
+              />
+            </FormField>
+          </div>
+          <FormField label="One-Line Search Summary">
+            <Input
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="Brief symptom or fix summary shown in search results"
+            />
+          </FormField>
+        </FormSection>
+
+        <FormSection
+          title="3. Procedure, Tags & Media"
+          rightSlot={
+            <button
+              type="button"
+              onClick={() =>
+                setContentMarkdown((prev) =>
+                  prev.trim() ? `${prev.trim()}\n\n${KB_SOP_TEMPLATE}` : KB_SOP_TEMPLATE
+                )
+              }
+              className="min-h-8 rounded border border-border-default bg-surface px-2.5 py-1 text-[11px] font-medium text-brand-accent hover:bg-subtle cursor-pointer"
             >
-              {KB_ARTICLE_TYPE_OPTIONS.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Product Category
-            </label>
-            <Select
-              value={productCategoryCode}
-              onChange={(e) => setProductCategoryCode(e.target.value)}
-            >
-              <option value="">All / General</option>
-              {categories.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Specific Model
-            </label>
-            <Select
-              value={productId}
-              onChange={(e) => setProductId(e.target.value)}
-            >
-              <option value="">Multiple / General</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.sku} · {p.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Brand
-            </label>
-            <Input
-              value={brand}
-              onChange={(e) => setBrand(e.target.value)}
-              placeholder="e.g. Epson / Mimaki"
+              + Insert Troubleshooting SOP Template
+            </button>
+          }
+        >
+          <FormField label="Procedure / Technical Content (Markdown)">
+            <Textarea
+              rows={6}
+              value={contentMarkdown}
+              onChange={(e) => setContentMarkdown(e.target.value)}
+              placeholder="Step-by-step installation, troubleshooting, voltage tolerances, or SOP..."
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Error Code
-            </label>
-            <Input
-              value={errorCode}
-              onChange={(e) => setErrorCode(e.target.value)}
-              placeholder="e.g. ERR-014"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Problem Category
-            </label>
-            <Input
-              value={problemCategory}
-              onChange={(e) => setProblemCategory(e.target.value)}
-              placeholder="e.g. Printhead / Ink Flow"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Technical Topic
-            </label>
-            <Input
-              value={technicalTopic}
-              onChange={(e) => setTechnicalTopic(e.target.value)}
-              placeholder="e.g. Calibration"
-            />
-          </div>
-        </div>
+          </FormField>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium text-text-secondary">
-            Summary
-          </label>
-          <Input
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-            placeholder="One-line overview for quick search results"
-          />
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-medium text-text-secondary">
-            Procedure / Technical Content
-          </label>
-          <Textarea
-            rows={6}
-            value={contentMarkdown}
-            onChange={(e) => setContentMarkdown(e.target.value)}
-            placeholder="Step-by-step installation, troubleshooting, voltage tolerances, or SOP..."
-          />
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Video Link (Optional)
-            </label>
-            <Input
-              value={videoUrl}
-              onChange={(e) => setVideoUrl(e.target.value)}
-              placeholder="https://..."
-            />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Video Link (Optional)">
+              <Input
+                value={videoUrl}
+                onChange={(e) => setVideoUrl(e.target.value)}
+                placeholder="https://..."
+              />
+            </FormField>
+            <FormField label="Tags (comma-separated)">
+              <Input
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+                placeholder="dtf, printhead, damper, flushing"
+              />
+            </FormField>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Tags (comma-separated)
-            </label>
-            <Input
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              placeholder="dtf, printhead, damper, flushing"
-            />
-          </div>
-        </div>
+        </FormSection>
 
-        {error ? (
-          <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving
-              ? "Saving..."
-              : initialArticle
-                ? "Save Changes"
-                : "Publish Article"}
-          </Button>
-        </div>
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          submitLabel={initialArticle ? "Save Changes" : "Publish Article"}
+        />
       </form>
     </Dialog>
   );

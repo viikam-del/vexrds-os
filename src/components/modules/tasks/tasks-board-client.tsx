@@ -26,6 +26,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormChipGroup,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,6 +40,10 @@ import { useToast } from "@/components/ui/toast";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
+import {
+  getRelativeDatePreset,
+  TASK_PRESET_CHIPS,
+} from "@/lib/form-presets";
 import { formatDateTime } from "@/lib/utils";
 
 type TaskScope = "mine" | "supporting" | "all" | "overdue";
@@ -426,125 +437,149 @@ function TaskFormDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="New Task"
-      description="Assign an owner, due date, and optional customer linkage."
-      maxWidthClass="max-w-lg"
+      title="New Operational Task"
+      description="Tasks with a due date automatically show on Central Calendar."
+      maxWidthClass="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
+        <FormAlert message={error} />
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">Task Title *</label>
-          <Input
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., Confirm 3-phase power readiness before DTF install"
+        <FormSection title="1. Task & Deadline">
+          <FormChipGroup
+            label="Common Printing Ops Tasks"
+            items={TASK_PRESET_CHIPS}
+            selectedValue={title}
+            onSelect={setTitle}
           />
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium">Owner *</label>
-            <Select
-              value={ownerId}
-              onChange={(e) => setOwnerId(e.target.value)}
-            >
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.full_name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Priority</label>
-            <Select
-              value={priority}
-              onChange={(e) =>
-                setPriority(e.target.value as TaskRow["priority"])
-              }
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Linked Customer
-            </label>
-            <Select
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-            >
-              <option value="">Internal Activity</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.business_name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Due Date & Time</label>
+          <FormField label="Task Title" required>
             <Input
-              type="datetime-local"
-              value={dueLocal}
-              onChange={(e) => setDueLocal(e.target.value)}
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Confirm 3-phase power readiness before DTF install"
             />
-          </div>
-        </div>
+          </FormField>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Supporting Employees
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {employees
-              .filter((e) => e.id !== ownerId)
-              .map((emp) => {
-                const selected = supporterIds.includes(emp.id);
-                return (
-                  <button
-                    key={emp.id}
-                    type="button"
-                    onClick={() => toggleSupporter(emp.id)}
-                    className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
-                      selected
-                        ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                        : "border-border-default text-text-secondary hover:bg-subtle"
-                    }`}
-                  >
-                    {emp.full_name}
-                  </button>
-                );
-              })}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Due Date & Time">
+              <Input
+                type="datetime-local"
+                value={dueLocal}
+                onChange={(e) => setDueLocal(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Priority">
+              <Select
+                value={priority}
+                onChange={(e) =>
+                  setPriority(e.target.value as TaskRow["priority"])
+                }
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </FormField>
           </div>
-        </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">Description</label>
-          <Textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
+          <FormChipGroup
+            label="Quick Due Preset"
+            items={[
+              {
+                label: "Today 6:00 PM",
+                value: getRelativeDatePreset(0, 18, 0).dateTime,
+              },
+              {
+                label: "Tomorrow 11:00 AM",
+                value: getRelativeDatePreset(1, 11, 0).dateTime,
+              },
+              {
+                label: "+3 Days",
+                value: getRelativeDatePreset(3, 18, 0).dateTime,
+              },
+              {
+                label: "+1 Week",
+                value: getRelativeDatePreset(7, 11, 0).dateTime,
+              },
+            ]}
+            selectedValue={dueLocal}
+            onSelect={setDueLocal}
           />
-        </div>
+        </FormSection>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Creating..." : "Create Task"}
-          </Button>
-        </div>
+        <FormSection title="2. Owner, Collaborators & Customer">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Owner" required>
+              <Select
+                value={ownerId}
+                onChange={(e) => setOwnerId(e.target.value)}
+              >
+                {employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.full_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Linked Customer">
+              <Select
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+              >
+                <option value="">Internal Activity</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.business_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-text-secondary">
+              Supporting Employees
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {employees
+                .filter((e) => e.id !== ownerId)
+                .map((emp) => {
+                  const selected = supporterIds.includes(emp.id);
+                  return (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onClick={() => toggleSupporter(emp.id)}
+                      className={`min-h-10 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer sm:min-h-8 ${
+                        selected
+                          ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                          : "border-border-default bg-surface text-text-secondary hover:bg-subtle"
+                      }`}
+                    >
+                      {emp.full_name}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          <FormField label="Instructions / Notes">
+            <Textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Machine model, delivery requirements, or preparation notes..."
+            />
+          </FormField>
+        </FormSection>
+
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          savingLabel="Creating..."
+          submitLabel="Create Task"
+        />
       </form>
     </Dialog>
   );

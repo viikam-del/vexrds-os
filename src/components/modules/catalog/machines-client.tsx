@@ -28,9 +28,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { addYearsMinusOneDay } from "@/lib/form-presets";
 
 interface Props {
   machines: MachineListItem[];
@@ -498,205 +505,172 @@ export function MachineFormDialog({
       description="Link a serialized machine instance to a customer account, location, and warranty schedule."
       maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Customer *
-            </label>
-            <Select
-              value={customerId}
-              onChange={(e) => {
-                setCustomerId(e.target.value);
-                setCustomerLocationId("");
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
+
+        <FormSection title="1. Customer & Factory Site">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Customer" required>
+              <Select
+                value={customerId}
+                onChange={(e) => {
+                  setCustomerId(e.target.value);
+                  setCustomerLocationId("");
+                }}
+                disabled={Boolean(initialMachine)}
+              >
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.business_name} ({c.customer_code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Installation Location">
+              <Select
+                value={customerLocationId}
+                onChange={(e) => setCustomerLocationId(e.target.value)}
+              >
+                <option value="">Default / Unspecified</option>
+                {customerLocations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.location_name} ({l.city})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
+        </FormSection>
+
+        <FormSection title="2. Machine Asset & Serial">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Catalogue Product Model">
+              <Select
+                value={productId}
+                onChange={(e) => handleSelectProduct(e.target.value)}
+              >
+                <option value="">Custom / Non-catalogue Model</option>
+                {machineProducts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sku} · {p.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Factory Serial Number">
+              <Input
+                value={serialNumber}
+                onChange={(e) => setSerialNumber(e.target.value)}
+                placeholder="Unique chassis serial number"
+              />
+            </FormField>
+            <FormField label="Brand">
+              <Input
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="e.g., Mimaki / VEXRDS"
+              />
+            </FormField>
+            <FormField label="Model Name" required>
+              <Input
+                value={modelName}
+                onChange={(e) => setModelName(e.target.value)}
+                placeholder="e.g., VEX-DTF-600 Pro"
+                required
+              />
+            </FormField>
+            <FormField label="Installation Engineer">
+              <Select
+                value={installationEngineerId}
+                onChange={(e) => setInstallationEngineerId(e.target.value)}
+              >
+                <option value="">Not assigned</option>
+                {employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.full_name} ({emp.designation})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Operational Status">
+              <Select
+                value={operationalStatus}
+                onChange={(e) => setOperationalStatus(e.target.value)}
+              >
+                {MACHINE_STATUS_OPTIONS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="3. Purchase, Installation & Warranty"
+          rightSlot={
+            <button
+              type="button"
+              onClick={() => {
+                const start =
+                  installationDate ||
+                  purchaseDate ||
+                  new Date().toISOString().slice(0, 10);
+                setWarrantyStartDate(start);
+                setWarrantyEndDate(addYearsMinusOneDay(start, 1));
               }}
-              disabled={Boolean(initialMachine)}
+              className="min-h-8 rounded border border-border-default bg-surface px-2.5 py-1 text-[11px] font-medium text-brand-accent hover:bg-subtle cursor-pointer"
             >
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.business_name} ({c.customer_code})
-                </option>
-              ))}
-            </Select>
+              + Set 1-Yr Warranty from Install
+            </button>
+          }
+        >
+          <div className="grid gap-3 sm:grid-cols-4">
+            <FormField label="Purchase Date">
+              <Input
+                type="date"
+                value={purchaseDate}
+                onChange={(e) => setPurchaseDate(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Installation Date">
+              <Input
+                type="date"
+                value={installationDate}
+                onChange={(e) => setInstallationDate(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Warranty Start">
+              <Input
+                type="date"
+                value={warrantyStartDate}
+                onChange={(e) => setWarrantyStartDate(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Warranty End">
+              <Input
+                type="date"
+                value={warrantyEndDate}
+                onChange={(e) => setWarrantyEndDate(e.target.value)}
+              />
+            </FormField>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Installation Location
-            </label>
-            <Select
-              value={customerLocationId}
-              onChange={(e) => setCustomerLocationId(e.target.value)}
-            >
-              <option value="">Default / Unspecified</option>
-              {customerLocations.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.location_name} ({l.city})
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Catalogue Product Model
-            </label>
-            <Select
-              value={productId}
-              onChange={(e) => handleSelectProduct(e.target.value)}
-            >
-              <option value="">Custom / Non-catalogue Model</option>
-              {machineProducts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.sku} · {p.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Serial Number
-            </label>
-            <Input
-              value={serialNumber}
-              onChange={(e) => setSerialNumber(e.target.value)}
-              placeholder="Unique factory serial number"
+          <FormField label="Commissioning & Machine Notes">
+            <Textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Stabilizer voltage readings, RIP dongle ID, printhead serials, or ink set installed..."
             />
-          </div>
-        </div>
+          </FormField>
+        </FormSection>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Brand
-            </label>
-            <Input
-              value={brand}
-              onChange={(e) => setBrand(e.target.value)}
-              placeholder="e.g. Mimaki / VEXRDS"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Model Name *
-            </label>
-            <Input
-              value={modelName}
-              onChange={(e) => setModelName(e.target.value)}
-              placeholder="e.g. VEX-DTF-600 Pro"
-              required
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Purchase Date
-            </label>
-            <Input
-              type="date"
-              value={purchaseDate}
-              onChange={(e) => setPurchaseDate(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Installation Date
-            </label>
-            <Input
-              type="date"
-              value={installationDate}
-              onChange={(e) => setInstallationDate(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Warranty Start
-            </label>
-            <Input
-              type="date"
-              value={warrantyStartDate}
-              onChange={(e) => setWarrantyStartDate(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Warranty End
-            </label>
-            <Input
-              type="date"
-              value={warrantyEndDate}
-              onChange={(e) => setWarrantyEndDate(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Installation Engineer
-            </label>
-            <Select
-              value={installationEngineerId}
-              onChange={(e) => setInstallationEngineerId(e.target.value)}
-            >
-              <option value="">Not assigned</option>
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.full_name} ({emp.designation})
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Operational Status
-            </label>
-            <Select
-              value={operationalStatus}
-              onChange={(e) => setOperationalStatus(e.target.value)}
-            >
-              {MACHINE_STATUS_OPTIONS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-medium text-text-secondary">
-            Installation &amp; Machine Notes
-          </label>
-          <Textarea
-            rows={2}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Power stabilizer setup, RIP software license key, site notes..."
-          />
-        </div>
-
-        {error ? (
-          <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving
-              ? "Saving..."
-              : initialMachine
-                ? "Save Machine"
-                : "Register Machine"}
-          </Button>
-        </div>
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          submitLabel={initialMachine ? "Save Machine" : "Register Machine"}
+        />
       </form>
     </Dialog>
   );

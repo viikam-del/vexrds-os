@@ -27,12 +27,23 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormChipGroup,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
+import {
+  DEAL_NEXT_ACTION_CHIPS,
+  PRINT_INTEREST_CHIPS,
+} from "@/lib/form-presets";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/utils";
 
 interface Props {
@@ -336,6 +347,11 @@ function QuickCreateLeadDialog({
   >("medium");
   const [assignedTo, setAssignedTo] = React.useState(currentEmployeeId);
   const [city, setCity] = React.useState("");
+  const [email, setEmail] = React.useState("");
+  const [locationLabel, setLocationLabel] = React.useState("");
+  const [businessCategory, setBusinessCategory] = React.useState("");
+  const [nextFollowupLocal, setNextFollowupLocal] = React.useState("");
+  const [showMore, setShowMore] = React.useState(false);
   const [requirements, setRequirements] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -349,6 +365,9 @@ function QuickCreateLeadDialog({
       businessName,
       contactPerson,
       phone,
+      email,
+      locationLabel,
+      businessCategory,
       productInterest,
       estimatedValue: estimatedValue ? Number(estimatedValue) : null,
       sourceCode,
@@ -356,6 +375,9 @@ function QuickCreateLeadDialog({
       assignedTo,
       city,
       requirements,
+      nextFollowupAt: nextFollowupLocal
+        ? new Date(nextFollowupLocal).toISOString()
+        : null,
     });
     setSaving(false);
     if (!res.ok) {
@@ -364,7 +386,12 @@ function QuickCreateLeadDialog({
     }
     setLeadName("");
     setBusinessName("");
+    setContactPerson("");
     setPhone("");
+    setEmail("");
+    setLocationLabel("");
+    setBusinessCategory("");
+    setNextFollowupLocal("");
     setProductInterest("");
     setEstimatedValue("");
     setRequirements("");
@@ -375,135 +402,185 @@ function QuickCreateLeadDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Quick Add Lead"
-      description="Capture the essentials now and enrich additional requirements later."
-      maxWidthClass="max-w-lg"
+      title="New Machinery / Consumable Lead"
+      description="Capture the print shop enquiry fast — add commercial requirements now or enrich later."
+      maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">Lead Title *</label>
-          <Input
-            required
-            value={leadName}
-            onChange={(e) => setLeadName(e.target.value)}
-            placeholder="e.g., Surat Apparel House — 60cm DTF Enquiry"
+        <FormSection title="1. Enquiry & Ownership">
+          <FormField label="Lead Title" required>
+            <Input
+              required
+              value={leadName}
+              onChange={(e) => setLeadName(e.target.value)}
+              placeholder="e.g., Surat Apparel House — 60cm DTF Enquiry"
+            />
+          </FormField>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="Lead Source" required>
+              <Select
+                value={sourceCode}
+                onChange={(e) => setSourceCode(e.target.value)}
+              >
+                {sources.map((s) => (
+                  <option key={s.id} value={s.code}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Assigned Owner" required>
+              <Select
+                value={assignedTo}
+                onChange={(e) => setAssignedTo(e.target.value)}
+              >
+                {employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.full_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Priority">
+              <Select
+                value={priority}
+                onChange={(e) =>
+                  setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
+                }
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </FormField>
+          </div>
+        </FormSection>
+
+        <FormSection title="2. Print Shop Contact & Interest">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Business / Print Shop Name">
+              <Input
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder="e.g., ColorCraft Garments"
+              />
+            </FormField>
+            <FormField label="Contact Person">
+              <Input
+                value={contactPerson}
+                onChange={(e) => setContactPerson(e.target.value)}
+                placeholder="Owner / Production manager"
+              />
+            </FormField>
+            <FormField label="Phone">
+              <Input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 98..."
+              />
+            </FormField>
+            <FormField label="City">
+              <Input
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g., Surat / Tiruppur"
+              />
+            </FormField>
+          </div>
+
+          <FormChipGroup
+            label="Quick Machine / Product Pick"
+            items={PRINT_INTEREST_CHIPS}
+            selectedValue={productInterest}
+            onSelect={setProductInterest}
           />
-        </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium">Lead Source *</label>
-            <Select
-              value={sourceCode}
-              onChange={(e) => setSourceCode(e.target.value)}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Product / Machine Interest">
+              <Input
+                value={productInterest}
+                onChange={(e) => setProductInterest(e.target.value)}
+                placeholder="DTF / UV Hybrid / Sublimation"
+              />
+            </FormField>
+            <FormField label="Estimated Opportunity Value">
+              <Input
+                type="number"
+                min="0"
+                value={estimatedValue}
+                onChange={(e) => setEstimatedValue(e.target.value)}
+                placeholder="e.g., 650000"
+              />
+            </FormField>
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="3. Requirements & Additional Details"
+          rightSlot={
+            <button
+              type="button"
+              onClick={() => setShowMore((s) => !s)}
+              className="text-xs font-medium text-brand-accent hover:underline cursor-pointer"
             >
-              {sources.map((s) => (
-                <option key={s.id} value={s.code}>
-                  {s.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Assigned Owner *
-            </label>
-            <Select
-              value={assignedTo}
-              onChange={(e) => setAssignedTo(e.target.value)}
-            >
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.full_name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Business Name</label>
-            <Input
-              value={businessName}
-              onChange={(e) => setBusinessName(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Contact Person</label>
-            <Input
-              value={contactPerson}
-              onChange={(e) => setContactPerson(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Phone</label>
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">City</label>
-            <Input value={city} onChange={(e) => setCity(e.target.value)} />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Product / Machine Interest
-            </label>
-            <Input
-              value={productInterest}
-              onChange={(e) => setProductInterest(e.target.value)}
-              placeholder="DTF / UV Hybrid / Sublimation"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Est. Opportunity Value
-            </label>
-            <Input
-              type="number"
-              min="0"
-              value={estimatedValue}
-              onChange={(e) => setEstimatedValue(e.target.value)}
-            />
-          </div>
-        </div>
+              {showMore ? "Hide optional fields" : "+ Email, Area & Follow-up"}
+            </button>
+          }
+        >
+          {showMore ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Email">
+                <Input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="buyer@printshop.com"
+                />
+              </FormField>
+              <FormField label="Business Segment">
+                <Input
+                  value={businessCategory}
+                  onChange={(e) => setBusinessCategory(e.target.value)}
+                  placeholder="e.g., Apparel, Signage, Packaging"
+                />
+              </FormField>
+              <FormField label="Industrial Estate / Area">
+                <Input
+                  value={locationLabel}
+                  onChange={(e) => setLocationLabel(e.target.value)}
+                  placeholder="e.g., Pandesara GIDC"
+                />
+              </FormField>
+              <FormField label="Next Follow-up">
+                <Input
+                  type="datetime-local"
+                  value={nextFollowupLocal}
+                  onChange={(e) => setNextFollowupLocal(e.target.value)}
+                />
+              </FormField>
+            </div>
+          ) : null}
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">Priority</label>
-          <Select
-            value={priority}
-            onChange={(e) =>
-              setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
-            }
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="urgent">Urgent</option>
-          </Select>
-        </div>
+          <FormField label="Production Volume / Requirements">
+            <Textarea
+              rows={2}
+              value={requirements}
+              onChange={(e) => setRequirements(e.target.value)}
+              placeholder="Daily print volume, substrate types, ink speed, or power constraints..."
+            />
+          </FormField>
+        </FormSection>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Requirements / Notes
-          </label>
-          <Textarea
-            rows={2}
-            value={requirements}
-            onChange={(e) => setRequirements(e.target.value)}
-          />
-        </div>
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Saving..." : "Save Lead"}
-          </Button>
-        </div>
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          savingLabel="Saving..."
+          submitLabel="Save Lead"
+        />
       </form>
     </Dialog>
   );
@@ -915,170 +992,146 @@ function ConvertLeadDialog({
       maxWidthClass="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
+        <FormAlert message={error} />
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Link Existing Customer (or leave blank to create new)
-          </label>
-          <Select
-            value={existingCustomerId}
-            onChange={(e) => setExistingCustomerId(e.target.value)}
-          >
-            <option value="">Create New Canonical Customer</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.business_name} ({c.customer_code})
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        {!existingCustomerId ? (
-          <>
-            {duplicates.length > 0 ? (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
-                <p className="flex items-center gap-1.5 font-semibold">
-                  <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-                  Possible existing customer match: {duplicates[0].businessName}
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() =>
-                      setExistingCustomerId(duplicates[0].customerId)
-                    }
-                  >
-                    Link to {duplicates[0].businessName}
-                  </Button>
-                </div>
-                <label className="mt-2 flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={confirmNotDuplicate}
-                    onChange={(e) => setConfirmNotDuplicate(e.target.checked)}
-                  />
-                  Create as separate customer anyway
-                </label>
-              </div>
-            ) : null}
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium">
-                  New Customer Business Name *
-                </label>
-                <Input
-                  required
-                  value={customerBusinessName}
-                  onChange={(e) => setCustomerBusinessName(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">
-                  Customer Category
-                </label>
-                <Select
-                  value={customerCategory}
-                  onChange={(e) => setCustomerCategory(e.target.value)}
-                >
-                  {customerCategories.map((c) => (
-                    <option key={c.id} value={c.code}>
-                      {c.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-          </>
-        ) : null}
-
-        <div className="grid gap-3 border-t border-border-default pt-3 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium">
-              Opportunity Title *
-            </label>
-            <Input
-              required
-              value={opportunityTitle}
-              onChange={(e) => setOpportunityTitle(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Pipeline Stage
-            </label>
+        <FormSection title="1. Canonical Customer Record">
+          <FormField label="Link Existing Customer (or leave blank to create new)">
             <Select
-              value={stageCode}
-              onChange={(e) => setStageCode(e.target.value)}
+              value={existingCustomerId}
+              onChange={(e) => setExistingCustomerId(e.target.value)}
             >
-              {stages
-                .filter((s) => s.code !== "won" && s.code !== "lost")
-                .map((s) => (
-                  <option key={s.id} value={s.code}>
-                    {s.label}
-                  </option>
-                ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Estimated Value
-            </label>
-            <Input
-              type="number"
-              min="0"
-              value={estimatedValue}
-              onChange={(e) => setEstimatedValue(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Accountable Owner *
-            </label>
-            <Select
-              value={ownerId}
-              onChange={(e) => setOwnerId(e.target.value)}
-            >
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.full_name}
+              <option value="">Create New Canonical Customer</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.business_name} ({c.customer_code})
                 </option>
               ))}
             </Select>
+          </FormField>
+
+          {!existingCustomerId ? (
+            <>
+              {duplicates.length > 0 ? (
+                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
+                  <p className="flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                    Possible existing customer match: {duplicates[0].businessName}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        setExistingCustomerId(duplicates[0].customerId)
+                      }
+                    >
+                      Link to {duplicates[0].businessName}
+                    </Button>
+                  </div>
+                  <label className="mt-2 flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmNotDuplicate}
+                      onChange={(e) => setConfirmNotDuplicate(e.target.checked)}
+                    />
+                    Create as separate customer anyway
+                  </label>
+                </div>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField label="New Customer Business Name" required>
+                  <Input
+                    required
+                    value={customerBusinessName}
+                    onChange={(e) => setCustomerBusinessName(e.target.value)}
+                  />
+                </FormField>
+                <FormField label="Customer Category">
+                  <Select
+                    value={customerCategory}
+                    onChange={(e) => setCustomerCategory(e.target.value)}
+                  >
+                    {customerCategories.map((c) => (
+                      <option key={c.id} value={c.code}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+              </div>
+            </>
+          ) : null}
+        </FormSection>
+
+        <FormSection title="2. Pipeline Opportunity">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Opportunity Title" required className="sm:col-span-2">
+              <Input
+                required
+                value={opportunityTitle}
+                onChange={(e) => setOpportunityTitle(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Pipeline Stage">
+              <Select
+                value={stageCode}
+                onChange={(e) => setStageCode(e.target.value)}
+              >
+                {stages
+                  .filter((s) => s.code !== "won" && s.code !== "lost")
+                  .map((s) => (
+                    <option key={s.id} value={s.code}>
+                      {s.label}
+                    </option>
+                  ))}
+              </Select>
+            </FormField>
+            <FormField label="Estimated Value">
+              <Input
+                type="number"
+                min="0"
+                value={estimatedValue}
+                onChange={(e) => setEstimatedValue(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Accountable Owner" required className="sm:col-span-2">
+              <Select
+                value={ownerId}
+                onChange={(e) => setOwnerId(e.target.value)}
+              >
+                {employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.full_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Required Next Action *
-            </label>
+
+          <FormChipGroup
+            label="Quick Next Action"
+            items={DEAL_NEXT_ACTION_CHIPS}
+            selectedValue={nextAction}
+            onSelect={setNextAction}
+          />
+          <FormField label="Required Next Action" required>
             <Input
               required
               value={nextAction}
               onChange={(e) => setNextAction(e.target.value)}
             />
-          </div>
-        </div>
+          </FormField>
+        </FormSection>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={
-              saving ||
-              (!existingCustomerId && duplicates.length > 0 && !confirmNotDuplicate)
-            }
-          >
-            {saving ? "Converting..." : "Convert Lead"}
-          </Button>
-        </div>
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          savingLabel="Converting..."
+          submitLabel="Convert Lead"
+          disabled={!existingCustomerId && duplicates.length > 0 && !confirmNotDuplicate}
+        />
       </form>
     </Dialog>
   );

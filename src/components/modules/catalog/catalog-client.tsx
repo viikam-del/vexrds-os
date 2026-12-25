@@ -16,9 +16,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { CATALOG_SPEC_TEMPLATES } from "@/lib/form-presets";
 
 interface Props {
   products: ProductListItem[];
@@ -377,172 +384,154 @@ export function ProductFormDialog({
       description="Maintain accurate SKUs, models, and specifications shared across Sales and Service."
       maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Product Name *
-            </label>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. VEXRDS Pro 60cm DTF Printer"
-              required
-            />
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
+
+        <FormSection title="1. Product Identity & Type">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Product Name" required>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g., VEXRDS Pro 60cm DTF Printer"
+                required
+              />
+            </FormField>
+            <FormField label="SKU" required>
+              <Input
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+                placeholder="e.g., VEX-DTF-600"
+                required
+              />
+            </FormField>
+            <FormField label="Product Type">
+              <Select
+                value={productType}
+                onChange={(e) => setProductType(e.target.value)}
+              >
+                {PRODUCT_TYPE_OPTIONS.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Category">
+              <Select
+                value={categoryCode}
+                onChange={(e) => setCategoryCode(e.target.value)}
+              >
+                {categories.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Brand">
+              <Input
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="e.g., Mimaki / Epson / VEXRDS"
+              />
+            </FormField>
+            <FormField label="Model Code">
+              <Input
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="e.g., TX-604 i3200"
+              />
+            </FormField>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              SKU *
-            </label>
-            <Input
-              value={sku}
-              onChange={(e) => setSku(e.target.value)}
-              placeholder="e.g. VEX-DTF-600"
-              required
+          <FormField label="Overview & Applications">
+            <Textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Ideal substrates, printhead configuration, or consumable notes..."
             />
+          </FormField>
+        </FormSection>
+
+        <FormSection title="2. Inventory & Pricing">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <FormField label="Stock Qty">
+              <Input
+                type="number"
+                min="0"
+                step="0.5"
+                value={stockQty}
+                onChange={(e) => setStockQty(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Reorder Alert At">
+              <Input
+                type="number"
+                min="0"
+                step="0.5"
+                value={reorderLevel}
+                onChange={(e) => setReorderLevel(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Unit">
+              <Input
+                value={unitOfMeasure}
+                onChange={(e) => setUnitOfMeasure(e.target.value)}
+                placeholder="pcs / liters / rolls"
+              />
+            </FormField>
+            <FormField label="Unit Price">
+              <Input
+                type="number"
+                min="0"
+                step="1"
+                value={unitPrice}
+                onChange={(e) => setUnitPrice(e.target.value)}
+              />
+            </FormField>
           </div>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Product Type
-            </label>
-            <Select
-              value={productType}
-              onChange={(e) => setProductType(e.target.value)}
-            >
-              {PRODUCT_TYPE_OPTIONS.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
+        </FormSection>
+
+        <FormSection
+          title="3. Technical Specifications"
+          description="Enter one Key: Value per line."
+          rightSlot={
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["dtf", "DTF Template"],
+                  ["uv", "UV Template"],
+                  ["consumable", "Ink/Film Template"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSpecText(CATALOG_SPEC_TEMPLATES[key])}
+                  className="min-h-8 rounded border border-border-default bg-surface px-2 py-1 text-[11px] font-medium text-brand-accent hover:bg-subtle cursor-pointer"
+                >
+                  + {label}
+                </button>
               ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Category
-            </label>
-            <Select
-              value={categoryCode}
-              onChange={(e) => setCategoryCode(e.target.value)}
-            >
-              {categories.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Brand
-            </label>
-            <Input
-              value={brand}
-              onChange={(e) => setBrand(e.target.value)}
-              placeholder="e.g. Mimaki / Epson / VEXRDS"
+            </div>
+          }
+        >
+          <FormField label="Specifications">
+            <Textarea
+              rows={4}
+              value={specText}
+              onChange={(e) => setSpecText(e.target.value)}
+              placeholder={"Print Width: 600 mm\nPrintheads: Dual Epson i3200-A1\nPower Supply: 220V AC 50Hz\nInk Compatibility: CMYK + White Pigment"}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Model Code
-            </label>
-            <Input
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="e.g. TX-604 i3200"
-            />
-          </div>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-text-secondary">
-            Description
-          </label>
-          <Textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Overview, ideal applications, printhead configuration..."
-          />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Stock Qty
-            </label>
-            <Input
-              type="number"
-              min="0"
-              step="0.5"
-              value={stockQty}
-              onChange={(e) => setStockQty(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Reorder Alert At
-            </label>
-            <Input
-              type="number"
-              min="0"
-              step="0.5"
-              value={reorderLevel}
-              onChange={(e) => setReorderLevel(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Unit
-            </label>
-            <Input
-              value={unitOfMeasure}
-              onChange={(e) => setUnitOfMeasure(e.target.value)}
-              placeholder="pcs / liters / rolls"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-secondary">
-              Unit Price
-            </label>
-            <Input
-              type="number"
-              min="0"
-              step="1"
-              value={unitPrice}
-              onChange={(e) => setUnitPrice(e.target.value)}
-            />
-          </div>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-text-secondary">
-            Specifications (one Key: Value per line)
-          </label>
-          <Textarea
-            rows={4}
-            value={specText}
-            onChange={(e) => setSpecText(e.target.value)}
-            placeholder={"Print Width: 600 mm\nPrintheads: Dual Epson i3200-A1\nPower Supply: 220V AC 50Hz\nInk Compatibility: CMYK + White Pigment"}
-          />
-        </div>
-        {error ? (
-          <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving
-              ? "Saving..."
-              : initialProduct
-                ? "Save Changes"
-                : "Create Product"}
-          </Button>
-        </div>
+          </FormField>
+        </FormSection>
+
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          submitLabel={initialProduct ? "Save Changes" : "Create Product"}
+        />
       </form>
     </Dialog>
   );

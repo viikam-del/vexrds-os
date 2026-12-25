@@ -24,11 +24,22 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormChipGroup,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { EmptyState } from "@/components/shared/empty-state";
+import {
+  FOLLOWUP_PRESET_CHIPS,
+  getRelativeDatePreset,
+} from "@/lib/form-presets";
 import { formatDateTime } from "@/lib/utils";
 
 interface Props {
@@ -319,115 +330,145 @@ function CreateFollowUpDialog({
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="Schedule Follow-up">
-      <form onSubmit={handleSubmit} className="space-y-3">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-            {error}
-          </div>
-        ) : null}
-        <div>
-          <label className="mb-1 block text-xs font-medium">Title *</label>
-          <Input
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., Call client regarding UV printer quote approval"
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Schedule Sales Follow-up"
+      description="Follow-ups automatically appear on Central Calendar and the daily agenda."
+      maxWidthClass="max-w-xl"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
+
+        <FormSection title="1. Follow-up Action & Timing">
+          <FormChipGroup
+            label="Common Follow-ups"
+            items={FOLLOWUP_PRESET_CHIPS}
+            selectedValue={title}
+            onSelect={setTitle}
           />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium">Assigned To</label>
-            <Select
-              value={assignedTo}
-              onChange={(e) => setAssignedTo(e.target.value)}
-            >
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.full_name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Due Date & Time *</label>
+          <FormField label="Follow-up Title" required>
             <Input
-              type="datetime-local"
               required
-              value={dueLocal}
-              onChange={(e) => setDueLocal(e.target.value)}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Call client regarding UV printer quote approval"
             />
+          </FormField>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="Assigned To">
+              <Select
+                value={assignedTo}
+                onChange={(e) => setAssignedTo(e.target.value)}
+              >
+                {employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.full_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Due Date & Time" required>
+              <Input
+                type="datetime-local"
+                required
+                value={dueLocal}
+                onChange={(e) => setDueLocal(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Priority">
+              <Select
+                value={priority}
+                onChange={(e) =>
+                  setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
+                }
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </FormField>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Priority</label>
-            <Select
-              value={priority}
-              onChange={(e) =>
-                setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
-              }
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Customer</label>
-            <Select
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-            >
-              <option value="">None</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.business_name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Lead</label>
-            <Select value={leadId} onChange={(e) => setLeadId(e.target.value)}>
-              <option value="">None</option>
-              {leads.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.lead_name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Opportunity</label>
-            <Select
-              value={opportunityId}
-              onChange={(e) => setOpportunityId(e.target.value)}
-            >
-              <option value="">None</option>
-              {opportunities.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.title}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium">Notes</label>
-          <Textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
+          <FormChipGroup
+            label="Quick Due Time"
+            items={[
+              {
+                label: "Today 5:00 PM",
+                value: getRelativeDatePreset(0, 17, 0).dateTime,
+              },
+              {
+                label: "Tomorrow 11:00 AM",
+                value: getRelativeDatePreset(1, 11, 0).dateTime,
+              },
+              {
+                label: "+3 Days",
+                value: getRelativeDatePreset(3, 11, 0).dateTime,
+              },
+              {
+                label: "+1 Week",
+                value: getRelativeDatePreset(7, 11, 0).dateTime,
+              },
+            ]}
+            selectedValue={dueLocal}
+            onSelect={setDueLocal}
           />
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Saving..." : "Schedule Follow-up"}
-          </Button>
-        </div>
+        </FormSection>
+
+        <FormSection title="2. Linked Record & Context">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="Customer">
+              <Select
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+              >
+                <option value="">None</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.business_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Lead">
+              <Select value={leadId} onChange={(e) => setLeadId(e.target.value)}>
+                <option value="">None</option>
+                {leads.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.lead_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Opportunity">
+              <Select
+                value={opportunityId}
+                onChange={(e) => setOpportunityId(e.target.value)}
+              >
+                <option value="">None</option>
+                {opportunities.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.title}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
+          <FormField label="Discussion Notes">
+            <Textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Pricing options to confirm, sample print feedback, or consumable bundle..."
+            />
+          </FormField>
+        </FormSection>
+
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          submitLabel="Schedule Follow-up"
+        />
       </form>
     </Dialog>
   );

@@ -15,9 +15,20 @@ import {
 import { createApprovalRequestAction } from "@/modules/approvals/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormChipGroup,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  addMinutesToTimeString,
+  EVENT_DURATION_CHIPS,
+} from "@/lib/form-presets";
 
 interface EventModalProps {
   open: boolean;
@@ -254,12 +265,8 @@ export function EventModal({
       description="Multi-employee scheduling automatically checks overlapping events and leave blocks."
       maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
 
         {conflicts.length > 0 ? (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
@@ -337,141 +344,135 @@ export function EventModal({
           </div>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium">
-              Event Title *
-            </label>
+        <FormSection title="1. Event & Customer">
+          <FormField label="Event Title" required>
             <Input
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., DTF 60cm Live Demo with Apex Prints"
             />
-          </div>
+          </FormField>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium">Category *</label>
-            <Select
-              value={categoryCode}
-              onChange={(e) => setCategoryCode(e.target.value)}
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.code}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Category" required>
+              <Select
+                value={categoryCode}
+                onChange={(e) => setCategoryCode(e.target.value)}
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Customer (optional)">
+              <Select
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+              >
+                <option value="">Internal / No customer</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.business_name} ({c.customer_code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
           </div>
+        </FormSection>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Customer (optional)
-            </label>
-            <Select
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-            >
-              <option value="">Internal / No customer</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.business_name} ({c.customer_code})
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium">Date *</label>
-            <Input
-              type="date"
-              required
-              value={dateStr}
-              onChange={(e) => setDateStr(e.target.value)}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium">Start *</label>
+        <FormSection title="2. Date, Time & Venue">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Date" required>
               <Input
-                type="time"
+                type="date"
                 required
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
+                value={dateStr}
+                onChange={(e) => setDateStr(e.target.value)}
               />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium">End *</label>
-              <Input
-                type="time"
-                required
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-              />
+            </FormField>
+
+            <div className="grid grid-cols-2 gap-2">
+              <FormField label="Start" required>
+                <Input
+                  type="time"
+                  required
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                />
+              </FormField>
+              <FormField label="End" required>
+                <Input
+                  type="time"
+                  required
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                />
+              </FormField>
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Primary Employee *
-            </label>
-            <Select
-              value={primaryEmployeeId}
-              onChange={(e) => setPrimaryEmployeeId(e.target.value)}
-            >
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.full_name} ({emp.designation})
-                </option>
-              ))}
-            </Select>
-          </div>
+          <FormChipGroup
+            label="Quick Duration"
+            items={EVENT_DURATION_CHIPS}
+            onSelect={(mins) =>
+              setEndTime(addMinutesToTimeString(startTime, Number(mins)))
+            }
+          />
 
-          <div>
-            <label className="mb-1 block text-xs font-medium">Location</label>
+          <FormField label="Location / Plant / Meet Link">
             <Input
               value={locationText}
               onChange={(e) => setLocationText(e.target.value)}
-              placeholder="Customer plant, showroom, or Google Meet"
+              placeholder="Customer plant, demo showroom, or Google Meet link"
             />
-          </div>
+          </FormField>
+        </FormSection>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium">Priority</label>
-            <Select
-              value={priority}
-              onChange={(e) =>
-                setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
-              }
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </Select>
-          </div>
+        <FormSection title="3. Team, Priority & Recurrence">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Primary Employee" required>
+              <Select
+                value={primaryEmployeeId}
+                onChange={(e) => setPrimaryEmployeeId(e.target.value)}
+              >
+                {employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.full_name} ({emp.designation})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Priority">
+              <Select
+                value={priority}
+                onChange={(e) =>
+                  setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
+                }
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </FormField>
+            <FormField label="Reminder">
+              <Select
+                value={String(reminderMinutes)}
+                onChange={(e) => setReminderMinutes(Number(e.target.value))}
+              >
+                <option value="0">At time of event</option>
+                <option value="15">15 minutes before</option>
+                <option value="30">30 minutes before</option>
+                <option value="60">1 hour before</option>
+                <option value="1440">1 day before</option>
+              </Select>
+            </FormField>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium">Reminder</label>
-            <Select
-              value={String(reminderMinutes)}
-              onChange={(e) => setReminderMinutes(Number(e.target.value))}
-            >
-              <option value="0">At time of event</option>
-              <option value="15">15 minutes before</option>
-              <option value="30">30 minutes before</option>
-              <option value="60">1 hour before</option>
-              <option value="1440">1 day before</option>
-            </Select>
-          </div>
-
-          {!isEdit ? (
-            <>
-              <div>
-                <label className="mb-1 block text-xs font-medium">
-                  Recurrence
-                </label>
+            {!isEdit ? (
+              <FormField label="Recurrence">
                 <Select
                   value={recurrenceRule}
                   onChange={(e) =>
@@ -484,77 +485,68 @@ export function EventModal({
                   <option value="weekly">Weekly</option>
                   <option value="monthly">Monthly</option>
                 </Select>
-              </div>
-              {recurrenceRule !== "none" ? (
-                <div>
-                  <label className="mb-1 block text-xs font-medium">
-                    Repeat Count (2–12)
-                  </label>
-                  <Input
-                    type="number"
-                    min="2"
-                    max="12"
-                    value={recurrenceCount}
-                    onChange={(e) => setRecurrenceCount(e.target.value)}
-                  />
-                </div>
-              ) : null}
-            </>
-          ) : null}
-        </div>
+              </FormField>
+            ) : null}
 
-        <div>
-          <label className="mb-1.5 block text-xs font-medium">
-            Invite Supporting Employees (e.g., Engineer for Technical Demo)
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {employees
-              .filter((emp) => emp.id !== primaryEmployeeId)
-              .map((emp) => {
-                const selected = supportingIds.includes(emp.id);
-                return (
-                  <button
-                    key={emp.id}
-                    type="button"
-                    onClick={() => toggleSupporter(emp.id)}
-                    className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                      selected
-                        ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                        : "border-border-default bg-surface text-text-secondary hover:bg-subtle"
-                    }`}
-                  >
-                    {emp.full_name}
-                    {emp.capabilities.length > 0
-                      ? ` · ${emp.capabilities[0].name}`
-                      : ""}
-                  </button>
-                );
-              })}
+            {!isEdit && recurrenceRule !== "none" ? (
+              <FormField label="Repeat Count (2–12)">
+                <Input
+                  type="number"
+                  min="2"
+                  max="12"
+                  value={recurrenceCount}
+                  onChange={(e) => setRecurrenceCount(e.target.value)}
+                />
+              </FormField>
+            ) : null}
           </div>
-        </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">Description</label>
-          <Textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Agenda, machine model, or preparation notes..."
-          />
-        </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-text-secondary">
+              Invite Supporting Employees (e.g., Engineer for Technical Demo)
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {employees
+                .filter((emp) => emp.id !== primaryEmployeeId)
+                .map((emp) => {
+                  const selected = supportingIds.includes(emp.id);
+                  return (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onClick={() => toggleSupporter(emp.id)}
+                      className={`min-h-10 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
+                        selected
+                          ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                          : "border-border-default bg-surface text-text-secondary hover:bg-subtle"
+                      }`}
+                    >
+                      {emp.full_name}
+                      {emp.capabilities.length > 0
+                        ? ` · ${emp.capabilities[0].name}`
+                        : ""}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving || hasUnresolvedConflict}>
-            {saving
-              ? "Saving..."
-              : isEdit
-                ? "Save Changes"
-                : "Confirm & Schedule"}
-          </Button>
-        </div>
+          <FormField label="Agenda & Machine Prep Notes">
+            <Textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Media samples to bring, machine model, or technical focus..."
+            />
+          </FormField>
+        </FormSection>
+
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          disabled={hasUnresolvedConflict}
+          submitLabel={isEdit ? "Save Changes" : "Confirm & Schedule"}
+        />
       </form>
     </Dialog>
   );

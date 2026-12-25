@@ -6,12 +6,24 @@ import { useRouter } from "next/navigation";
 import { createLeadAction } from "@/modules/crm/actions";
 import { createServiceTicketAction } from "@/modules/service/actions";
 import { createTaskAction } from "@/modules/tasks/actions";
-import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormChipGroup,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import {
+  getRelativeDatePreset,
+  PRINT_INTEREST_CHIPS,
+  TASK_PRESET_CHIPS,
+  TICKET_SYMPTOM_CHIPS,
+} from "@/lib/form-presets";
 
 export type QuickCreateMode = "task" | "lead" | "ticket" | null;
 
@@ -113,6 +125,8 @@ function QuickCreateFormDialog({
 
   const [titleOrName, setTitleOrName] = React.useState("");
   const [businessOrSerial, setBusinessOrSerial] = React.useState("");
+  const [contactPerson, setContactPerson] = React.useState("");
+  const [city, setCity] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [customerId, setCustomerId] = React.useState("");
   const [assigneeId, setAssigneeId] = React.useState(currentEmployeeId);
@@ -160,6 +174,8 @@ function QuickCreateFormDialog({
       const res = await createLeadAction({
         leadName: titleOrName,
         businessName: businessOrSerial,
+        contactPerson,
+        city,
         phone,
         sourceCode: categoryOrSource || "manual",
         priority,
@@ -212,142 +228,31 @@ function QuickCreateFormDialog({
       description={meta.subtitle}
       maxWidthClass="max-w-lg"
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
-        {optsError ? (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300">
-            {optsError}
-          </div>
-        ) : null}
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={optsError} tone="warning" />
+        <FormAlert message={error} tone="error" />
 
         {mode === "ticket" ? (
-          <div>
-            <label className="mb-1 block text-xs font-medium">Customer *</label>
-            <Select
-              required
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-            >
-              <option value="">
-                {loadingOpts ? "Loading customers..." : "Select customer..."}
-              </option>
-              {(options?.customers ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.business_name} ({c.customer_code})
+          <FormSection title="1. Customer & Machine">
+            <FormField label="Customer" required>
+              <Select
+                required
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+              >
+                <option value="">
+                  {loadingOpts ? "Loading customers..." : "Select customer..."}
                 </option>
-              ))}
-            </Select>
-          </div>
-        ) : null}
+                {(options?.customers ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.business_name} ({c.customer_code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            {mode === "task"
-              ? "Task Title *"
-              : mode === "lead"
-                ? "Lead Name / Enquiry *"
-                : "Problem Description *"}
-          </label>
-          {mode === "ticket" ? (
-            <Textarea
-              required
-              rows={2}
-              value={titleOrName}
-              onChange={(e) => setTitleOrName(e.target.value)}
-              placeholder="Describe the machine fault, error code, or request..."
-            />
-          ) : (
-            <Input
-              required
-              value={titleOrName}
-              onChange={(e) => setTitleOrName(e.target.value)}
-              placeholder={
-                mode === "task"
-                  ? "e.g., Send DTF ink quote to ColorMax"
-                  : "e.g., Apex Signage — 60cm DTF Enquiry"
-              }
-            />
-          )}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          {mode === "lead" ? (
-            <>
-              <div>
-                <label className="mb-1 block text-xs font-medium">
-                  Company Name
-                </label>
-                <Input
-                  value={businessOrSerial}
-                  onChange={(e) => setBusinessOrSerial(e.target.value)}
-                  placeholder="Optional business name"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Phone</label>
-                <Input
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 ..."
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Source</label>
-                <Select
-                  value={categoryOrSource}
-                  onChange={(e) => setCategoryOrSource(e.target.value)}
-                >
-                  {(options?.leadSources ?? [{ code: "manual", label: "Manual" }]).map(
-                    (s) => (
-                      <option key={s.code} value={s.code}>
-                        {s.label}
-                      </option>
-                    )
-                  )}
-                </Select>
-              </div>
-            </>
-          ) : null}
-
-          {mode === "task" ? (
-            <>
-              <div>
-                <label className="mb-1 block text-xs font-medium">
-                  Related Customer
-                </label>
-                <Select
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                >
-                  <option value="">Internal / No Customer</option>
-                  {(options?.customers ?? []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.business_name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Due Date</label>
-                <Input
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                />
-              </div>
-            </>
-          ) : null}
-
-          {mode === "ticket" ? (
-            <>
-              <div>
-                <label className="mb-1 block text-xs font-medium">
-                  Category
-                </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Service Category">
                 <Select
                   value={categoryOrSource}
                   onChange={(e) => setCategoryOrSource(e.target.value)}
@@ -364,89 +269,248 @@ function QuickCreateFormDialog({
                     </option>
                   ))}
                 </Select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">
-                  Serial Number
-                </label>
+              </FormField>
+              <FormField label="Machine / Serial Snapshot">
                 <Input
                   value={businessOrSerial}
                   onChange={(e) => setBusinessOrSerial(e.target.value)}
-                  placeholder="Optional serial snapshot"
+                  placeholder="e.g., DTF-600 · SN-8842"
                 />
-              </div>
-            </>
-          ) : null}
+              </FormField>
+            </div>
+          </FormSection>
+        ) : null}
 
-          {mode !== "ticket" ? (
-            <div>
-              <label className="mb-1 block text-xs font-medium">Owner</label>
-              <Select
-                value={assigneeId}
-                onChange={(e) => setAssigneeId(e.target.value)}
+        <FormSection
+          title={
+            mode === "task"
+              ? "Task Details"
+              : mode === "lead"
+                ? "Enquiry Basics"
+                : "2. Fault & Priority"
+          }
+        >
+          {mode === "ticket" ? (
+            <>
+              <FormChipGroup
+                label="Quick Fault / Scope Tags"
+                items={TICKET_SYMPTOM_CHIPS.slice(0, 6)}
+                onSelect={(val) =>
+                  setTitleOrName((prev) =>
+                    prev.trim() ? `${prev.trim()} · ${val}` : val
+                  )
+                }
+              />
+              <FormField label="Problem Description" required>
+                <Textarea
+                  required
+                  rows={2}
+                  value={titleOrName}
+                  onChange={(e) => setTitleOrName(e.target.value)}
+                  placeholder="Describe printhead symptoms, error code, or site scope..."
+                />
+              </FormField>
+            </>
+          ) : (
+            <>
+              {mode === "task" ? (
+                <FormChipGroup
+                  label="Common Actions"
+                  items={TASK_PRESET_CHIPS}
+                  selectedValue={titleOrName}
+                  onSelect={setTitleOrName}
+                />
+              ) : null}
+              <FormField
+                label={mode === "task" ? "Task Title" : "Lead Name / Enquiry"}
+                required
               >
-                <option value={currentEmployeeId}>Assign to Me</option>
-                {(options?.employees ?? [])
-                  .filter((e) => e.id !== currentEmployeeId)
-                  .map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.full_name}
-                    </option>
-                  ))}
-              </Select>
+                <Input
+                  required
+                  value={titleOrName}
+                  onChange={(e) => setTitleOrName(e.target.value)}
+                  placeholder={
+                    mode === "task"
+                      ? "e.g., Send DTF ink quote to ColorMax"
+                      : "e.g., Apex Signage — 60cm DTF Enquiry"
+                  }
+                />
+              </FormField>
+            </>
+          )}
+
+          {mode === "lead" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="Business / Print Shop">
+                <Input
+                  value={businessOrSerial}
+                  onChange={(e) => setBusinessOrSerial(e.target.value)}
+                  placeholder="e.g., Apex Digital Prints"
+                />
+              </FormField>
+              <FormField label="Contact Person">
+                <Input
+                  value={contactPerson}
+                  onChange={(e) => setContactPerson(e.target.value)}
+                  placeholder="Decision maker name"
+                />
+              </FormField>
+              <FormField label="Phone">
+                <Input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98..."
+                />
+              </FormField>
+              <FormField label="City">
+                <Input
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="e.g., Surat / Mumbai"
+                />
+              </FormField>
             </div>
           ) : null}
 
-          <div>
-            <label className="mb-1 block text-xs font-medium">Priority</label>
-            <Select
-              value={priority}
-              onChange={(e) =>
-                setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
-              }
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </Select>
-          </div>
-        </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {mode === "lead" ? (
+              <FormField label="Enquiry Source">
+                <Select
+                  value={categoryOrSource}
+                  onChange={(e) => setCategoryOrSource(e.target.value)}
+                >
+                  {(options?.leadSources ?? [{ code: "manual", label: "Manual" }]).map(
+                    (s) => (
+                      <option key={s.code} value={s.code}>
+                        {s.label}
+                      </option>
+                    )
+                  )}
+                </Select>
+              </FormField>
+            ) : null}
 
-        {mode !== "ticket" ? (
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              {mode === "lead" ? "Product / Machine Interest" : "Notes"}
-            </label>
-            <Input
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder={
-                mode === "lead"
-                  ? "e.g., DTF 60cm + Shaker / UV Flatbed"
-                  : "Optional instructions..."
-              }
+            {mode === "task" ? (
+              <>
+                <FormField label="Related Customer">
+                  <Select
+                    value={customerId}
+                    onChange={(e) => setCustomerId(e.target.value)}
+                  >
+                    <option value="">Internal / No Customer</option>
+                    {(options?.customers ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.business_name}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+                <FormField label="Due Date">
+                  <Input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                  />
+                </FormField>
+              </>
+            ) : null}
+
+            {mode !== "ticket" ? (
+              <FormField label="Owner">
+                <Select
+                  value={assigneeId}
+                  onChange={(e) => setAssigneeId(e.target.value)}
+                >
+                  <option value={currentEmployeeId}>Assign to Me</option>
+                  {(options?.employees ?? [])
+                    .filter((e) => e.id !== currentEmployeeId)
+                    .map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.full_name}
+                      </option>
+                    ))}
+                </Select>
+              </FormField>
+            ) : null}
+
+            <FormField label="Priority">
+              <Select
+                value={priority}
+                onChange={(e) =>
+                  setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
+                }
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </FormField>
+          </div>
+
+          {mode === "task" ? (
+            <FormChipGroup
+              label="Quick Due Date"
+              items={[
+                { label: "Today", value: getRelativeDatePreset(0).date },
+                { label: "Tomorrow", value: getRelativeDatePreset(1).date },
+                { label: "+3 Days", value: getRelativeDatePreset(3).date },
+                { label: "+1 Week", value: getRelativeDatePreset(7).date },
+              ]}
+              selectedValue={dueDate}
+              onSelect={setDueDate}
             />
-          </div>
-        ) : null}
+          ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <Link
-            href={meta.fullHref}
-            onClick={onClose}
-            className="text-xs font-medium text-brand-accent hover:underline"
-          >
-            Open Full Form →
-          </Link>
-          <div className="flex gap-2">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? "Saving..." : "Save"}
-            </Button>
-          </div>
-        </div>
+          {mode === "lead" ? (
+            <>
+              <FormChipGroup
+                label="Machine / Product Interest"
+                items={PRINT_INTEREST_CHIPS}
+                selectedValue={notes}
+                onSelect={setNotes}
+              />
+              <FormField label="Product / Machine Interest">
+                <Input
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="e.g., DTF 60cm + Shaker / UV Flatbed"
+                />
+              </FormField>
+            </>
+          ) : null}
+
+          {mode === "task" ? (
+            <FormField label="Notes">
+              <Input
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Optional instructions or machine context..."
+              />
+            </FormField>
+          ) : null}
+        </FormSection>
+
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          submitLabel={
+            mode === "task"
+              ? "Create Task"
+              : mode === "lead"
+                ? "Save Lead"
+                : "Create Ticket"
+          }
+          leftSlot={
+            <Link
+              href={meta.fullHref}
+              onClick={onClose}
+              className="inline-flex min-h-10 items-center text-xs font-medium text-brand-accent hover:underline sm:min-h-8"
+            >
+              Open Full Form →
+            </Link>
+          }
+        />
       </form>
     </Dialog>
   );

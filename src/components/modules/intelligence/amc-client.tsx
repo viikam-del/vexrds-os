@@ -27,10 +27,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormChipGroup,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import { addYearsMinusOneDay } from "@/lib/form-presets";
 import { formatNumber } from "@/lib/utils";
 
 interface MachineOption {
@@ -586,159 +594,171 @@ function CreateAmcDialog({
       description="Link an active customer and machine instance to track PM visits and SLA response targets."
       maxWidthClass="max-w-lg"
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-            {error}
-          </div>
-        ) : null}
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">Customer *</label>
-          <Select
-            required
-            value={customerId}
-            onChange={(e) => {
-              setCustomerId(e.target.value);
-              setMachineId("");
-            }}
-          >
-            <option value="">Select customer...</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.business_name} ({c.customer_code})
-              </option>
-            ))}
-          </Select>
-        </div>
+        <FormSection title="1. Covered Customer & Machine">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Customer" required>
+              <Select
+                required
+                value={customerId}
+                onChange={(e) => {
+                  setCustomerId(e.target.value);
+                  setMachineId("");
+                }}
+              >
+                <option value="">Select customer...</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.business_name} ({c.customer_code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Covered Machine *
-          </label>
-          <Select
-            required
-            value={machineId}
-            onChange={(e) => setMachineId(e.target.value)}
-            disabled={!customerId}
-          >
-            <option value="">
-              {customerId ? "Select machine..." : "Select a customer first"}
-            </option>
-            {customerMachines.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.model_name} ({m.serial_number ?? m.machine_code})
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Contract Type
-            </label>
-            <Select
-              value={contractType}
-              onChange={(e) =>
-                setContractType(
-                  e.target.value as
-                    | "comprehensive"
-                    | "non_comprehensive"
-                    | "pm_only"
-                )
-              }
-            >
-              {AMC_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
+            <FormField label="Covered Machine" required>
+              <Select
+                required
+                value={machineId}
+                onChange={(e) => setMachineId(e.target.value)}
+                disabled={!customerId}
+              >
+                <option value="">
+                  {customerId ? "Select machine..." : "Select a customer first"}
                 </option>
-              ))}
-            </Select>
+                {customerMachines.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.model_name} ({m.serial_number ?? m.machine_code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Annual Contract Value ({currency})
-            </label>
-            <Input
-              type="number"
-              min="0"
-              value={annualValue}
-              onChange={(e) => setAnnualValue(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Start Date *</label>
-            <Input
-              type="date"
-              required
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">End Date *</label>
-            <Input
-              type="date"
-              required
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              PM Interval (days)
-            </label>
-            <Input
-              type="number"
-              min="15"
-              max="365"
-              value={pmFrequencyDays}
-              onChange={(e) => setPmFrequencyDays(e.target.value)}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium">PM Visits</label>
+        </FormSection>
+
+        <FormSection title="2. SLA Package & Schedule">
+          <FormChipGroup
+            label="Quick Contract Package Presets"
+            items={[
+              { label: "1-Yr Comp · 4 PM / 24h SLA", value: "comp_4" },
+              { label: "1-Yr Non-Comp · 4 PM / 48h SLA", value: "noncomp_4" },
+              { label: "PM-Only · Semi-Annual (2 PM)", value: "pm_2" },
+            ]}
+            onSelect={(preset) => {
+              const baseStart = startDate || todayIso;
+              setEndDate(addYearsMinusOneDay(baseStart, 1));
+              if (preset === "comp_4") {
+                setContractType("comprehensive");
+                setPmFrequencyDays("90");
+                setVisitsIncluded("4");
+                setSlaHours("24");
+              } else if (preset === "noncomp_4") {
+                setContractType("non_comprehensive");
+                setPmFrequencyDays("90");
+                setVisitsIncluded("4");
+                setSlaHours("48");
+              } else {
+                setContractType("pm_only");
+                setPmFrequencyDays("180");
+                setVisitsIncluded("2");
+                setSlaHours("72");
+              }
+            }}
+          />
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Contract Type">
+              <Select
+                value={contractType}
+                onChange={(e) =>
+                  setContractType(
+                    e.target.value as
+                      | "comprehensive"
+                      | "non_comprehensive"
+                      | "pm_only"
+                  )
+                }
+              >
+                {AMC_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label={`Annual Contract Value (${currency})`}>
               <Input
                 type="number"
                 min="0"
-                max="50"
-                value={visitsIncluded}
-                onChange={(e) => setVisitsIncluded(e.target.value)}
+                value={annualValue}
+                onChange={(e) => setAnnualValue(e.target.value)}
               />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium">SLA (hrs)</label>
+            </FormField>
+            <FormField label="Start Date" required>
+              <Input
+                type="date"
+                required
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
+            </FormField>
+            <FormField label="End Date" required>
+              <Input
+                type="date"
+                required
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+              />
+            </FormField>
+            <FormField label="PM Interval (days)">
               <Input
                 type="number"
-                min="1"
-                max="168"
-                value={slaHours}
-                onChange={(e) => setSlaHours(e.target.value)}
+                min="15"
+                max="365"
+                value={pmFrequencyDays}
+                onChange={(e) => setPmFrequencyDays(e.target.value)}
               />
+            </FormField>
+            <div className="grid grid-cols-2 gap-2">
+              <FormField label="PM Visits">
+                <Input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={visitsIncluded}
+                  onChange={(e) => setVisitsIncluded(e.target.value)}
+                />
+              </FormField>
+              <FormField label="SLA (hrs)">
+                <Input
+                  type="number"
+                  min="1"
+                  max="168"
+                  value={slaHours}
+                  onChange={(e) => setSlaHours(e.target.value)}
+                />
+              </FormField>
             </div>
           </div>
-        </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">Notes</label>
-          <Textarea
-            rows={2}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Excluded consumables (printheads, UV lamps), response SLA terms..."
-          />
-        </div>
+          <FormField label="Exclusions & Service Terms">
+            <Textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Excluded consumables (printheads, UV lamps, inks), voltage / air supply requirements..."
+            />
+          </FormField>
+        </FormSection>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving || !machineId}>
-            {saving ? "Creating..." : "Create AMC Contract"}
-          </Button>
-        </div>
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          savingLabel="Creating..."
+          submitLabel="Create AMC Contract"
+          disabled={!machineId}
+        />
       </form>
     </Dialog>
   );

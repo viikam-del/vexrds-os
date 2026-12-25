@@ -20,6 +20,12 @@ import {
   createCustomerAction,
 } from "@/modules/customers/actions";
 import { Button } from "@/components/ui/button";
+import {
+  FormAlert,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -379,12 +385,8 @@ function CreateCustomerDialog({
       description="Automatic duplicate detection checks business name, phone, and email before creating."
       maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
 
         {duplicates.length > 0 ? (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
@@ -396,7 +398,7 @@ function CreateCustomerDialog({
               {duplicates.map((m) => (
                 <div
                   key={m.customerId}
-                  className="flex items-center justify-between rounded bg-white/80 px-2.5 py-1.5 dark:bg-surface/80"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/80 px-2.5 py-1.5 dark:bg-surface/80"
                 >
                   <div>
                     <span className="font-semibold">{m.businessName}</span>{" "}
@@ -428,168 +430,130 @@ function CreateCustomerDialog({
           </div>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Business / Company Name *
-            </label>
-            <Input
-              required
-              value={businessName}
-              onChange={(e) => setBusinessName(e.target.value)}
-              placeholder="e.g., Apex Digital Prints Pvt Ltd"
-            />
+        <FormSection title="1. Business Identity">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Business / Company Name" required className="sm:col-span-2">
+              <Input
+                required
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder="e.g., Apex Digital Prints Pvt Ltd"
+              />
+            </FormField>
+            <FormField label="Print Segment / Category" required>
+              <Select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Account Status">
+              <Select
+                value={status}
+                onChange={(e) =>
+                  setStatus(e.target.value as "active" | "prospect")
+                }
+              >
+                <option value="active">Active Customer</option>
+                <option value="prospect">Prospect</option>
+              </Select>
+            </FormField>
+            <FormField label="GST / Tax ID" className="sm:col-span-2">
+              <Input
+                value={gstTaxId}
+                onChange={(e) => setGstTaxId(e.target.value)}
+                placeholder="e.g., 24AAACA1234A1Z5"
+              />
+            </FormField>
           </div>
+        </FormSection>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Category *
-            </label>
-            <Select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.code}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
+        <FormSection title="2. Primary Contact & Account Owner">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Primary Contact Person">
+              <Input
+                value={primaryContactName}
+                onChange={(e) => setPrimaryContactName(e.target.value)}
+                placeholder="e.g., Rajesh Sharma"
+              />
+            </FormField>
+            <FormField label="Role / Designation">
+              <Input
+                value={primaryContactDesignation}
+                onChange={(e) => setPrimaryContactDesignation(e.target.value)}
+                placeholder="e.g., Director / Production Head"
+              />
+            </FormField>
+            <FormField label="Primary Phone">
+              <Input
+                value={primaryPhone}
+                onChange={(e) => setPrimaryPhone(e.target.value)}
+                placeholder="+91 98..."
+              />
+            </FormField>
+            <FormField label="Primary Email">
+              <Input
+                type="email"
+                value={primaryEmail}
+                onChange={(e) => setPrimaryEmail(e.target.value)}
+                placeholder="accounts@printshop.com"
+              />
+            </FormField>
+            <FormField label="Relationship Manager" className="sm:col-span-2">
+              <Select
+                value={relationshipManagerId}
+                onChange={(e) => setRelationshipManagerId(e.target.value)}
+              >
+                <option value="">Unassigned</option>
+                {employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.full_name} ({e.designation})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
           </div>
+        </FormSection>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Status
-            </label>
-            <Select
-              value={status}
-              onChange={(e) =>
-                setStatus(e.target.value as "active" | "prospect")
-              }
-            >
-              <option value="active">Active Customer</option>
-              <option value="prospect">Prospect</option>
-            </Select>
+        <FormSection title="3. Press Plant / Primary Site">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Factory / Shop Address">
+              <Input
+                value={addressLine1}
+                onChange={(e) => setAddressLine1(e.target.value)}
+                placeholder="Plot / Street / Industrial Estate"
+              />
+            </FormField>
+            <FormField label="City">
+              <Input
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g., Surat"
+              />
+            </FormField>
+            <FormField label="Existing Machine Fleet & Site Notes" className="sm:col-span-2">
+              <Textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Current printers owned, ink preferences, loading dock / power notes..."
+              />
+            </FormField>
           </div>
+        </FormSection>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Primary Phone
-            </label>
-            <Input
-              value={primaryPhone}
-              onChange={(e) => setPrimaryPhone(e.target.value)}
-              placeholder="+91 98..."
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Primary Email
-            </label>
-            <Input
-              type="email"
-              value={primaryEmail}
-              onChange={(e) => setPrimaryEmail(e.target.value)}
-              placeholder="accounts@customer.com"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Primary Contact Person
-            </label>
-            <Input
-              value={primaryContactName}
-              onChange={(e) => setPrimaryContactName(e.target.value)}
-              placeholder="e.g., Rajesh Sharma"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Contact Role / Designation
-            </label>
-            <Input
-              value={primaryContactDesignation}
-              onChange={(e) => setPrimaryContactDesignation(e.target.value)}
-              placeholder="e.g., Production Head"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Relationship Manager
-            </label>
-            <Select
-              value={relationshipManagerId}
-              onChange={(e) => setRelationshipManagerId(e.target.value)}
-            >
-              <option value="">Unassigned</option>
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.full_name} ({e.designation})
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              GST / Tax ID
-            </label>
-            <Input
-              value={gstTaxId}
-              onChange={(e) => setGstTaxId(e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Primary Site Address
-            </label>
-            <Input
-              value={addressLine1}
-              onChange={(e) => setAddressLine1(e.target.value)}
-              placeholder="Street / Industrial Estate"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              City
-            </label>
-            <Input
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="e.g., Surat"
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-text-primary">
-              Notes
-            </label>
-            <Textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Machine fleet overview, special terms, or site access notes..."
-            />
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={saving || (duplicates.length > 0 && !confirmNotDuplicate)}
-          >
-            {saving ? "Creating..." : "Create Customer"}
-          </Button>
-        </div>
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          savingLabel="Creating..."
+          submitLabel="Create Customer"
+          disabled={duplicates.length > 0 && !confirmNotDuplicate}
+        />
       </form>
     </Dialog>
   );

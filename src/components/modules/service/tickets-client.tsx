@@ -37,9 +37,21 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormChipGroup,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  addMinutesToTimeString,
+  EVENT_DURATION_CHIPS,
+  TICKET_SYMPTOM_CHIPS,
+} from "@/lib/form-presets";
 import { formatDateTime } from "@/lib/utils";
 
 interface MachineOption {
@@ -570,172 +582,163 @@ function CreateTicketDialog({
       onClose={onClose}
       title="New Service Ticket"
       description="Creates a unique ticket ID (TKT-YYYY-XXXX) queued for engineering dispatch."
-      maxWidthClass="max-w-lg"
+      maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
-        <div>
-          <label className="mb-1 block text-xs font-medium">Customer *</label>
-          <Select
-            required
-            value={customerId}
-            onChange={(e) => handleCustomerChange(e.target.value)}
-          >
-            <option value="">Select customer...</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.business_name} ({c.customer_code})
-              </option>
-            ))}
-          </Select>
-        </div>
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          {customerLocations.length > 0 ? (
-            <div>
-              <label className="mb-1 block text-xs font-medium">Site Location</label>
-              <Select
-                value={locationId}
-                onChange={(e) => setLocationId(e.target.value)}
-              >
-                <option value="">Select location...</option>
-                {customerLocations.map((loc) => (
-                  <option key={loc.id} value={loc.id}>
-                    {loc.location_name} ({loc.city})
-                  </option>
-                ))}
-              </Select>
-            </div>
-          ) : null}
-
-          {customerContacts.length > 0 ? (
-            <div>
-              <label className="mb-1 block text-xs font-medium">
-                Contact Person
-              </label>
-              <Select
-                value={contactId}
-                onChange={(e) => setContactId(e.target.value)}
-              >
-                <option value="">Select contact...</option>
-                {customerContacts.map((ctc) => (
-                  <option key={ctc.id} value={ctc.id}>
-                    {ctc.full_name}
-                    {ctc.designation ? ` · ${ctc.designation}` : ""}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          ) : null}
-
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Service Category *
-            </label>
+        <FormSection title="1. Customer & Registered Press">
+          <FormField label="Customer" required>
             <Select
-              value={serviceCategoryCode}
-              onChange={(e) => setServiceCategoryCode(e.target.value)}
+              required
+              value={customerId}
+              onChange={(e) => handleCustomerChange(e.target.value)}
             >
-              {categories.map((c) => (
-                <option key={c.id} value={c.code}>
-                  {c.label}
+              <option value="">Select customer...</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.business_name} ({c.customer_code})
                 </option>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Priority</label>
-            <Select
-              value={priority}
-              onChange={(e) =>
-                setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
-              }
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </Select>
-          </div>
+          </FormField>
 
-          {customerMachines.length > 0 ? (
-            <div>
-              <label className="mb-1 block text-xs font-medium">
-                Registered Machine
-              </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {customerLocations.length > 0 ? (
+              <FormField label="Plant / Site Location">
+                <Select
+                  value={locationId}
+                  onChange={(e) => setLocationId(e.target.value)}
+                >
+                  <option value="">Select location...</option>
+                  {customerLocations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.location_name} ({loc.city})
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ) : null}
+
+            {customerContacts.length > 0 ? (
+              <FormField label="On-Site Contact Person">
+                <Select
+                  value={contactId}
+                  onChange={(e) => setContactId(e.target.value)}
+                >
+                  <option value="">Select contact...</option>
+                  {customerContacts.map((ctc) => (
+                    <option key={ctc.id} value={ctc.id}>
+                      {ctc.full_name}
+                      {ctc.designation ? ` · ${ctc.designation}` : ""}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ) : null}
+
+            {customerMachines.length > 0 ? (
+              <FormField label="Registered Machine">
+                <Select
+                  value={machineId}
+                  onChange={(e) => handleMachineChange(e.target.value)}
+                >
+                  <option value="">Select machine...</option>
+                  {customerMachines.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.model_name} ({m.serial_number ?? m.machine_code})
+                    </option>
+                  ))}
+                </Select>
+                {selectedMachine ? (
+                  <div className="mt-1.5">
+                    {(() => {
+                      const w = assessMachineWarranty(
+                        selectedMachine.warranty_end_date,
+                        todayIso
+                      );
+                      return <Badge tone={w.tone}>{w.label}</Badge>;
+                    })()}
+                  </div>
+                ) : null}
+              </FormField>
+            ) : null}
+
+            <FormField label="Machine Serial / Model Note">
+              <Input
+                value={serialSnapshot}
+                onChange={(e) => setSerialSnapshot(e.target.value)}
+                placeholder="e.g., DTF-600 · SN-8842"
+              />
+            </FormField>
+          </div>
+        </FormSection>
+
+        <FormSection title="2. Fault Classification & Description">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Service Category" required>
               <Select
-                value={machineId}
-                onChange={(e) => handleMachineChange(e.target.value)}
+                value={serviceCategoryCode}
+                onChange={(e) => setServiceCategoryCode(e.target.value)}
               >
-                <option value="">Select machine...</option>
-                {customerMachines.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.model_name} ({m.serial_number ?? m.machine_code})
+                {categories.map((c) => (
+                  <option key={c.id} value={c.code}>
+                    {c.label}
                   </option>
                 ))}
               </Select>
-              {selectedMachine ? (
-                <div className="mt-1">
-                  {(() => {
-                    const w = assessMachineWarranty(
-                      selectedMachine.warranty_end_date,
-                      todayIso
-                    );
-                    return <Badge tone={w.tone}>{w.label}</Badge>;
-                  })()}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Machine Serial / Model Note
-            </label>
-            <Input
-              value={serialSnapshot}
-              onChange={(e) => setSerialSnapshot(e.target.value)}
-              placeholder="e.g., DTF-60-SN8842"
-            />
+            </FormField>
+            <FormField label="Priority">
+              <Select
+                value={priority}
+                onChange={(e) =>
+                  setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
+                }
+              >
+                <option value="low">Low — Routine</option>
+                <option value="medium">Medium — Standard SLA</option>
+                <option value="high">High — Print Output Impacted</option>
+                <option value="urgent">Urgent — Press Down</option>
+              </Select>
+            </FormField>
           </div>
-        </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Problem Description *
-          </label>
-          <Textarea
-            required
-            rows={3}
-            value={problemDescription}
-            onChange={(e) => setProblemDescription(e.target.value)}
-            placeholder="Describe error codes, printhead symptoms, or installation scope..."
+          <FormChipGroup
+            label="Quick Printing Fault / Service Scope Tags"
+            items={TICKET_SYMPTOM_CHIPS}
+            onSelect={(val) =>
+              setProblemDescription((prev) =>
+                prev.trim() ? `${prev.trim()}\n${val}` : val
+              )
+            }
           />
-        </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Internal Notes (staff only)
-          </label>
-          <Textarea
-            rows={2}
-            value={internalNotes}
-            onChange={(e) => setInternalNotes(e.target.value)}
-          />
-        </div>
+          <FormField label="Problem Description" required>
+            <Textarea
+              required
+              rows={3}
+              value={problemDescription}
+              onChange={(e) => setProblemDescription(e.target.value)}
+              placeholder="Describe error codes, printhead nozzle test findings, or installation scope..."
+            />
+          </FormField>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Creating..." : "Create Service Ticket"}
-          </Button>
-        </div>
+          <FormField label="Internal Notes (Staff Only)">
+            <Textarea
+              rows={2}
+              value={internalNotes}
+              onChange={(e) => setInternalNotes(e.target.value)}
+              placeholder="Parts to carry (e.g., i3200 dampers, wiper, cap top), gate entry notes..."
+            />
+          </FormField>
+        </FormSection>
+
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          savingLabel="Creating..."
+          submitLabel="Create Service Ticket"
+        />
       </form>
     </Dialog>
   );
@@ -827,48 +830,49 @@ export function DispatchVisitDialog({
       description={`${ticket.customer?.business_name ?? "Customer"} · ${ticket.service_category_code}`}
       maxWidthClass="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-medium">Visit Date *</label>
-            <Input
-              type="date"
-              required
-              value={dateStr}
-              onChange={(e) => setDateStr(e.target.value)}
-            />
+        <FormSection title="1. Visit Schedule & Duration">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="Visit Date" required>
+              <Input
+                type="date"
+                required
+                value={dateStr}
+                onChange={(e) => setDateStr(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Start" required>
+              <Input
+                type="time"
+                required
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+              />
+            </FormField>
+            <FormField label="End" required>
+              <Input
+                type="time"
+                required
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+              />
+            </FormField>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Start *</label>
-            <Input
-              type="time"
-              required
-              value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">End *</label>
-            <Input
-              type="time"
-              required
-              value={endTime}
-              onChange={(e) => setEndTime(e.target.value)}
-            />
-          </div>
-        </div>
+          <FormChipGroup
+            label="Quick Field Duration"
+            items={EVENT_DURATION_CHIPS}
+            onSelect={(mins) =>
+              setEndTime(addMinutesToTimeString(startTime, Number(mins)))
+            }
+          />
+        </FormSection>
 
-        {/* Suggested Engineers Ranked List */}
-        <div>
-          <p className="mb-2 text-xs font-semibold text-text-primary">
-            Suggested Engineer Allocation (Capability + Availability + Load)
-          </p>
+        <FormSection
+          title="2. Engineer Allocation"
+          description="Ranked by printing capability match, slot availability, and current open calls."
+        >
           <div className="max-h-48 space-y-1.5 overflow-y-auto">
             {suggestions.map((sug) => {
               const selected = sug.employeeId === leadEngineerId;
@@ -877,7 +881,7 @@ export function DispatchVisitDialog({
                   key={sug.employeeId}
                   type="button"
                   onClick={() => setLeadEngineerId(sug.employeeId)}
-                  className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-xs cursor-pointer ${
+                  className={`flex min-h-11 w-full items-center justify-between rounded-md border px-3 py-2 text-left text-xs cursor-pointer ${
                     selected
                       ? "border-brand-accent bg-blue-50 dark:bg-blue-950/50"
                       : "border-border-default bg-surface hover:bg-subtle/60"
@@ -908,97 +912,89 @@ export function DispatchVisitDialog({
               );
             })}
           </div>
-        </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Manual Engineer Override (any active staff)
-          </label>
-          <Select
-            required
-            value={leadEngineerId}
-            onChange={(e) => setLeadEngineerId(e.target.value)}
-          >
-            <option value="">Select lead engineer...</option>
-            {employees.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.full_name} ({e.designation})
-              </option>
-            ))}
-          </Select>
-        </div>
+          <FormField label="Manual Lead Engineer Override">
+            <Select
+              required
+              value={leadEngineerId}
+              onChange={(e) => setLeadEngineerId(e.target.value)}
+            >
+              <option value="">Select lead engineer...</option>
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.full_name} ({e.designation})
+                </option>
+              ))}
+            </Select>
+          </FormField>
 
-        <div>
-          <label className="mb-1.5 block text-xs font-medium">
-            Supporting Engineers (optional)
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {employees
-              .filter((e) => e.id !== leadEngineerId)
-              .map((emp) => {
-                const selected = supportingIds.includes(emp.id);
-                return (
-                  <button
-                    key={emp.id}
-                    type="button"
-                    onClick={() =>
-                      setSupportingIds((prev) =>
-                        prev.includes(emp.id)
-                          ? prev.filter((x) => x !== emp.id)
-                          : [...prev, emp.id]
-                      )
-                    }
-                    className={`rounded-full border px-2.5 py-1 text-xs cursor-pointer ${
-                      selected
-                        ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                        : "border-border-default text-text-secondary"
-                    }`}
-                  >
-                    {emp.full_name}
-                  </button>
-                );
-              })}
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-text-secondary">
+              Supporting Engineers (optional)
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {employees
+                .filter((e) => e.id !== leadEngineerId)
+                .map((emp) => {
+                  const selected = supportingIds.includes(emp.id);
+                  return (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onClick={() =>
+                        setSupportingIds((prev) =>
+                          prev.includes(emp.id)
+                            ? prev.filter((x) => x !== emp.id)
+                            : [...prev, emp.id]
+                        )
+                      }
+                      className={`min-h-10 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer sm:min-h-8 ${
+                        selected
+                          ? "border-brand-accent bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                          : "border-border-default bg-surface text-text-secondary"
+                      }`}
+                    >
+                      {emp.full_name}
+                    </button>
+                  );
+                })}
+            </div>
           </div>
-        </div>
 
-        {hasConflict ? (
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
-            <p className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
-              Selected engineer has an overlapping commitment.
-            </p>
-            {canOverrideConflict ? (
-              <Input
-                className="mt-2"
-                required
-                value={overrideReason}
-                onChange={(e) => setOverrideReason(e.target.value)}
-                placeholder="Enter manager override reason to confirm..."
-              />
-            ) : (
-              <p className="mt-1 text-red-700 dark:text-red-300">
-                Select an available engineer or ask Management/Head Engineer to
-                override.
+          {hasConflict ? (
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                Selected engineer has an overlapping commitment.
               </p>
-            )}
-          </div>
-        ) : null}
+              {canOverrideConflict ? (
+                <Input
+                  className="mt-2"
+                  required
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  placeholder="Enter manager override reason to confirm..."
+                />
+              ) : (
+                <p className="mt-1 text-red-700 dark:text-red-300">
+                  Select an available engineer or ask Management/Head Engineer to
+                  override.
+                </p>
+              )}
+            </div>
+          ) : null}
+        </FormSection>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={
-              saving ||
-              !leadEngineerId ||
-              (hasConflict && (!canOverrideConflict || !overrideReason.trim()))
-            }
-          >
-            {saving ? "Scheduling..." : "Dispatch & Schedule Visit"}
-          </Button>
-        </div>
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          savingLabel="Scheduling..."
+          submitLabel="Dispatch & Schedule Visit"
+          disabled={
+            !leadEngineerId ||
+            (hasConflict && (!canOverrideConflict || !overrideReason.trim()))
+          }
+        />
       </form>
     </Dialog>
   );

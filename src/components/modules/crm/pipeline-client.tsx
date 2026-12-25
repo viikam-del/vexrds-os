@@ -32,6 +32,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import {
+  FormAlert,
+  FormChipGroup,
+  FormField,
+  FormFooter,
+  FormSection,
+} from "@/components/ui/form-layout";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
@@ -39,6 +46,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EventModal } from "@/components/modules/calendar/event-modal";
+import { DEAL_NEXT_ACTION_CHIPS } from "@/lib/form-presets";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 
 interface Props {
@@ -483,71 +491,90 @@ function CreateOpportunityDialog({
       open={open}
       onClose={onClose}
       title="New Sales Opportunity"
-      description="Every active deal requires an accountable owner and a next action."
-      maxWidthClass="max-w-lg"
+      description="Track a machinery, consumable supply, or AMC deal with an accountable owner and concrete next step."
+      maxWidthClass="max-w-xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
-        {error ? (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Opportunity Title *
-          </label>
-          <Input
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., UV Hybrid 2513 Installation Deal"
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <FormAlert message={error} />
+
+        <FormSection title="1. Deal & Customer">
+          <FormChipGroup
+            label="Deal Scope Presets"
+            items={[
+              { label: "New Machine Deal", value: "Machine Supply & Installation — " },
+              { label: "Annual Ink / Media", value: "Annual Ink & Consumables Contract — " },
+              { label: "AMC Contract", value: "Annual Maintenance Contract — " },
+              { label: "Spare Parts / Heads", value: "Printhead & Spare Parts Order — " },
+            ]}
+            onSelect={(prefix) =>
+              setTitle((prev) =>
+                prev.startsWith(prefix) ? prev : `${prefix}${prev}`
+              )
+            }
           />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium">Customer</label>
-            <Select
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-            >
-              <option value="">Select customer...</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.business_name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Stage *</label>
-            <Select
-              value={stageCode}
-              onChange={(e) => setStageCode(e.target.value)}
-            >
-              {stages
-                .filter((s) => s.code !== "lost")
-                .map((s) => (
-                  <option key={s.id} value={s.code}>
-                    {s.label}
+          <FormField label="Opportunity Title" required>
+            <Input
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., UV Hybrid 2513 Installation Deal — ColorCraft"
+            />
+          </FormField>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Customer">
+              <Select
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+              >
+                <option value="">Select customer...</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.business_name}
                   </option>
                 ))}
-            </Select>
+              </Select>
+            </FormField>
+            <FormField label="Pipeline Stage" required>
+              <Select
+                value={stageCode}
+                onChange={(e) => setStageCode(e.target.value)}
+              >
+                {stages
+                  .filter((s) => s.code !== "lost")
+                  .map((s) => (
+                    <option key={s.id} value={s.code}>
+                      {s.label}
+                    </option>
+                  ))}
+              </Select>
+            </FormField>
+            <FormField label={`Estimated Value (${currency})`}>
+              <Input
+                type="number"
+                min="0"
+                value={estimatedValue}
+                onChange={(e) => setEstimatedValue(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Priority">
+              <Select
+                value={priority}
+                onChange={(e) =>
+                  setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
+                }
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </FormField>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Estimated Value ({currency})
-            </label>
-            <Input
-              type="number"
-              min="0"
-              value={estimatedValue}
-              onChange={(e) => setEstimatedValue(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Accountable Owner *
-            </label>
+        </FormSection>
+
+        <FormSection title="2. Ownership & Next Action">
+          <FormField label="Accountable Owner" required>
             <Select
               value={ownerId}
               onChange={(e) => setOwnerId(e.target.value)}
@@ -558,41 +585,30 @@ function CreateOpportunityDialog({
                 </option>
               ))}
             </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Priority</label>
-            <Select
-              value={priority}
-              onChange={(e) =>
-                setPriority(e.target.value as "low" | "medium" | "high" | "urgent")
-              }
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </Select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">
-              Next Action *
-            </label>
+          </FormField>
+
+          <FormChipGroup
+            label="Quick Next Action"
+            items={DEAL_NEXT_ACTION_CHIPS}
+            selectedValue={nextAction}
+            onSelect={setNextAction}
+          />
+          <FormField label="Required Next Action" required>
             <Input
               required
               value={nextAction}
               onChange={(e) => setNextAction(e.target.value)}
-              placeholder="Send quote / schedule demo"
+              placeholder="e.g., Send formal quote / schedule live demo"
             />
-          </div>
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? "Creating..." : "Create Opportunity"}
-          </Button>
-        </div>
+          </FormField>
+        </FormSection>
+
+        <FormFooter
+          onCancel={onClose}
+          saving={saving}
+          savingLabel="Creating..."
+          submitLabel="Create Opportunity"
+        />
       </form>
     </Dialog>
   );
