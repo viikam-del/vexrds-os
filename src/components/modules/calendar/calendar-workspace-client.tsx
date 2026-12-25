@@ -6,16 +6,24 @@ import { useRouter } from "next/navigation";
 import {
   CalendarClock,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  ExternalLink,
+  ListTodo,
   MapPin,
+  PhoneCall,
   Plus,
   Users,
   X,
 } from "lucide-react";
 import type { EmployeeUnavailabilityRow, SystemConfigRow } from "@/core/db/types";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
+import {
+  matchesOverlayFilters,
+  type CalendarOverlayItem,
+} from "@/modules/calendar/overlay";
 import type { CalendarEventView } from "@/modules/calendar/service";
 import type { CustomerListItem } from "@/modules/customers/service";
 import {
@@ -23,11 +31,14 @@ import {
   respondEventInviteAction,
   updateCalendarEventAction,
 } from "@/modules/calendar/actions";
+import { setFollowUpStatusAction } from "@/modules/crm/actions";
+import { setTaskStatusAction } from "@/modules/tasks/actions";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useToast } from "@/components/ui/toast";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { EventModal } from "./event-modal";
 
@@ -49,6 +60,7 @@ interface Props {
   currentEmployeeId: string;
   timeZone: string;
   events: CalendarEventView[];
+  overlayItems?: CalendarOverlayItem[];
   pendingInvites: CalendarEventView[];
   unavailabilities: Array<
     EmployeeUnavailabilityRow & {
@@ -61,6 +73,10 @@ interface Props {
   canCreate: boolean;
   canEdit: boolean;
   canOverrideConflict: boolean;
+  canViewTasks?: boolean;
+  canViewCrm?: boolean;
+  canEditTasks?: boolean;
+  canEditCrm?: boolean;
   openNewOnLoad?: boolean;
   defaultCustomerId?: string;
   initialEventId?: string;
@@ -87,6 +103,7 @@ export function CalendarWorkspaceClient({
   currentEmployeeId,
   timeZone,
   events,
+  overlayItems = [],
   pendingInvites,
   unavailabilities,
   categories,
@@ -95,11 +112,16 @@ export function CalendarWorkspaceClient({
   canCreate,
   canEdit,
   canOverrideConflict,
+  canViewTasks = false,
+  canViewCrm = false,
+  canEditTasks = false,
+  canEditCrm = false,
   openNewOnLoad = false,
   defaultCustomerId = "",
   initialEventId = "",
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const [viewMode, setViewMode] = React.useState<ViewMode>("week");
   const [scopeMode, setScopeMode] = React.useState<ScopeMode>("personal");
   const [selectedEmployeeId, setSelectedEmployeeId] =
@@ -107,7 +129,11 @@ export function CalendarWorkspaceClient({
   const [categoryFilter, setCategoryFilter] = React.useState("all");
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [customerFilter, setCustomerFilter] = React.useState("all");
+  const [showEvents, setShowEvents] = React.useState(true);
+  const [showTasks, setShowTasks] = React.useState(true);
+  const [showFollowUps, setShowFollowUps] = React.useState(true);
   const [anchorDate, setAnchorDate] = React.useState(() => new Date());
+  const [renderNowMs] = React.useState(() => Date.now());
 
   const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
   const [unavailOpen, setUnavailOpen] = React.useState(false);
@@ -115,6 +141,11 @@ export function CalendarWorkspaceClient({
     React.useState<CalendarEventView | null>(
       () => events.find((e) => e.id === initialEventId) ?? null
     );
+  const [selectedOverlayItem, setSelectedOverlayItem] =
+    React.useState<CalendarOverlayItem | null>(null);
+  const [updatingOverlayId, setUpdatingOverlayId] = React.useState<
+    string | null
+  >(null);
   const [editEvent, setEditEvent] = React.useState<CalendarEventView | null>(
     null
   );
@@ -128,6 +159,7 @@ export function CalendarWorkspaceClient({
   }, [categories]);
 
   const filteredEvents = React.useMemo(() => {
+    if (!showEvents) return [];
     return events.filter((ev) => {
       if (categoryFilter !== "all" && ev.category_code !== categoryFilter) {
         return false;
@@ -153,6 +185,7 @@ export function CalendarWorkspaceClient({
     });
   }, [
     events,
+    showEvents,
     categoryFilter,
     statusFilter,
     customerFilter,
@@ -160,6 +193,40 @@ export function CalendarWorkspaceClient({
     currentEmployeeId,
     selectedEmployeeId,
   ]);
+
+  const filteredOverlayItems = React.useMemo(() => {
+    return overlayItems.filter((item) =>
+      matchesOverlayFilters(item, {
+        categoryFilter,
+        statusFilter,
+        customerFilter,
+        scopeMode,
+        currentEmployeeId,
+        selectedEmployeeId,
+        showTasks,
+        showFollowUps,
+      })
+    );
+  }, [
+    overlayItems,
+    categoryFilter,
+    statusFilter,
+    customerFilter,
+    scopeMode,
+    currentEmployeeId,
+    selectedEmployeeId,
+    showTasks,
+    showFollowUps,
+  ]);
+
+  const overdueOverlayItems = React.useMemo(() => {
+    return filteredOverlayItems.filter(
+      (item) =>
+        !item.isCompleted &&
+        !item.isCancelled &&
+        new Date(item.dueAt).getTime() < renderNowMs
+    );
+  }, [filteredOverlayItems, renderNowMs]);
 
   const visibleUnavailability = React.useMemo(() => {
     if (scopeMode === "personal") {
@@ -190,6 +257,49 @@ export function CalendarWorkspaceClient({
       responseNote: "",
     });
     if (res.ok) router.refresh();
+  }
+
+  async function toggleOverlayCompleted(item: CalendarOverlayItem) {
+    setUpdatingOverlayId(item.id);
+    try {
+      if (item.kind === "task") {
+        const nextStatus = item.isCompleted ? "todo" : "done";
+        const res = await setTaskStatusAction(item.id, nextStatus);
+        if (!res.ok) {
+          toast({
+            tone: "error",
+            title: "Unable to update task",
+            description: res.error,
+          });
+          return;
+        }
+        toast({
+          tone: "success",
+          title: item.isCompleted ? "Task reopened" : "Task marked done",
+        });
+      } else {
+        const nextStatus = item.isCompleted ? "pending" : "completed";
+        const res = await setFollowUpStatusAction(item.id, nextStatus);
+        if (!res.ok) {
+          toast({
+            tone: "error",
+            title: "Unable to update follow-up",
+            description: res.error,
+          });
+          return;
+        }
+        toast({
+          tone: "success",
+          title: item.isCompleted
+            ? "Follow-up reopened"
+            : "Follow-up completed",
+        });
+      }
+      setSelectedOverlayItem(null);
+      router.refresh();
+    } finally {
+      setUpdatingOverlayId(null);
+    }
   }
 
   const weekDays = React.useMemo(() => {
@@ -233,6 +343,46 @@ export function CalendarWorkspaceClient({
           })}
           {" · "}
           {ev.primary_employee?.full_name ?? "Team"}
+        </p>
+      </button>
+    );
+  }
+
+  function renderOverlayPill(item: CalendarOverlayItem) {
+    const overdue =
+      !item.isCompleted &&
+      !item.isCancelled &&
+      new Date(item.dueAt).getTime() < renderNowMs;
+
+    const styleClass = overdue
+      ? "border-l-red-600 bg-red-50/75 text-red-950 dark:bg-red-950/45 dark:text-red-200"
+      : item.kind === "task"
+        ? "border-l-violet-600 bg-violet-50/70 text-violet-950 dark:bg-violet-950/45 dark:text-violet-200"
+        : "border-l-amber-600 bg-amber-50/70 text-amber-950 dark:bg-amber-950/45 dark:text-amber-200";
+
+    return (
+      <button
+        key={`${item.kind}-${item.id}`}
+        type="button"
+        onClick={() => setSelectedOverlayItem(item)}
+        className={`w-full rounded-md border border-dashed border-border-default border-l-4 px-2.5 py-1.5 text-left text-xs transition-opacity hover:opacity-90 cursor-pointer ${styleClass} ${
+          item.isCompleted || item.isCancelled ? "opacity-60 line-through" : ""
+        }`}
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="truncate font-semibold">{item.title}</span>
+          <span className="shrink-0 rounded bg-surface/80 px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+            {item.kind === "task" ? "Task" : "Follow-up"}
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-[11px] opacity-80">
+          {overdue ? "Overdue · " : "Due "}
+          {new Date(item.dueAt).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+          {" · "}
+          {item.ownerName}
         </p>
       </button>
     );
@@ -435,28 +585,131 @@ export function CalendarWorkspaceClient({
         </div>
       </div>
 
+      {/* Unified Layer Toggles */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowEvents((v) => !v)}
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
+              showEvents
+                ? "border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
+                : "border-border-default bg-surface text-text-muted hover:text-text-primary"
+            }`}
+          >
+            <span>Meetings & Visits</span>
+            <span className="font-mono text-[11px] opacity-80">
+              ({filteredEvents.length})
+            </span>
+          </button>
+
+          {canViewTasks ? (
+            <button
+              type="button"
+              onClick={() => setShowTasks((v) => !v)}
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
+                showTasks
+                  ? "border-violet-300 bg-violet-50 text-violet-900 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-200"
+                  : "border-border-default bg-surface text-text-muted hover:text-text-primary"
+              }`}
+            >
+              <ListTodo className="h-3.5 w-3.5" />
+              <span>Tasks</span>
+              <span className="font-mono text-[11px] opacity-80">
+                (
+                {
+                  filteredOverlayItems.filter((item) => item.kind === "task")
+                    .length
+                }
+                )
+              </span>
+            </button>
+          ) : null}
+
+          {canViewCrm ? (
+            <button
+              type="button"
+              onClick={() => setShowFollowUps((v) => !v)}
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
+                showFollowUps
+                  ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                  : "border-border-default bg-surface text-text-muted hover:text-text-primary"
+              }`}
+            >
+              <PhoneCall className="h-3.5 w-3.5" />
+              <span>Follow-ups</span>
+              <span className="font-mono text-[11px] opacity-80">
+                (
+                {
+                  filteredOverlayItems.filter(
+                    (item) => item.kind === "follow_up"
+                  ).length
+                }
+                )
+              </span>
+            </button>
+          ) : null}
+        </div>
+
+        {overdueOverlayItems.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setViewMode("agenda")}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-medium text-red-800 hover:bg-red-100 cursor-pointer dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+          >
+            {overdueOverlayItems.length} overdue deadline
+            {overdueOverlayItems.length === 1 ? "" : "s"} →
+          </button>
+        ) : null}
+      </div>
+
       {/* View Content */}
       {viewMode === "day" ? (
-        <div className="rounded-lg border border-border-default bg-surface p-4">
-          <h2 className="mb-3 text-sm font-semibold text-text-primary">
-            {anchorDate.toLocaleDateString([], {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-              year: "numeric",
-            })}
-          </h2>
-          <div className="space-y-2">
-            {filteredEvents
-              .filter((ev) => sameLocalDay(new Date(ev.start_at), anchorDate))
-              .map((ev) => renderEventPill(ev))}
-            {filteredEvents.filter((ev) =>
-              sameLocalDay(new Date(ev.start_at), anchorDate)
-            ).length === 0 ? (
-              <p className="py-10 text-center text-xs text-text-muted">
-                No events scheduled for this day.
+        <div className="space-y-3">
+          {sameLocalDay(anchorDate, new Date(renderNowMs)) &&
+          overdueOverlayItems.length > 0 ? (
+            <div className="rounded-lg border border-red-200 bg-red-50/60 p-3.5 dark:border-red-900/60 dark:bg-red-950/25">
+              <p className="mb-2 text-xs font-semibold text-red-900 dark:text-red-200">
+                Overdue Tasks & Follow-ups ({overdueOverlayItems.length})
               </p>
-            ) : null}
+              <div className="grid gap-2 sm:grid-cols-2">
+                {overdueOverlayItems.map((item) => renderOverlayPill(item))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="rounded-lg border border-border-default bg-surface p-4">
+            <h2 className="mb-3 text-sm font-semibold text-text-primary">
+              {anchorDate.toLocaleDateString([], {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+                year: "numeric",
+              })}
+            </h2>
+            <div className="space-y-2">
+              {(() => {
+                const dayEvents = filteredEvents.filter((ev) =>
+                  sameLocalDay(new Date(ev.start_at), anchorDate)
+                );
+                const dayOverlay = filteredOverlayItems.filter((item) =>
+                  sameLocalDay(new Date(item.dueAt), anchorDate)
+                );
+                if (dayEvents.length === 0 && dayOverlay.length === 0) {
+                  return (
+                    <p className="py-10 text-center text-xs text-text-muted">
+                      No events, tasks, or follow-ups scheduled for this day.
+                    </p>
+                  );
+                }
+                return (
+                  <>
+                    {dayEvents.map((ev) => renderEventPill(ev))}
+                    {dayOverlay.map((item) => renderOverlayPill(item))}
+                  </>
+                );
+              })()}
+            </div>
           </div>
         </div>
       ) : null}
@@ -464,9 +717,12 @@ export function CalendarWorkspaceClient({
       {viewMode === "week" ? (
         <div className="grid gap-3 md:grid-cols-7">
           {weekDays.map((day) => {
-            const isToday = sameLocalDay(day, new Date());
+            const isToday = sameLocalDay(day, new Date(renderNowMs));
             const dayEvents = filteredEvents.filter((ev) =>
               sameLocalDay(new Date(ev.start_at), day)
+            );
+            const dayOverlay = filteredOverlayItems.filter((item) =>
+              sameLocalDay(new Date(item.dueAt), day)
             );
             const dayLeaves = visibleUnavailability.filter((u) => {
               const s = new Date(u.start_at);
@@ -509,6 +765,7 @@ export function CalendarWorkspaceClient({
                     </div>
                   ))}
                   {dayEvents.map((ev) => renderEventPill(ev))}
+                  {dayOverlay.map((item) => renderOverlayPill(item))}
                 </div>
               </div>
             );
@@ -544,6 +801,26 @@ export function CalendarWorkspaceClient({
                   const dayEvents = filteredEvents.filter((ev) =>
                     sameLocalDay(new Date(ev.start_at), day)
                   );
+                  const dayOverlay = filteredOverlayItems.filter((item) =>
+                    sameLocalDay(new Date(item.dueAt), day)
+                  );
+                  const combined = [
+                    ...dayEvents.map((ev) => ({
+                      key: ev.id,
+                      label: ev.title,
+                      tone: "event" as const,
+                      completed: ev.status === "cancelled",
+                      onClick: () => setSelectedEvent(ev),
+                    })),
+                    ...dayOverlay.map((item) => ({
+                      key: `${item.kind}-${item.id}`,
+                      label: item.title,
+                      tone: item.kind,
+                      completed: item.isCompleted || item.isCancelled,
+                      onClick: () => setSelectedOverlayItem(item),
+                    })),
+                  ];
+
                   return (
                     <div
                       key={day.toISOString()}
@@ -557,20 +834,33 @@ export function CalendarWorkspaceClient({
                         {day.getDate()}
                       </div>
                       <div className="space-y-1">
-                        {dayEvents.slice(0, 3).map((ev) => (
+                        {combined.slice(0, 3).map((entry) => (
                           <button
-                            key={ev.id}
+                            key={entry.key}
                             type="button"
-                            onClick={() => setSelectedEvent(ev)}
-                            className="block w-full truncate rounded bg-blue-50 px-1.5 py-0.5 text-left text-[10px] font-medium text-blue-900 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-200 dark:hover:bg-blue-950 cursor-pointer"
+                            onClick={entry.onClick}
+                            className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-[10px] font-medium cursor-pointer ${
+                              entry.tone === "event"
+                                ? "bg-blue-50 text-blue-900 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-200 dark:hover:bg-blue-950"
+                                : entry.tone === "task"
+                                  ? "bg-violet-50 text-violet-900 hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-200 dark:hover:bg-violet-950"
+                                  : "bg-amber-50 text-amber-900 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-950"
+                            } ${entry.completed ? "opacity-55 line-through" : ""}`}
                           >
-                            {ev.title}
+                            {entry.label}
                           </button>
                         ))}
-                        {dayEvents.length > 3 ? (
-                          <span className="block text-[10px] text-text-muted">
-                            +{dayEvents.length - 3} more
-                          </span>
+                        {combined.length > 3 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAnchorDate(day);
+                              setViewMode("day");
+                            }}
+                            className="block text-[10px] font-medium text-brand-accent hover:underline cursor-pointer"
+                          >
+                            +{combined.length - 3} more
+                          </button>
                         ) : null}
                       </div>
                     </div>
@@ -584,47 +874,119 @@ export function CalendarWorkspaceClient({
 
       {viewMode === "agenda" ? (
         <div className="divide-y divide-border-default rounded-lg border border-border-default bg-surface">
-          {filteredEvents.length === 0 ? (
-            <p className="py-12 text-center text-xs text-text-muted">
-              No scheduled events match your filters.
-            </p>
-          ) : (
-            filteredEvents.map((ev) => {
-              const cat = categoryMeta.get(ev.category_code);
+          {(() => {
+            const entries = [
+              ...filteredEvents.map((ev) => ({
+                sortMs: new Date(ev.start_at).getTime(),
+                kind: "event" as const,
+                ev,
+              })),
+              ...filteredOverlayItems.map((item) => ({
+                sortMs: new Date(item.dueAt).getTime(),
+                kind: "overlay" as const,
+                item,
+              })),
+            ].sort((a, b) => a.sortMs - b.sortMs);
+
+            if (entries.length === 0) {
+              return (
+                <p className="py-12 text-center text-xs text-text-muted">
+                  No scheduled events, tasks, or follow-ups match your filters.
+                </p>
+              );
+            }
+
+            return entries.map((entry) => {
+              if (entry.kind === "event") {
+                const ev = entry.ev;
+                const cat = categoryMeta.get(ev.category_code);
+                return (
+                  <button
+                    key={`ev-${ev.id}`}
+                    type="button"
+                    onClick={() => setSelectedEvent(ev)}
+                    className="flex w-full flex-col gap-2 px-4 py-3.5 text-left hover:bg-canvas/70 sm:flex-row sm:items-center sm:justify-between sm:px-5 cursor-pointer"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-text-primary">
+                          {ev.title}
+                        </span>
+                        <Badge tone={(cat?.color as BadgeTone) ?? "slate"}>
+                          {cat?.label ?? ev.category_code}
+                        </Badge>
+                        <StatusBadge status={ev.status} />
+                      </div>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {new Date(ev.start_at).toLocaleString([], {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                          timeZone,
+                        })}
+                        {" · "}Primary: {ev.primary_employee?.full_name}
+                        {ev.customer
+                          ? ` · Customer: ${ev.customer.business_name}`
+                          : ""}
+                      </p>
+                    </div>
+                    <div className="text-xs text-text-muted">
+                      {ev.participants.length} participant(s)
+                    </div>
+                  </button>
+                );
+              }
+
+              const item = entry.item;
+              const isOverdue =
+                !item.isCompleted &&
+                !item.isCancelled &&
+                new Date(item.dueAt).getTime() < renderNowMs;
               return (
                 <button
-                  key={ev.id}
+                  key={`${item.kind}-${item.id}`}
                   type="button"
-                  onClick={() => setSelectedEvent(ev)}
-                  className="flex w-full flex-col gap-2 px-5 py-3.5 text-left hover:bg-canvas/70 sm:flex-row sm:items-center sm:justify-between cursor-pointer"
+                  onClick={() => setSelectedOverlayItem(item)}
+                  className="flex w-full flex-col gap-2 px-4 py-3.5 text-left hover:bg-canvas/70 sm:flex-row sm:items-center sm:justify-between sm:px-5 cursor-pointer"
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-sm text-text-primary">
-                        {ev.title}
+                      <span
+                        className={`text-sm font-semibold text-text-primary ${
+                          item.isCompleted || item.isCancelled
+                            ? "line-through opacity-60"
+                            : ""
+                        }`}
+                      >
+                        {item.title}
                       </span>
-                      <Badge tone={(cat?.color as BadgeTone) ?? "slate"}>
-                        {cat?.label ?? ev.category_code}
+                      <Badge
+                        tone={item.kind === "task" ? "blue" : "amber"}
+                      >
+                        {item.kind === "task" ? "Task" : "Follow-up"}
                       </Badge>
-                      <StatusBadge status={ev.status} />
+                      <StatusBadge status={item.status} />
+                      {isOverdue ? <Badge tone="rose">Overdue</Badge> : null}
                     </div>
                     <p className="mt-1 text-xs text-text-secondary">
-                      {new Date(ev.start_at).toLocaleString([], {
+                      Due{" "}
+                      {new Date(item.dueAt).toLocaleString([], {
                         dateStyle: "medium",
                         timeStyle: "short",
                         timeZone,
                       })}
-                      {" · "}Primary: {ev.primary_employee?.full_name}
-                      {ev.customer ? ` · Customer: ${ev.customer.business_name}` : ""}
+                      {" · "}Owner: {item.ownerName}
+                      {item.customerName
+                        ? ` · Customer: ${item.customerName}`
+                        : ""}
                     </p>
                   </div>
                   <div className="text-xs text-text-muted">
-                    {ev.participants.length} participant(s)
+                    {item.contextLabel}
                   </div>
                 </button>
               );
-            })
-          )}
+            });
+          })()}
         </div>
       ) : null}
 
@@ -844,6 +1206,116 @@ export function CalendarWorkspaceClient({
                     Edit
                   </Button>
                 </div>
+              ) : null}
+            </div>
+          </div>
+        </Dialog>
+      ) : null}
+
+      {/* Task / Follow-up Quick Action Modal */}
+      {selectedOverlayItem ? (
+        <Dialog
+          open={Boolean(selectedOverlayItem)}
+          onClose={() => setSelectedOverlayItem(null)}
+          title={selectedOverlayItem.title}
+          description={
+            selectedOverlayItem.kind === "task"
+              ? "Task Deadline"
+              : "CRM Follow-up"
+          }
+          maxWidthClass="max-w-lg"
+        >
+          <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={selectedOverlayItem.kind === "task" ? "blue" : "amber"}>
+                {selectedOverlayItem.kind === "task" ? "Task" : "Follow-up"}
+              </Badge>
+              <StatusBadge status={selectedOverlayItem.status} />
+              <Badge tone="slate" className="capitalize">
+                {selectedOverlayItem.priority} priority
+              </Badge>
+              {!selectedOverlayItem.isCompleted &&
+              !selectedOverlayItem.isCancelled &&
+              new Date(selectedOverlayItem.dueAt).getTime() < renderNowMs ? (
+                <Badge tone="rose">Overdue</Badge>
+              ) : null}
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-border-default bg-canvas p-3 text-xs">
+              <div className="flex items-center gap-2 text-text-primary">
+                <Clock className="h-3.5 w-3.5 text-text-muted" />
+                <span>
+                  Due{" "}
+                  {new Date(selectedOverlayItem.dueAt).toLocaleString([], {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone,
+                  })}
+                </span>
+              </div>
+              <div className="text-text-secondary">
+                Owner:{" "}
+                <span className="font-medium text-text-primary">
+                  {selectedOverlayItem.ownerName}
+                </span>
+              </div>
+              {selectedOverlayItem.customerName &&
+              selectedOverlayItem.customerId ? (
+                <div>
+                  Customer:{" "}
+                  <Link
+                    href={`/customers/${selectedOverlayItem.customerId}`}
+                    className="font-medium text-brand-accent hover:underline"
+                  >
+                    {selectedOverlayItem.customerName}
+                  </Link>
+                </div>
+              ) : null}
+              {selectedOverlayItem.contextLabel ? (
+                <div className="text-text-secondary">
+                  Context:{" "}
+                  <span className="font-medium capitalize text-text-primary">
+                    {selectedOverlayItem.contextLabel}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
+            {selectedOverlayItem.description ? (
+              <p className="whitespace-pre-wrap text-xs text-text-secondary">
+                {selectedOverlayItem.description}
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-3">
+              <Link
+                href={selectedOverlayItem.href}
+                className="inline-flex h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface px-3 text-xs font-medium text-text-primary hover:bg-subtle sm:h-9"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {selectedOverlayItem.kind === "task"
+                  ? "Open in Tasks"
+                  : "Open Record"}
+              </Link>
+
+              {!selectedOverlayItem.isCancelled &&
+              (selectedOverlayItem.ownerId === currentEmployeeId ||
+                (selectedOverlayItem.kind === "task"
+                  ? canEditTasks
+                  : canEditCrm)) ? (
+                <Button
+                  size="sm"
+                  variant={selectedOverlayItem.isCompleted ? "secondary" : "accent"}
+                  disabled={updatingOverlayId === selectedOverlayItem.id}
+                  onClick={() => toggleOverlayCompleted(selectedOverlayItem)}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {updatingOverlayId === selectedOverlayItem.id
+                    ? "Saving..."
+                    : selectedOverlayItem.isCompleted
+                      ? "Reopen"
+                      : "Mark Done"}
+                </Button>
               ) : null}
             </div>
           </div>

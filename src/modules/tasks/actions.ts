@@ -16,6 +16,7 @@ export async function createTaskAction(
     const parsed = createTaskSchema.parse(raw);
     const created = await createTask(ctx, parsed);
     revalidatePath("/tasks");
+    revalidatePath("/calendar");
     revalidatePath("/");
     if (created.customer_id) {
       revalidatePath(`/customers/${created.customer_id}`);
@@ -34,6 +35,7 @@ export async function updateTaskAction(
     const parsed = updateTaskSchema.parse(raw);
     const updated = await updateTask(ctx, parsed);
     revalidatePath("/tasks");
+    revalidatePath("/calendar");
     revalidatePath("/");
     if (updated.customer_id) {
       revalidatePath(`/customers/${updated.customer_id}`);
@@ -52,6 +54,7 @@ export async function setTaskStatusAction(
     const ctx = await requireActionAuthContext();
     const updated = await setTaskStatus(ctx, taskId, status);
     revalidatePath("/tasks");
+    revalidatePath("/calendar");
     revalidatePath("/");
     if (updated.customer_id) {
       revalidatePath(`/customers/${updated.customer_id}`);

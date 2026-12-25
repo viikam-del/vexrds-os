@@ -38,6 +38,7 @@ function revalidateCrmPaths(customerId?: string | null) {
   revalidatePath("/crm/leads");
   revalidatePath("/crm/pipeline");
   revalidatePath("/crm/follow-ups");
+  revalidatePath("/calendar");
   revalidatePath("/");
   if (customerId) {
     revalidatePath(`/customers/${customerId}`);
