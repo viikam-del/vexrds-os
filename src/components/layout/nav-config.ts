@@ -261,46 +261,65 @@ export function getMobileBottomNavItems(
   permissions: readonly PermissionKey[]
 ): NavItem[] {
   const permSet = new Set(permissions);
+  const hasCrm = hasPermission(permSet, "crm", "view");
+  const hasService = hasPermission(permSet, "service", "view");
+  const canAssignService = hasPermission(permSet, "service", "assign");
+  const hasCalendar = hasPermission(permSet, "calendar", "view");
+  const hasCustomers = hasPermission(permSet, "customers", "view");
+  const hasCatalog = hasPermission(permSet, "catalog", "view");
+  const hasTasks = hasPermission(permSet, "tasks", "view");
+
   const candidates: NavItem[] = [{ id: "home", label: "Home", href: "/", icon: Home }];
 
-  if (hasPermission(permSet, "service", "view")) {
+  // Slot 2: Sales hub when CRM is accessible; otherwise Calendar/Tasks for field & ops roles
+  if (hasCrm) {
     candidates.push({
-      id: "service-my-day",
-      label: "Field",
-      href: "/service/my-day",
-      icon: Wrench,
+      id: "crm-overview",
+      label: "Sales",
+      href: "/crm",
+      icon: TrendingUp,
     });
-  } else if (hasPermission(permSet, "crm", "view")) {
-    candidates.push({
-      id: "crm-pipeline",
-      label: "Pipeline",
-      href: "/crm/pipeline",
-      icon: Kanban,
-    });
-  } else if (hasPermission(permSet, "calendar", "view")) {
+  } else if (hasCalendar) {
     candidates.push({
       id: "calendar",
       label: "Calendar",
       href: "/calendar",
       icon: Calendar,
     });
+  } else if (hasTasks) {
+    candidates.push({
+      id: "tasks",
+      label: "Tasks",
+      href: "/tasks",
+      icon: CheckSquare,
+    });
   }
 
-  if (hasPermission(permSet, "service", "view")) {
+  // Slot 3: Single distinct Service tab (Tickets for admins/dispatchers/hybrid; Field for field-only engineers)
+  if (hasService) {
+    if (!hasCrm && !canAssignService) {
+      candidates.push({
+        id: "service-my-day",
+        label: "Field",
+        href: "/service/my-day",
+        icon: Wrench,
+      });
+    } else {
+      candidates.push({
+        id: "service-tickets",
+        label: "Tickets",
+        href: "/service/tickets",
+        icon: ClipboardList,
+      });
+    }
+  } else if (hasCrm) {
     candidates.push({
-      id: "service-tickets",
-      label: "Tickets",
-      href: "/service/tickets",
-      icon: ClipboardList,
+      id: "crm-pipeline",
+      label: "Pipeline",
+      href: "/crm/pipeline",
+      icon: Kanban,
     });
-  } else if (hasPermission(permSet, "crm", "view")) {
-    candidates.push({
-      id: "crm-leads",
-      label: "Leads",
-      href: "/crm/leads",
-      icon: UserPlus,
-    });
-  } else if (hasPermission(permSet, "customers", "view")) {
+  } else if (hasCustomers) {
     candidates.push({
       id: "customers",
       label: "Customers",
@@ -309,21 +328,36 @@ export function getMobileBottomNavItems(
     });
   }
 
-  if (hasPermission(permSet, "catalog", "view")) {
+  // Slot 4: KB / Customers / Calendar / Tasks fallback
+  if (!hasService && hasCustomers) {
+    candidates.push({
+      id: "customers",
+      label: "Customers",
+      href: "/customers",
+      icon: Building2,
+    });
+  } else if (hasCatalog) {
     candidates.push({
       id: "knowledge-base",
       label: "KB",
       href: "/knowledge",
       icon: BookOpen,
     });
-  } else if (hasPermission(permSet, "customers", "view")) {
+  } else if (hasCalendar) {
+    candidates.push({
+      id: "calendar",
+      label: "Calendar",
+      href: "/calendar",
+      icon: Calendar,
+    });
+  } else if (hasCustomers) {
     candidates.push({
       id: "customers",
       label: "Customers",
       href: "/customers",
       icon: Building2,
     });
-  } else if (hasPermission(permSet, "tasks", "view")) {
+  } else if (hasTasks) {
     candidates.push({
       id: "tasks",
       label: "Tasks",

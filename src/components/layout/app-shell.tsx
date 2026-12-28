@@ -542,7 +542,14 @@ export function AppShell({
       >
         {mobileBottomItems.map((item) => {
           const Icon = item.icon;
-          const active = isActivePath(item.href);
+          const current = isNavigating && navTarget ? navTarget : pathname;
+          const hasDedicatedPipelineTab = mobileBottomItems.some(
+            (nav) => nav.href === "/crm/pipeline"
+          );
+          const active =
+            item.href === "/crm" && !hasDedicatedPipelineTab
+              ? current === "/crm" || current.startsWith("/crm/")
+              : isActivePath(item.href);
           return (
             <Link
               key={item.id}

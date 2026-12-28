@@ -4,6 +4,7 @@ import {
   inferWorkspacePersona,
   resolveEffectivePermissions,
 } from "@/core/auth/permissions";
+import { getMobileBottomNavItems } from "@/components/layout/nav-config";
 
 describe("resolveEffectivePermissions", () => {
   it("denies all permissions when employee is inactive or soft-deleted", () => {
@@ -70,5 +71,51 @@ describe("inferWorkspacePersona", () => {
         permissions: engPerms,
       })
     ).toBe("management");
+  });
+});
+
+describe("getMobileBottomNavItems", () => {
+  it("avoids duplicate service tabs for hybrid/admin users and surfaces Sales + Tickets", () => {
+    const items = getMobileBottomNavItems([
+      "crm.view",
+      "service.view",
+      "service.assign",
+      "catalog.view",
+      "calendar.view",
+      "customers.view",
+    ]);
+
+    expect(items.map((i) => ({ label: i.label, href: i.href }))).toEqual([
+      { label: "Home", href: "/" },
+      { label: "Sales", href: "/crm" },
+      { label: "Tickets", href: "/service/tickets" },
+      { label: "KB", href: "/knowledge" },
+    ]);
+  });
+
+  it("gives pure field engineers Calendar + Field + KB and pure sales reps Sales + Pipeline + Customers", () => {
+    const fieldOnly = getMobileBottomNavItems([
+      "service.view",
+      "calendar.view",
+      "catalog.view",
+    ]);
+    expect(fieldOnly.map((i) => ({ label: i.label, href: i.href }))).toEqual([
+      { label: "Home", href: "/" },
+      { label: "Calendar", href: "/calendar" },
+      { label: "Field", href: "/service/my-day" },
+      { label: "KB", href: "/knowledge" },
+    ]);
+
+    const salesOnly = getMobileBottomNavItems([
+      "crm.view",
+      "customers.view",
+      "calendar.view",
+    ]);
+    expect(salesOnly.map((i) => ({ label: i.label, href: i.href }))).toEqual([
+      { label: "Home", href: "/" },
+      { label: "Sales", href: "/crm" },
+      { label: "Pipeline", href: "/crm/pipeline" },
+      { label: "Customers", href: "/customers" },
+    ]);
   });
 });
