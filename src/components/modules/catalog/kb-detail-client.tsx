@@ -6,27 +6,45 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Archive,
+  Copy,
   Edit3,
   ExternalLink,
   Film,
+  FolderOpen,
+  Link2,
+  MessageCircle,
 } from "lucide-react";
 import type { AttachmentRow, SystemConfigRow } from "@/core/db/types";
 import type { CommentWithAuthor } from "@/core/comments/comments-service";
-import { archiveKbArticleAction } from "@/modules/catalog/actions";
+import {
+  archiveKbArticleAction,
+  createKbShareLinkAction,
+} from "@/modules/catalog/actions";
 import type { KbArticleView, ProductListItem } from "@/modules/catalog/service";
 import { PageHeader } from "@/components/shared/page-header";
-import { AttachmentsPanel } from "@/components/shared/attachments-panel";
+import {
+  AttachmentsPanel,
+  type AttachmentItem,
+} from "@/components/shared/attachments-panel";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/components/ui/toast";
+import {
+  buildWhatsAppUrl,
+  KB_MEDIA_ACCEPT,
+  shareMediaViaWhatsApp,
+} from "@/lib/attachment-upload";
 import { KbArticleFormDialog } from "./knowledge-client";
 import { formatDateTime } from "@/lib/utils";
 
 interface Props {
   detail: {
     article: KbArticleView;
-    attachments: Array<AttachmentRow & { signedUrl: string | null }>;
+    attachments: Array<
+      AttachmentRow & { signedUrl: string | null; downloadUrl?: string | null }
+    >;
     comments: CommentWithAuthor[];
   };
   products: ProductListItem[];
@@ -43,15 +61,98 @@ export function KbDetailClient({
   canDelete,
 }: Props) {
   const router = useRouter();
+  const { toast } = useToast();
   const { article, attachments } = detail;
   const [editOpen, setEditOpen] = React.useState(false);
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [archiving, setArchiving] = React.useState(false);
+  const [sharingPack, setSharingPack] = React.useState(false);
+  const [sharingFileId, setSharingFileId] = React.useState<string | null>(null);
+  const [cachedShareUrl, setCachedShareUrl] = React.useState<string | null>(null);
+
+  const mediaLinks = article.media_links ?? [];
 
   const categoryLabel = article.product_category_code
     ? categories.find((c) => c.code === article.product_category_code)?.label ??
       article.product_category_code
     : "General";
+
+  async function ensureShareLink() {
+    if (cachedShareUrl) {
+      return {
+        shareUrl: cachedShareUrl,
+        whatsappUrl: buildWhatsAppUrl(
+          `Hello, please find machine details, brochure & media for *${article.title}* here:\n${cachedShareUrl}`
+        ),
+      };
+    }
+    const res = await createKbShareLinkAction({ articleId: article.id });
+    if (!res.ok) {
+      toast({
+        tone: "error",
+        title: "Share link failed",
+        description: res.error,
+      });
+      return null;
+    }
+    setCachedShareUrl(res.data.shareUrl);
+    return res.data;
+  }
+
+  async function handleSharePackWhatsApp() {
+    setSharingPack(true);
+    const data = await ensureShareLink();
+    setSharingPack(false);
+    if (!data) return;
+    window.open(data.whatsappUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleCopyShareLink() {
+    setSharingPack(true);
+    const data = await ensureShareLink();
+    setSharingPack(false);
+    if (!data) return;
+    try {
+      await navigator.clipboard.writeText(data.shareUrl);
+      toast({
+        tone: "success",
+        title: "Customer link copied",
+        description: "Anyone with this link can view & download brochures, photos & videos.",
+      });
+    } catch {
+      toast({
+        tone: "info",
+        title: "Share link ready",
+        description: data.shareUrl,
+      });
+    }
+  }
+
+  async function handleShareSingleFile(file: AttachmentItem) {
+    if (!file.signedUrl) return;
+    setSharingFileId(file.id);
+    const shareData = await ensureShareLink();
+    const fallbackText = shareData
+      ? `Hello, please find *${file.file_name}* (${article.title}) here:\n${shareData.shareUrl}`
+      : `${article.title} — ${file.file_name}`;
+
+    const mode = await shareMediaViaWhatsApp({
+      fileName: file.file_name,
+      signedUrl: file.signedUrl,
+      mimeType: file.mime_type,
+      title: `${article.title} · ${file.file_name}`,
+      fallbackText,
+    });
+    setSharingFileId(null);
+
+    if (mode === "native_file") {
+      toast({
+        tone: "success",
+        title: "Shared file",
+        description: `${file.file_name} sent to your share sheet.`,
+      });
+    }
+  }
 
   async function handleArchive() {
     setArchiving(true);
@@ -77,6 +178,24 @@ export function KbDetailClient({
         ]}
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={sharingPack}
+              onClick={handleSharePackWhatsApp}
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {sharingPack ? "Preparing..." : "Share on WhatsApp"}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={sharingPack}
+              onClick={handleCopyShareLink}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy Share Link
+            </Button>
             {canEdit ? (
               <Button
                 size="sm"
@@ -105,7 +224,7 @@ export function KbDetailClient({
         <div className="space-y-6 lg:col-span-2">
           <Card>
             <CardHeader>
-              <CardTitle>Technical Documentation</CardTitle>
+              <CardTitle>Documentation &amp; Overview</CardTitle>
               <div className="flex flex-wrap gap-1.5">
                 {article.error_code ? (
                   <Badge tone="amber">
@@ -128,22 +247,94 @@ export function KbDetailClient({
                 </p>
               ) : null}
 
-              {article.video_url ? (
-                <a
-                  href={article.video_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-md border border-border-default bg-canvas px-3 py-2 text-xs font-medium text-brand-accent hover:bg-subtle"
-                >
-                  <Film className="h-4 w-4" />
-                  Open Linked Training / Troubleshooting Video
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
+              {article.video_url || mediaLinks.length > 0 ? (
+                <div className="space-y-2 rounded-lg border border-border-default bg-canvas p-3">
+                  <p className="text-xs font-semibold text-text-primary">
+                    Google Drive &amp; Video Links
+                  </p>
+                  <div className="space-y-2">
+                    {article.video_url ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-default bg-surface px-3 py-2">
+                        <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-text-primary">
+                          <Film className="h-4 w-4 shrink-0 text-brand-accent" />
+                          <span className="truncate">
+                            Primary Video / Drive Link
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={article.video_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-text-primary hover:bg-subtle"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Open
+                          </a>
+                          <a
+                            href={buildWhatsAppUrl(
+                              `${article.title}\n${article.video_url}`
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-emerald-700 hover:bg-subtle dark:text-emerald-300"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp
+                          </a>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {mediaLinks.map((link, idx) => (
+                      <div
+                        key={`${link.url}-${idx}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-default bg-surface px-3 py-2"
+                      >
+                        <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-text-primary">
+                          {link.kind === "google_drive" ? (
+                            <FolderOpen className="h-4 w-4 shrink-0 text-amber-600" />
+                          ) : link.kind === "video" ? (
+                            <Film className="h-4 w-4 shrink-0 text-indigo-600" />
+                          ) : (
+                            <Link2 className="h-4 w-4 shrink-0 text-brand-accent" />
+                          )}
+                          <span className="truncate">{link.label}</span>
+                          <Badge tone="slate" className="text-[10px]">
+                            {link.kind === "google_drive" ? "Google Drive" : link.kind}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={link.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-text-primary hover:bg-subtle"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Open
+                          </a>
+                          <a
+                            href={buildWhatsAppUrl(
+                              `${article.title} — ${link.label}\n${link.url}`
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-emerald-700 hover:bg-subtle dark:text-emerald-300"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               ) : null}
 
               <div className="whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
                 {article.content_markdown ||
-                  "No inline markdown body recorded — check attached technical PDFs and manuals below."}
+                  "No inline markdown body recorded — view or share the brochures, photos, videos, and Drive links below."}
               </div>
 
               {article.tags.length > 0 ? (
@@ -164,6 +355,16 @@ export function KbDetailClient({
             attachments={attachments}
             canUpload={canEdit}
             canDelete={canEdit}
+            bucketName="knowledge-base"
+            accept={KB_MEDIA_ACCEPT}
+            multiple
+            title="Brochures, Machine Pictures & Videos"
+            description="Upload PDFs, machine photos, and videos (up to 50 MB each) to preview, download, or send on WhatsApp."
+            emptyTitle="No brochures, photos, or videos uploaded yet"
+            emptyDescription="Upload machine brochures (PDF), product images, or demo/service videos for instant download and WhatsApp sharing."
+            showMediaGallery
+            onShareFile={handleShareSingleFile}
+            sharingFileId={sharingFileId}
           />
         </div>
 

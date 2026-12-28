@@ -21,6 +21,7 @@ import {
 } from "@/modules/service/schemas";
 import {
   createKbArticleSchema,
+  createKbShareLinkSchema,
   createMachineSchema,
   createProductSchema,
   linkCompatibilitySchema,
@@ -261,6 +262,34 @@ describe("Phase 1 & Phase 2 validation schemas", () => {
       toggleAutomationRuleSchema.safeParse({
         id: "11111111-1111-4111-8111-111111111111",
         isActive: false,
+      }).success
+    ).toBe(true);
+  });
+
+  it("validates KB Google Drive media links and public WhatsApp share link schemas", () => {
+    const validMedia = createKbArticleSchema.safeParse({
+      title: "DTF Pro 60cm Brochure Pack",
+      articleType: "brochure",
+      mediaLinks: [
+        {
+          label: "Drive Brochure PDF",
+          url: "https://drive.google.com/file/d/abc123/view",
+          kind: "google_drive",
+        },
+      ],
+    });
+    expect(validMedia.success).toBe(true);
+
+    const invalidLink = createKbArticleSchema.safeParse({
+      title: "DTF Brochure",
+      mediaLinks: [{ label: "Bad", url: "ftp://bad.local/file", kind: "other" }],
+    });
+    expect(invalidLink.success).toBe(false);
+
+    expect(
+      createKbShareLinkSchema.safeParse({
+        articleId: "11111111-1111-4111-8111-111111111111",
+        expiresInDays: 30,
       }).success
     ).toBe(true);
   });

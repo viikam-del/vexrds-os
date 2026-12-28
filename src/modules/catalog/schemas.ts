@@ -92,6 +92,18 @@ export const updateMachineSchema = createMachineSchema.partial().extend({
   id: z.string().uuid(),
 });
 
+export const kbMediaLinkSchema = z.object({
+  label: z.string().trim().min(1, "Link label is required").max(120),
+  url: z
+    .string()
+    .trim()
+    .refine(
+      (v) => /^https?:\/\//i.test(v),
+      "URL must start with http:// or https://"
+    ),
+  kind: z.enum(["google_drive", "video", "brochure", "other"]).default("google_drive"),
+});
+
 export const createKbArticleSchema = z.object({
   title: z.string().trim().min(3, "Article title is required").max(220),
   articleType: z
@@ -124,12 +136,18 @@ export const createKbArticleSchema = z.object({
     )
     .optional()
     .default(""),
+  mediaLinks: z.array(kbMediaLinkSchema).max(20).optional().default([]),
   tags: z.array(z.string().trim().max(50)).default([]),
   isPublished: z.boolean().default(true),
 });
 
 export const updateKbArticleSchema = createKbArticleSchema.partial().extend({
   id: z.string().uuid(),
+});
+
+export const createKbShareLinkSchema = z.object({
+  articleId: z.string().uuid(),
+  expiresInDays: z.number().int().min(1).max(90).optional().default(30),
 });
 
 export type WarrantyStatus =

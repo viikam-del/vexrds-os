@@ -573,6 +573,12 @@ export type KbArticleType =
   | "sop"
   | "technical_note";
 
+export interface KbMediaLink {
+  label: string;
+  url: string;
+  kind: "google_drive" | "video" | "brochure" | "other";
+}
+
 export interface KbArticleRow {
   id: string;
   company_id: string;
@@ -588,6 +594,7 @@ export interface KbArticleRow {
   summary: string | null;
   content_markdown: string;
   video_url: string | null;
+  media_links?: KbMediaLink[];
   tags: string[];
   is_published: boolean;
   created_by: string | null;
@@ -730,7 +737,7 @@ export interface CustomerShareLinkRow {
   id: string;
   company_id: string;
   token: string;
-  entity_type: "service_visit_report" | "service_ticket";
+  entity_type: "service_visit_report" | "service_ticket" | "kb_document";
   entity_id: string;
   expires_at: string;
   view_count: number;

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { z } from "zod";
 import type { AuthContext } from "@/core/auth/context";
 import { hasPermission } from "@/core/auth/permissions";
@@ -9,6 +10,7 @@ import { generateNextScopedCode } from "@/core/db/code-generator";
 import type {
   AmcContractRow,
   AttachmentRow,
+  CustomerShareLinkRow,
   KbArticleRow,
   MachineInstanceRow,
   ProductCompatibilityRow,
@@ -23,9 +25,14 @@ import {
   NotFoundError,
   PermissionError,
 } from "@/core/errors/app-error";
-import { listEntityAttachments } from "@/core/files/storage-service";
+import {
+  listEntityAttachmentCounts,
+  listEntityAttachments,
+  type AttachmentCounts,
+} from "@/core/files/storage-service";
 import type {
   createKbArticleSchema,
+  createKbShareLinkSchema,
   createMachineSchema,
   createProductSchema,
   linkCompatibilitySchema,
@@ -60,6 +67,7 @@ export interface MachineListItem extends MachineInstanceRow {
 export interface KbArticleView extends KbArticleRow {
   product: { id: string; name: string; sku: string; brand: string; model: string } | null;
   author: { id: string; full_name: string } | null;
+  media_counts?: AttachmentCounts;
 }
 
 // =============================================================================
@@ -895,7 +903,16 @@ export async function listKbArticles(
   if (error) {
     throw new Error(`Failed to list knowledge articles: ${error.message}`);
   }
-  return (data ?? []) as unknown as KbArticleView[];
+  const rows = (data ?? []) as unknown as KbArticleView[];
+  const countsMap = await listEntityAttachmentCounts(
+    ctx.company.id,
+    "kb_document",
+    rows.map((r) => r.id)
+  );
+  return rows.map((r) => ({
+    ...r,
+    media_counts: countsMap[r.id] ?? { total: 0, images: 0, pdfs: 0, videos: 0 },
+  }));
 }
 
 export async function getKbArticleDetail(ctx: AuthContext, articleId: string) {
@@ -963,6 +980,7 @@ export async function createKbArticle(
       summary: input.summary || null,
       content_markdown: input.contentMarkdown,
       video_url: input.videoUrl || null,
+      media_links: input.mediaLinks ?? [],
       tags: input.tags,
       is_published: input.isPublished,
       created_by: ctx.employee.id,
@@ -1012,6 +1030,7 @@ export async function updateKbArticle(
   if (input.contentMarkdown !== undefined)
     updates.content_markdown = input.contentMarkdown;
   if (input.videoUrl !== undefined) updates.video_url = input.videoUrl || null;
+  if (input.mediaLinks !== undefined) updates.media_links = input.mediaLinks;
   if (input.tags !== undefined) updates.tags = input.tags;
   if (input.isPublished !== undefined) updates.is_published = input.isPublished;
 
@@ -1050,4 +1069,93 @@ export async function archiveKbArticle(
   if (error) {
     throw new Error(`Failed to archive knowledge article: ${error.message}`);
   }
+}
+
+export async function createKbShareLink(
+  ctx: AuthContext,
+  input: z.infer<typeof createKbShareLinkSchema>
+): Promise<{
+  link: CustomerShareLinkRow;
+  sharePath: string;
+  article: KbArticleView;
+}> {
+  requireAnyPermission(ctx, [
+    { module: "catalog", action: "view" },
+    { module: "crm", action: "view" },
+    { module: "service", action: "view" },
+  ]);
+  const supabase = await createServerSupabaseClient();
+
+  const { data: article } = await supabase
+    .from("kb_articles")
+    .select(
+      `
+      *,
+      product:products!kb_articles_product_id_fkey (id, name, sku, brand, model),
+      author:employees!kb_articles_created_by_fkey (id, full_name)
+    `
+    )
+    .eq("company_id", ctx.company.id)
+    .eq("id", input.articleId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (!article) {
+    throw new NotFoundError("Knowledge article");
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: existing } = await supabase
+    .from("customer_share_links")
+    .select("*")
+    .eq("company_id", ctx.company.id)
+    .eq("entity_type", "kb_document")
+    .eq("entity_id", input.articleId)
+    .gt("expires_at", nowIso)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<CustomerShareLinkRow>();
+
+  if (existing) {
+    return {
+      link: existing,
+      sharePath: `/share/kb/${existing.token}`,
+      article: article as unknown as KbArticleView,
+    };
+  }
+
+  const token = crypto.randomBytes(24).toString("base64url");
+  const expiresAt = new Date(
+    Date.now() + (input.expiresInDays ?? 30) * 24 * 60 * 60 * 1000
+  ).toISOString();
+
+  const { data: link, error } = await supabase
+    .from("customer_share_links")
+    .insert({
+      company_id: ctx.company.id,
+      entity_type: "kb_document",
+      entity_id: input.articleId,
+      token,
+      expires_at: expiresAt,
+      created_by: ctx.employee.id,
+    })
+    .select("*")
+    .single<CustomerShareLinkRow>();
+
+  if (error || !link) {
+    throw new Error(`Failed to create KB share link: ${error?.message ?? "Unknown"}`);
+  }
+
+  await logActivity(ctx, {
+    action: "kb_share_link.created",
+    summary: `Generated share link for KB document ${(article as KbArticleRow).article_code}`,
+    entityType: "kb_document",
+    entityId: input.articleId,
+  });
+
+  return {
+    link,
+    sharePath: `/share/kb/${link.token}`,
+    article: article as unknown as KbArticleView,
+  };
 }

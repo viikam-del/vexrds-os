@@ -1,16 +1,34 @@
 "use client";
 
 import * as React from "react";
-import { Download, FileText, Paperclip, Trash2, Upload } from "lucide-react";
+import {
+  Download,
+  ExternalLink,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  MessageCircle,
+  Paperclip,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { AttachmentRow } from "@/core/db/types";
+import type { AllowedAttachmentBucket } from "@/core/files/storage-service";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import {
+  classifyMediaMime,
+  formatFileBytes,
+  STANDARD_ATTACHMENT_ACCEPT,
+  uploadEntityAttachmentFile,
+} from "@/lib/attachment-upload";
 import { formatDateTime } from "@/lib/utils";
 
-interface AttachmentItem extends AttachmentRow {
+export interface AttachmentItem extends AttachmentRow {
   signedUrl: string | null;
+  downloadUrl?: string | null;
 }
 
 interface AttachmentsPanelProps {
@@ -19,12 +37,16 @@ interface AttachmentsPanelProps {
   attachments: AttachmentItem[];
   canUpload: boolean;
   canDelete?: boolean;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  bucketName?: AllowedAttachmentBucket;
+  accept?: string;
+  multiple?: boolean;
+  title?: string;
+  description?: string;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  showMediaGallery?: boolean;
+  onShareFile?: (file: AttachmentItem) => void | Promise<void>;
+  sharingFileId?: string | null;
 }
 
 export function AttachmentsPanel({
@@ -33,78 +55,59 @@ export function AttachmentsPanel({
   attachments,
   canUpload,
   canDelete = false,
+  bucketName = "company-attachments",
+  accept = STANDARD_ATTACHMENT_ACCEPT,
+  multiple = false,
+  title = "Documents & Attachments",
+  description,
+  emptyTitle = "No documents attached",
+  emptyDescription = "Upload GST certificates, machine quotes, purchase orders, or site photos.",
+  showMediaGallery = false,
+  onShareFile,
+  sharingFileId = null,
 }: AttachmentsPanelProps) {
   const router = useRouter();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = React.useState(false);
+  const [uploadProgress, setUploadProgress] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<AttachmentItem | null>(
     null
   );
   const [deleting, setDeleting] = React.useState(false);
 
+  const defaultDesc =
+    bucketName === "knowledge-base"
+      ? "Upload brochures (PDF), machine pictures, and videos up to 50 MB each."
+      : "Stored securely in private company storage (max 25 MB per file).";
+
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
 
     setError(null);
     setUploading(true);
     try {
-      const signRes = await fetch("/api/attachments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "sign",
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        setUploadProgress(
+          files.length > 1
+            ? `Uploading ${i + 1} of ${files.length}: ${file.name}`
+            : `Uploading ${file.name}...`
+        );
+        await uploadEntityAttachmentFile({
           entityType,
           entityId,
-          fileName: file.name,
-          mimeType: file.type || "application/octet-stream",
-          sizeBytes: file.size,
-        }),
-      });
-
-      const signPayload = await signRes.json();
-      if (!signRes.ok) {
-        throw new Error(signPayload.error ?? "Failed to prepare upload.");
+          file,
+          bucketName,
+        });
       }
-
-      const uploadRes = await fetch(signPayload.signedUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": file.type || "application/octet-stream",
-        },
-        body: file,
-      });
-
-      if (!uploadRes.ok) {
-        throw new Error("File transfer to storage failed.");
-      }
-
-      const regRes = await fetch("/api/attachments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "register",
-          entityType,
-          entityId,
-          bucketName: signPayload.bucketName,
-          storagePath: signPayload.storagePath,
-          fileName: file.name,
-          mimeType: file.type || "application/octet-stream",
-          sizeBytes: file.size,
-        }),
-      });
-
-      if (!regRes.ok) {
-        const regPayload = await regRes.json();
-        throw new Error(regPayload.error ?? "Failed to register attachment.");
-      }
-
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
       setUploading(false);
+      setUploadProgress(null);
       if (inputRef.current) inputRef.current.value = "";
     }
   }
@@ -132,13 +135,11 @@ export function AttachmentsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-text-primary">
-            Documents & Attachments
-          </h3>
+          <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
           <p className="text-xs text-text-secondary">
-            Stored securely in private company storage (max 25 MB per file).
+            {description ?? defaultDesc}
           </p>
         </div>
         {canUpload ? (
@@ -146,7 +147,8 @@ export function AttachmentsPanel({
             <input
               ref={inputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept={accept}
+              multiple={multiple}
               className="hidden"
               onChange={handleFileSelect}
             />
@@ -157,7 +159,7 @@ export function AttachmentsPanel({
               onClick={() => inputRef.current?.click()}
             >
               <Upload className="h-3.5 w-3.5" />
-              {uploading ? "Uploading..." : "Upload File"}
+              {uploading ? uploadProgress ?? "Uploading..." : multiple ? "Upload Files" : "Upload File"}
             </Button>
           </div>
         ) : null}
@@ -172,54 +174,185 @@ export function AttachmentsPanel({
       {attachments.length === 0 ? (
         <EmptyState
           icon={Paperclip}
-          title="No documents attached"
-          description="Upload GST certificates, machine quotes, purchase orders, or site photos."
+          title={emptyTitle}
+          description={emptyDescription}
         />
-      ) : (
-        <div className="divide-y divide-border-default rounded-lg border border-border-default bg-surface">
-          {attachments.map((file) => (
-            <div
-              key={file.id}
-              className="flex items-center justify-between gap-4 px-4 py-3"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-subtle text-text-secondary">
-                  <FileText className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-text-primary">
-                    {file.file_name}
-                  </p>
-                  <p className="text-xs text-text-muted">
-                    {formatBytes(file.size_bytes)} · {formatDateTime(file.created_at)}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {file.signedUrl ? (
+      ) : showMediaGallery ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {attachments.map((file) => {
+            const kind = classifyMediaMime(file.mime_type);
+            const downloadHref = file.downloadUrl ?? file.signedUrl;
+            const isSharing = sharingFileId === file.id;
+            return (
+              <div
+                key={file.id}
+                className="flex flex-col overflow-hidden rounded-lg border border-border-default bg-surface"
+              >
+                {kind === "image" && file.signedUrl ? (
                   <a
                     href={file.signedUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-text-primary hover:bg-subtle"
+                    className="block h-44 w-full overflow-hidden bg-canvas"
                   >
-                    <Download className="h-3.5 w-3.5" />
-                    Open
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={file.signedUrl}
+                      alt={file.file_name}
+                      className="h-full w-full object-cover transition-transform hover:scale-[1.02]"
+                    />
                   </a>
-                ) : null}
-                {canDelete ? (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setDeleteTarget(file)}
-                    aria-label={`Remove ${file.file_name}`}
-                  >
-                    <Trash2 className="h-4 w-4 text-red-600" />
-                  </Button>
-                ) : null}
+                ) : kind === "video" && file.signedUrl ? (
+                  <div className="bg-black">
+                    <video
+                      src={file.signedUrl}
+                      controls
+                      preload="metadata"
+                      className="h-44 w-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex h-24 items-center gap-3 border-b border-border-default bg-canvas px-4">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent">
+                      {kind === "pdf" ? (
+                        <FileText className="h-5 w-5" />
+                      ) : kind === "image" ? (
+                        <ImageIcon className="h-5 w-5" />
+                      ) : (
+                        <Film className="h-5 w-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <span className="inline-block rounded bg-subtle px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
+                        {kind === "pdf" ? "PDF / Brochure" : kind}
+                      </span>
+                      <p className="mt-1 truncate text-xs font-medium text-text-primary">
+                        {file.file_name}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-1 flex-col justify-between gap-2.5 p-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-text-primary">
+                      {file.file_name}
+                    </p>
+                    <p className="text-[11px] text-text-muted">
+                      {formatFileBytes(file.size_bytes)} · {formatDateTime(file.created_at)}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {file.signedUrl ? (
+                      <a
+                        href={file.signedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-9 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-text-primary hover:bg-subtle"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        View
+                      </a>
+                    ) : null}
+                    {downloadHref ? (
+                      <a
+                        href={downloadHref}
+                        download={file.file_name}
+                        className="inline-flex min-h-9 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-text-primary hover:bg-subtle"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download
+                      </a>
+                    ) : null}
+                    {onShareFile ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="min-h-9 text-xs text-emerald-700 dark:text-emerald-300"
+                        disabled={isSharing}
+                        onClick={() => onShareFile(file)}
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        {isSharing ? "Preparing..." : "WhatsApp"}
+                      </Button>
+                    ) : null}
+                    {canDelete ? (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="ml-auto"
+                        onClick={() => setDeleteTarget(file)}
+                        aria-label={`Remove ${file.file_name}`}
+                      >
+                        <Trash2 className="h-4 w-4 text-red-600" />
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
+        </div>
+      ) : (
+        <div className="divide-y divide-border-default rounded-lg border border-border-default bg-surface">
+          {attachments.map((file) => {
+            const downloadHref = file.downloadUrl ?? file.signedUrl;
+            return (
+              <div
+                key={file.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-subtle text-text-secondary">
+                    <FileText className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-text-primary">
+                      {file.file_name}
+                    </p>
+                    <p className="text-xs text-text-muted">
+                      {formatFileBytes(file.size_bytes)} · {formatDateTime(file.created_at)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {file.signedUrl ? (
+                    <a
+                      href={file.signedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-text-primary hover:bg-subtle"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Open
+                    </a>
+                  ) : null}
+                  {downloadHref ? (
+                    <a
+                      href={downloadHref}
+                      download={file.file_name}
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default px-2.5 text-xs font-medium text-text-primary hover:bg-subtle"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download
+                    </a>
+                  ) : null}
+                  {canDelete ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setDeleteTarget(file)}
+                      aria-label={`Remove ${file.file_name}`}
+                    >
+                      <Trash2 className="h-4 w-4 text-red-600" />
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

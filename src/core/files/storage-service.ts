@@ -111,7 +111,18 @@ const ENTITY_TABLE_AND_PERMS: Record<
   },
 };
 
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MB
+const BUCKET_MAX_BYTES: Record<AllowedAttachmentBucket, number> = {
+  "company-attachments": 25 * 1024 * 1024, // 25 MB
+  "knowledge-base": 50 * 1024 * 1024, // 50 MB (brochures, photos, MP4/MOV/WebM videos)
+  avatars: 5 * 1024 * 1024, // 5 MB
+};
+
+export interface AttachmentCounts {
+  total: number;
+  images: number;
+  pdfs: number;
+  videos: number;
+}
 
 function requireAttachmentEntityAccess(ctx: AuthContext, entityType: string) {
   const cfg = ENTITY_TABLE_AND_PERMS[entityType];
@@ -162,7 +173,7 @@ export async function listEntityAttachments(
   companyId: string,
   entityType: string,
   entityId: string
-): Promise<Array<AttachmentRow & { signedUrl: string | null }>> {
+): Promise<Array<AttachmentRow & { signedUrl: string | null; downloadUrl: string | null }>> {
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("attachments")
@@ -180,17 +191,53 @@ export async function listEntityAttachments(
   const rows = (data ?? []) as AttachmentRow[];
   const withUrls = await Promise.all(
     rows.map(async (row) => {
-      const { data: signed } = await supabase.storage
-        .from(row.bucket_name)
-        .createSignedUrl(row.storage_path, 3600);
+      const [{ data: signed }, { data: download }] = await Promise.all([
+        supabase.storage
+          .from(row.bucket_name)
+          .createSignedUrl(row.storage_path, 3600),
+        supabase.storage
+          .from(row.bucket_name)
+          .createSignedUrl(row.storage_path, 3600, { download: row.file_name }),
+      ]);
       return {
         ...row,
         signedUrl: signed?.signedUrl ?? null,
+        downloadUrl: download?.signedUrl ?? signed?.signedUrl ?? null,
       };
     })
   );
 
   return withUrls;
+}
+
+export async function listEntityAttachmentCounts(
+  companyId: string,
+  entityType: string,
+  entityIds: string[]
+): Promise<Record<string, AttachmentCounts>> {
+  const counts: Record<string, AttachmentCounts> = {};
+  if (entityIds.length === 0) return counts;
+
+  const supabase = await createServerSupabaseClient();
+  const { data } = await supabase
+    .from("attachments")
+    .select("entity_id, mime_type")
+    .eq("company_id", companyId)
+    .eq("entity_type", entityType)
+    .in("entity_id", entityIds)
+    .is("deleted_at", null);
+
+  for (const row of data ?? []) {
+    const cur = counts[row.entity_id] ?? { total: 0, images: 0, pdfs: 0, videos: 0 };
+    cur.total += 1;
+    const mime = (row.mime_type ?? "").toLowerCase();
+    if (mime.startsWith("image/")) cur.images += 1;
+    else if (mime === "application/pdf") cur.pdfs += 1;
+    else if (mime.startsWith("video/")) cur.videos += 1;
+    counts[row.entity_id] = cur;
+  }
+
+  return counts;
 }
 
 export async function createSignedAttachmentUpload(
@@ -205,13 +252,15 @@ export async function createSignedAttachmentUpload(
   }
 ) {
   await assertEntityInCompany(ctx, input.entityType, input.entityId);
-  if (input.sizeBytes <= 0 || input.sizeBytes > MAX_ATTACHMENT_BYTES) {
-    throw new ValidationError("File size must be between 1 byte and 25 MB.");
-  }
-
   const bucketName = input.bucketName ?? "company-attachments";
   if (!ALLOWED_ATTACHMENT_BUCKETS.has(bucketName)) {
     throw new ValidationError("Unsupported attachment storage bucket.");
+  }
+
+  const maxBytes = BUCKET_MAX_BYTES[bucketName];
+  if (input.sizeBytes <= 0 || input.sizeBytes > maxBytes) {
+    const maxMb = Math.round(maxBytes / (1024 * 1024));
+    throw new ValidationError(`File size must be between 1 byte and ${maxMb} MB.`);
   }
 
   const safeName = sanitizeFileName(input.fileName) || "attachment";

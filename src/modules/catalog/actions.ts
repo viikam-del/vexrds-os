@@ -6,6 +6,7 @@ import { toActionError, type ActionResult } from "@/core/errors/app-error";
 import {
   adjustStockSchema,
   createKbArticleSchema,
+  createKbShareLinkSchema,
   createMachineSchema,
   createProductSchema,
   linkCompatibilitySchema,
@@ -17,6 +18,7 @@ import {
   adjustProductStock,
   archiveKbArticle,
   createKbArticle,
+  createKbShareLink,
   createMachine,
   createProduct,
   linkCompatibleProduct,
@@ -189,6 +191,43 @@ export async function archiveKbArticleAction(
     await archiveKbArticle(ctx, articleId);
     revalidatePath("/knowledge");
     return { ok: true, data: { archived: true } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function createKbShareLinkAction(
+  raw: unknown
+): Promise<
+  ActionResult<{
+    token: string;
+    sharePath: string;
+    shareUrl: string;
+    whatsappUrl: string;
+  }>
+> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = createKbShareLinkSchema.parse(raw);
+    const created = await createKbShareLink(ctx, parsed);
+    const appUrl =
+      process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "http://localhost:3000";
+    const shareUrl = `${appUrl}${created.sharePath}`;
+    const label = created.article.product?.name
+      ? `${created.article.title} (${created.article.product.name})`
+      : created.article.title;
+    const whatsappText = encodeURIComponent(
+      `Hello, please find ${ctx.company.name} machine details, brochure & media for *${label}* here:\n${shareUrl}`
+    );
+    return {
+      ok: true,
+      data: {
+        token: created.link.token,
+        sharePath: created.sharePath,
+        shareUrl,
+        whatsappUrl: `https://wa.me/?text=${whatsappText}`,
+      },
+    };
   } catch (err) {
     return toActionError(err);
   }
