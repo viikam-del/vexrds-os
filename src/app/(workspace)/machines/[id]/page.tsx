@@ -57,6 +57,7 @@ export default async function MachineDetailPage({
       employees={employees}
       canEdit={can(auth, "catalog", "edit") || can(auth, "service", "edit")}
       canCreateTicket={can(auth, "service", "create")}
+      canExport={can(auth, "catalog", "export") || can(auth, "service", "export")}
       nowIso={new Date().toISOString()}
     />
   );

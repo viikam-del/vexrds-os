@@ -9,7 +9,7 @@ import { MachinesClient } from "@/components/modules/catalog/machines-client";
 export default async function MachinesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ new?: string; customerId?: string }>;
+  searchParams: Promise<{ new?: string; customerId?: string; productId?: string }>;
 }) {
   const auth = await requirePageAuthContext();
   if (
@@ -25,7 +25,10 @@ export default async function MachinesPage({
 
   const [machines, products, customers, employees, locationsRes] =
     await Promise.all([
-      listMachines(auth, { customerId: sp.customerId || undefined }),
+      listMachines(auth, {
+        customerId: sp.customerId || undefined,
+        productId: sp.productId || undefined,
+      }),
       listProducts(auth, { productType: "machine" }),
       can(auth, "customers", "view") ? listCustomers(auth) : Promise.resolve([]),
       listEmployees(auth.company.id),
@@ -56,8 +59,10 @@ export default async function MachinesPage({
       }
       employees={employees}
       canCreate={can(auth, "catalog", "create") || can(auth, "service", "create")}
+      canExport={can(auth, "catalog", "export") || can(auth, "service", "export")}
       initialCreateOpen={sp.new === "1"}
       initialCustomerId={sp.customerId ?? ""}
+      initialProductId={sp.productId ?? ""}
       nowIso={new Date().toISOString()}
     />
   );

@@ -57,11 +57,44 @@ export interface ProductListItem extends ProductRow {
   compatible_count?: number;
 }
 
+export interface MachineInstallationReportSummary {
+  installationTicketId: string | null;
+  installationTicketNumber: string | null;
+  installationTicketStatus: string | null;
+  installationVisitId: string | null;
+  installationVisitStatus: string | null;
+  installationCompletedAt: string | null;
+  installationReportId: string | null;
+  installationReportNumber: string | null;
+  installationReportGeneratedAt: string | null;
+  installationFindings: string | null;
+  installationWorkPerformed: string | null;
+  installationRecommendations: string | null;
+  customerAcknowledgedBy: string | null;
+  customerConfirmed: boolean;
+  customerRating: number | null;
+  totalTickets: number;
+  openTickets: number;
+  attachmentsCount: number;
+}
+
 export interface MachineListItem extends MachineInstanceRow {
-  customer: { id: string; business_name: string; customer_code: string } | null;
-  location: { id: string; location_name: string; city: string } | null;
+  customer: {
+    id: string;
+    business_name: string;
+    customer_code: string;
+    primary_phone?: string | null;
+  } | null;
+  location: {
+    id: string;
+    location_name: string;
+    city: string;
+    address_line1?: string;
+    state?: string | null;
+  } | null;
   product: { id: string; name: string; sku: string } | null;
   installation_engineer: { id: string; full_name: string } | null;
+  installation_summary?: MachineInstallationReportSummary;
 }
 
 export interface KbArticleView extends KbArticleRow {
@@ -467,7 +500,13 @@ async function generateMachineCode(companyId: string): Promise<string> {
 
 export async function listMachines(
   ctx: AuthContext,
-  filters?: { customerId?: string; status?: string; query?: string }
+  filters?: {
+    customerId?: string;
+    productId?: string;
+    machineId?: string;
+    status?: string;
+    query?: string;
+  }
 ): Promise<MachineListItem[]> {
   requireAnyPermission(ctx, [
     { module: "catalog", action: "view" },
@@ -481,8 +520,8 @@ export async function listMachines(
     .select(
       `
       *,
-      customer:customers!machine_instances_customer_id_fkey (id, business_name, customer_code),
-      location:customer_locations!machine_instances_customer_location_id_fkey (id, location_name, city),
+      customer:customers!machine_instances_customer_id_fkey (id, business_name, customer_code, primary_phone),
+      location:customer_locations!machine_instances_customer_location_id_fkey (id, location_name, city, address_line1, state),
       product:products!machine_instances_product_id_fkey (id, name, sku),
       installation_engineer:employees!machine_instances_installation_engineer_id_fkey (id, full_name)
     `
@@ -493,6 +532,12 @@ export async function listMachines(
 
   if (filters?.customerId) {
     query = query.eq("customer_id", filters.customerId);
+  }
+  if (filters?.productId) {
+    query = query.eq("product_id", filters.productId);
+  }
+  if (filters?.machineId) {
+    query = query.eq("id", filters.machineId);
   }
   if (filters?.status) {
     query = query.eq("operational_status", filters.status);
@@ -508,7 +553,143 @@ export async function listMachines(
   if (error) {
     throw new Error(`Failed to list machines: ${error.message}`);
   }
-  return (data ?? []) as unknown as MachineListItem[];
+
+  const rows = (data ?? []) as unknown as MachineListItem[];
+  if (rows.length === 0) return rows;
+
+  const machineIds = rows.map((m) => m.id);
+  const [ticketsRes, attachmentCounts] = await Promise.all([
+    supabase
+      .from("service_tickets")
+      .select("id, machine_id, ticket_number, service_category_code, status_code, reported_at")
+      .eq("company_id", ctx.company.id)
+      .in("machine_id", machineIds)
+      .is("deleted_at", null)
+      .order("reported_at", { ascending: false }),
+    listEntityAttachmentCounts(ctx.company.id, "machine", machineIds),
+  ]);
+
+  const tickets = (ticketsRes.data ?? []) as Array<{
+    id: string;
+    machine_id: string | null;
+    ticket_number: string;
+    service_category_code: string;
+    status_code: string;
+    reported_at: string;
+  }>;
+
+  const installTickets = tickets.filter((t) =>
+    ["installation", "commissioning"].includes(t.service_category_code)
+  );
+  const installTicketIds = installTickets.map((t) => t.id);
+
+  const visitsByTicket = new Map<
+    string,
+    {
+      id: string;
+      visit_status: string;
+      service_end_at: string | null;
+      diagnosis: string | null;
+      technical_findings: string | null;
+      work_performed: string | null;
+      customer_acknowledged_by: string | null;
+      customer_confirmed: boolean;
+      customer_rating: number | null;
+      reports: Array<{
+        id: string;
+        report_number: string;
+        generated_at: string;
+        recommendations: string | null;
+      }>;
+    }
+  >();
+
+  if (installTicketIds.length > 0) {
+    const { data: visitsData } = await supabase
+      .from("service_visits")
+      .select(
+        `
+        id,
+        ticket_id,
+        visit_status,
+        service_end_at,
+        diagnosis,
+        technical_findings,
+        work_performed,
+        customer_acknowledged_by,
+        customer_confirmed,
+        customer_rating,
+        reports:service_reports (id, report_number, generated_at, recommendations)
+      `
+      )
+      .eq("company_id", ctx.company.id)
+      .in("ticket_id", installTicketIds)
+      .order("visit_number", { ascending: false });
+
+    for (const v of (visitsData ?? []) as Array<{
+      id: string;
+      ticket_id: string;
+      visit_status: string;
+      service_end_at: string | null;
+      diagnosis: string | null;
+      technical_findings: string | null;
+      work_performed: string | null;
+      customer_acknowledged_by: string | null;
+      customer_confirmed: boolean;
+      customer_rating: number | null;
+      reports: Array<{
+        id: string;
+        report_number: string;
+        generated_at: string;
+        recommendations: string | null;
+      }>;
+    }>) {
+      if (!visitsByTicket.has(v.ticket_id)) {
+        visitsByTicket.set(v.ticket_id, v);
+      }
+    }
+  }
+
+  return rows.map((m) => {
+    const mTickets = tickets.filter((t) => t.machine_id === m.id);
+    const openCount = mTickets.filter(
+      (t) => !["resolved", "closed", "cancelled"].includes(t.status_code)
+    ).length;
+    const instTicket =
+      mTickets.find((t) =>
+        ["installation", "commissioning"].includes(t.service_category_code)
+      ) ?? null;
+    const instVisit = instTicket ? visitsByTicket.get(instTicket.id) ?? null : null;
+    const instReport =
+      instVisit?.reports && instVisit.reports.length > 0
+        ? instVisit.reports[0]
+        : null;
+
+    return {
+      ...m,
+      installation_summary: {
+        installationTicketId: instTicket?.id ?? null,
+        installationTicketNumber: instTicket?.ticket_number ?? null,
+        installationTicketStatus: instTicket?.status_code ?? null,
+        installationVisitId: instVisit?.id ?? null,
+        installationVisitStatus: instVisit?.visit_status ?? null,
+        installationCompletedAt: instVisit?.service_end_at ?? null,
+        installationReportId: instReport?.id ?? null,
+        installationReportNumber: instReport?.report_number ?? null,
+        installationReportGeneratedAt: instReport?.generated_at ?? null,
+        installationFindings:
+          instVisit?.technical_findings || instVisit?.diagnosis || null,
+        installationWorkPerformed: instVisit?.work_performed ?? null,
+        installationRecommendations: instReport?.recommendations ?? null,
+        customerAcknowledgedBy: instVisit?.customer_acknowledged_by ?? null,
+        customerConfirmed: Boolean(instVisit?.customer_confirmed),
+        customerRating: instVisit?.customer_rating ?? null,
+        totalTickets: mTickets.length,
+        openTickets: openCount,
+        attachmentsCount: attachmentCounts[m.id]?.total ?? 0,
+      },
+    };
+  });
 }
 
 export async function getMachineDetail(ctx: AuthContext, machineId: string) {

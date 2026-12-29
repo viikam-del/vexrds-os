@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
+  Download,
   Edit3,
   Link2,
   Printer,
@@ -30,6 +31,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProductFormDialog } from "./catalog-client";
+import { MachineExportDialog } from "./machine-export-dialog";
 import { formatNumber } from "@/lib/utils";
 
 interface Props {
@@ -75,6 +77,7 @@ interface Props {
   canEdit: boolean;
   canCreateCompat: boolean;
   canCreateKb: boolean;
+  canExport?: boolean;
 }
 
 export function ProductDetailClient({
@@ -84,6 +87,7 @@ export function ProductDetailClient({
   canEdit,
   canCreateCompat,
   canCreateKb,
+  canExport = false,
 }: Props) {
   const router = useRouter();
   const {
@@ -95,6 +99,7 @@ export function ProductDetailClient({
     attachments,
   } = detail;
   const [editOpen, setEditOpen] = React.useState(false);
+  const [exportOpen, setExportOpen] = React.useState(false);
 
   const linkableConsumables = allProducts.filter(
     (p) => p.id !== product.id && p.product_type !== "machine"
@@ -441,6 +446,24 @@ export function ProductDetailClient({
                   <Printer className="h-4 w-4 text-text-muted" />
                   Installed Machines ({installedMachines.length})
                 </CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/machines?productId=${product.id}`}
+                    className="text-xs font-medium text-brand-accent hover:underline"
+                  >
+                    Registry
+                  </Link>
+                  {canExport && installedMachines.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setExportOpen(true)}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Export
+                    </Button>
+                  ) : null}
+                </div>
               </CardHeader>
               <CardContent className="space-y-2">
                 {installedMachines.length === 0 ? (
@@ -461,6 +484,7 @@ export function ProductDetailClient({
                         <p className="text-text-muted">
                           {m.customer?.business_name ?? "Customer"}
                           {m.serial_number ? ` · SN ${m.serial_number}` : ""}
+                          {m.installation_date ? ` · Installed ${m.installation_date}` : ""}
                         </p>
                       </div>
                       <StatusBadge status={m.operational_status} />
@@ -482,6 +506,14 @@ export function ProductDetailClient({
           setEditOpen(false);
           router.refresh();
         }}
+      />
+
+      <MachineExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        recordCount={installedMachines.length}
+        filters={{ productId: product.id }}
+        title={`Export ${product.sku} Installation Reports`}
       />
     </div>
   );

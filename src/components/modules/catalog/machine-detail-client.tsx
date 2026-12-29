@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
+  CheckCircle2,
+  ClipboardCheck,
+  Download,
   Edit3,
   FileText,
   Link2,
@@ -37,6 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { MachineFormDialog } from "./machines-client";
+import { MachineExportDialog } from "./machine-export-dialog";
 import { encodeCode39 } from "@/lib/barcode";
 import { formatDate } from "@/lib/utils";
 
@@ -115,6 +119,7 @@ interface Props {
   employees: EmployeeDirectoryItem[];
   canEdit: boolean;
   canCreateTicket: boolean;
+  canExport?: boolean;
   nowIso: string;
 }
 
@@ -126,11 +131,13 @@ export function MachineDetailClient({
   employees,
   canEdit,
   canCreateTicket,
+  canExport = false,
   nowIso,
 }: Props) {
   const router = useRouter();
   const [editOpen, setEditOpen] = React.useState(false);
   const [tagOpen, setTagOpen] = React.useState(false);
+  const [exportOpen, setExportOpen] = React.useState(false);
   const {
     machine,
     tickets,
@@ -140,6 +147,18 @@ export function MachineDetailClient({
     kbArticles,
     compatibleProducts,
   } = detail;
+
+  const installationTicket =
+    tickets.find((t) =>
+      ["installation", "commissioning"].includes(t.service_category_code)
+    ) ?? null;
+  const installationVisit = installationTicket
+    ? visits.find((v) => v.ticket_id === installationTicket.id) ?? null
+    : null;
+  const installationReport =
+    installationVisit && installationVisit.reports.length > 0
+      ? installationVisit.reports[0]
+      : null;
 
   const warranty = getWarrantyStatus(
     machine.warranty_end_date,
@@ -164,6 +183,16 @@ export function MachineDetailClient({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={machine.operational_status} />
+            {canExport ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setExportOpen(true)}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export Report
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
@@ -194,6 +223,115 @@ export function MachineDetailClient({
           </div>
         }
       />
+
+      <MachineExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        recordCount={1}
+        filters={{ machineId: machine.id }}
+        title={`Export ${machine.machine_code} Installation Report`}
+      />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ClipboardCheck className="h-4 w-4 text-brand-accent" />
+            Installation &amp; Commissioning Report
+          </CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            {installationVisit?.customer_confirmed ? (
+              <Badge tone="emerald">
+                <CheckCircle2 className="mr-1 h-3 w-3" />
+                Customer Signed Off
+              </Badge>
+            ) : installationVisit ? (
+              <StatusBadge status={installationVisit.visit_status} />
+            ) : (
+              <Badge tone="slate">
+                {machine.installation_date ? "Registered" : "Pending Install"}
+              </Badge>
+            )}
+            {installationVisit && installationReport ? (
+              <a
+                href={`/api/service/reports/${installationVisit.id}/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-border-default bg-surface px-2.5 text-xs font-medium text-brand-accent hover:bg-subtle"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Field PDF ({installationReport.report_number})
+              </a>
+            ) : null}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="rounded-md border border-border-default bg-canvas p-2.5">
+              <p className="text-text-muted">Installation Date</p>
+              <p className="mt-0.5 font-semibold text-text-primary">
+                {machine.installation_date || "Not recorded"}
+              </p>
+            </div>
+            <div className="rounded-md border border-border-default bg-canvas p-2.5">
+              <p className="text-text-muted">Commissioning Engineer</p>
+              <p className="mt-0.5 font-semibold text-text-primary">
+                {installationVisit?.lead_engineer?.full_name ??
+                  machine.installation_engineer?.full_name ??
+                  "Unassigned"}
+              </p>
+            </div>
+            <div className="rounded-md border border-border-default bg-canvas p-2.5">
+              <p className="text-text-muted">Installation Ticket</p>
+              {installationTicket ? (
+                <Link
+                  href={`/service/tickets?ticket=${installationTicket.id}`}
+                  className="mt-0.5 block font-mono font-semibold text-brand-accent hover:underline"
+                >
+                  {installationTicket.ticket_number}
+                </Link>
+              ) : (
+                <p className="mt-0.5 text-text-secondary">Direct registration</p>
+              )}
+            </div>
+            <div className="rounded-md border border-border-default bg-canvas p-2.5">
+              <p className="text-text-muted">Customer Sign-off / Files</p>
+              <p className="mt-0.5 font-semibold text-text-primary">
+                {installationVisit?.customer_acknowledged_by
+                  ? `${installationVisit.customer_acknowledged_by}${
+                      installationVisit.customer_rating
+                        ? ` (${installationVisit.customer_rating}/5)`
+                        : ""
+                    }`
+                  : `${attachments.length} uploaded file${attachments.length === 1 ? "" : "s"}`}
+              </p>
+            </div>
+          </div>
+          {installationVisit?.technical_findings ||
+          installationVisit?.work_performed ||
+          installationReport?.recommendations ? (
+            <div className="space-y-1 rounded-md border border-border-default bg-canvas p-3 text-text-secondary">
+              {installationVisit?.technical_findings ? (
+                <p>
+                  <strong className="text-text-primary">Findings:</strong>{" "}
+                  {installationVisit.technical_findings}
+                </p>
+              ) : null}
+              {installationVisit?.work_performed ? (
+                <p>
+                  <strong className="text-text-primary">Work Performed:</strong>{" "}
+                  {installationVisit.work_performed}
+                </p>
+              ) : null}
+              {installationReport?.recommendations ? (
+                <p>
+                  <strong className="text-text-primary">Recommendations:</strong>{" "}
+                  {installationReport.recommendations}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -493,6 +631,8 @@ export function MachineDetailClient({
             attachments={attachments}
             canUpload={canEdit}
             canDelete={canEdit}
+            title="Installation Reports, Photos & Machine Documents"
+            description="Upload signed commissioning reports (PDF), installation site photos, and warranty documents."
           />
         </div>
 

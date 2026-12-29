@@ -35,6 +35,7 @@ export default async function ProductDetailPage({
         can(auth, "catalog", "edit") ||
         can(auth, "service", "edit")
       }
+      canExport={can(auth, "catalog", "export") || can(auth, "service", "export")}
     />
   );
 }

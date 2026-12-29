@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
+  FileText,
   Plus,
   Printer,
   Search,
@@ -38,6 +40,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { addYearsMinusOneDay } from "@/lib/form-presets";
+import { MachineExportDialog } from "./machine-export-dialog";
 
 interface Props {
   machines: MachineListItem[];
@@ -51,8 +54,10 @@ interface Props {
   }>;
   employees: EmployeeDirectoryItem[];
   canCreate: boolean;
+  canExport?: boolean;
   initialCreateOpen?: boolean;
   initialCustomerId?: string;
+  initialProductId?: string;
   nowIso: string;
 }
 
@@ -63,14 +68,17 @@ export function MachinesClient({
   locations,
   employees,
   canCreate,
+  canExport = false,
   initialCreateOpen = false,
   initialCustomerId = "",
+  initialProductId = "",
   nowIso,
 }: Props) {
   const router = useRouter();
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [createOpen, setCreateOpen] = React.useState(initialCreateOpen);
+  const [exportOpen, setExportOpen] = React.useState(false);
   const now = React.useMemo(() => new Date(nowIso), [nowIso]);
 
   const filtered = React.useMemo(() => {
@@ -80,12 +88,15 @@ export function MachinesClient({
       }
       if (search.trim()) {
         const q = search.trim().toLowerCase();
+        const inst = m.installation_summary;
         const hit =
           m.machine_code.toLowerCase().includes(q) ||
           m.model_name.toLowerCase().includes(q) ||
           m.brand.toLowerCase().includes(q) ||
           (m.serial_number ?? "").toLowerCase().includes(q) ||
-          (m.customer?.business_name ?? "").toLowerCase().includes(q);
+          (m.customer?.business_name ?? "").toLowerCase().includes(q) ||
+          (inst?.installationTicketNumber ?? "").toLowerCase().includes(q) ||
+          (inst?.installationReportNumber ?? "").toLowerCase().includes(q);
         if (!hit) return false;
       }
       return true;
@@ -106,8 +117,8 @@ export function MachinesClient({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Machine Registry"
-        description="Installed printing machinery by customer, serial number, warranty period, and complete service history."
+        title="Machine Registry &amp; Installation Reports"
+        description="Installed printing machinery by customer, serial number, commissioning reports, warranty window, and custom exports."
         breadcrumbs={[
           { label: "Home", href: "/" },
           { label: "Machine Registry" },
@@ -120,6 +131,16 @@ export function MachinesClient({
             >
               Product Catalogue
             </Link>
+            {canExport ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setExportOpen(true)}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export Reports
+              </Button>
+            ) : null}
             {canCreate ? (
               <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
@@ -228,6 +249,7 @@ export function MachinesClient({
           <div className="space-y-3 md:hidden">
             {filtered.map((m) => {
               const w = getWarrantyStatus(m.warranty_end_date, now);
+              const inst = m.installation_summary;
               return (
                 <div
                   key={m.id}
@@ -264,6 +286,45 @@ export function MachinesClient({
                       </p>
                     ) : null}
                   </div>
+                  <div className="mt-2.5 rounded-md border border-border-default bg-canvas px-2.5 py-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-medium text-text-primary">
+                        {inst?.installationReportNumber
+                          ? `Report ${inst.installationReportNumber}`
+                          : inst?.installationTicketNumber
+                            ? `Ticket ${inst.installationTicketNumber}`
+                            : m.installation_date
+                              ? "Registered Installation"
+                              : "Pending Installation"}
+                      </span>
+                      {inst?.customerConfirmed ? (
+                        <Badge tone="emerald">Signed</Badge>
+                      ) : inst?.installationVisitStatus ? (
+                        <StatusBadge status={inst.installationVisitStatus} />
+                      ) : null}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-text-muted">
+                      <span>
+                        {m.installation_engineer?.full_name
+                          ? `Eng: ${m.installation_engineer.full_name}`
+                          : "Unassigned"}
+                        {inst?.attachmentsCount
+                          ? ` · ${inst.attachmentsCount} file${inst.attachmentsCount > 1 ? "s" : ""}`
+                          : ""}
+                      </span>
+                      {inst?.installationVisitId && inst?.installationReportId ? (
+                        <a
+                          href={`/api/service/reports/${inst.installationVisitId}/pdf`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-brand-accent hover:underline"
+                        >
+                          <FileText className="h-3 w-3" />
+                          PDF
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-2.5">
                     <span className="text-text-muted">
                       Installed: {m.installation_date || "—"}
@@ -295,7 +356,7 @@ export function MachinesClient({
                   <th className="px-4 py-3 font-medium">Machine ID / Serial</th>
                   <th className="px-4 py-3 font-medium">Model &amp; Brand</th>
                   <th className="px-4 py-3 font-medium">Customer &amp; Site</th>
-                  <th className="px-4 py-3 font-medium">Installed</th>
+                  <th className="px-4 py-3 font-medium">Installation Report</th>
                   <th className="px-4 py-3 font-medium">Warranty</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
@@ -303,6 +364,7 @@ export function MachinesClient({
               <tbody className="divide-y divide-border-default">
                 {filtered.map((m) => {
                   const w = getWarrantyStatus(m.warranty_end_date, now);
+                  const inst = m.installation_summary;
                   return (
                     <tr key={m.id} className="hover:bg-subtle/40">
                       <td className="px-4 py-3">
@@ -336,12 +398,43 @@ export function MachinesClient({
                         ) : null}
                       </td>
                       <td className="px-4 py-3 text-text-secondary">
-                        <p>{m.installation_date || "—"}</p>
-                        {m.installation_engineer ? (
-                          <p className="text-[11px] text-text-muted">
-                            By {m.installation_engineer.full_name}
-                          </p>
-                        ) : null}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-text-primary">
+                            {m.installation_date || "Pending"}
+                          </span>
+                          {inst?.customerConfirmed ? (
+                            <Badge tone="emerald">Signed</Badge>
+                          ) : null}
+                          {inst?.installationVisitId && inst?.installationReportId ? (
+                            <a
+                              href={`/api/service/reports/${inst.installationVisitId}/pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded border border-border-default bg-canvas px-1.5 py-0.5 text-[11px] font-medium text-brand-accent hover:bg-subtle"
+                            >
+                              <FileText className="h-3 w-3" />
+                              {inst.installationReportNumber || "PDF"}
+                            </a>
+                          ) : inst?.installationTicketNumber ? (
+                            <Link
+                              href={`/service/tickets?ticket=${inst.installationTicketId}`}
+                              className="font-mono text-[11px] text-brand-accent hover:underline"
+                            >
+                              {inst.installationTicketNumber}
+                            </Link>
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-text-muted">
+                          {m.installation_engineer
+                            ? `By ${m.installation_engineer.full_name}`
+                            : "Unassigned"}
+                          {inst?.attachmentsCount
+                            ? ` · ${inst.attachmentsCount} file${inst.attachmentsCount > 1 ? "s" : ""}`
+                            : ""}
+                          {inst?.totalTickets
+                            ? ` · ${inst.totalTickets} ticket${inst.totalTickets > 1 ? "s" : ""}`
+                            : ""}
+                        </p>
                       </td>
                       <td className="px-4 py-3">
                         {w.status === "active" ? (
@@ -382,6 +475,18 @@ export function MachinesClient({
           setCreateOpen(false);
           router.push(`/machines/${id}`);
           router.refresh();
+        }}
+      />
+
+      <MachineExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        recordCount={filtered.length}
+        filters={{
+          q: search,
+          status: statusFilter,
+          customerId: initialCustomerId || undefined,
+          productId: initialProductId || undefined,
         }}
       />
     </div>

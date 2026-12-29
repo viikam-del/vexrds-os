@@ -517,6 +517,7 @@ export interface ServiceVisitRow {
   technical_findings: string | null;
   engineer_notes: string | null;
   customer_feedback: string | null;
+  customer_rating?: number | null;
   customer_confirmed: boolean;
   customer_acknowledged_by: string | null;
   customer_acknowledged_at: string | null;
