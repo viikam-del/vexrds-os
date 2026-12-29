@@ -51,7 +51,11 @@ import {
   DEAL_NEXT_ACTION_CHIPS,
   PRINT_INTEREST_CHIPS,
 } from "@/lib/form-presets";
-import { formatDate, formatDateTime, formatNumber } from "@/lib/utils";
+import {
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+} from "@/lib/utils";
 
 interface Props {
   currentEmployeeId: string;
@@ -197,6 +201,7 @@ export function LeadsClient({
             <option value="contacted">Contacted</option>
             <option value="qualified">Qualified</option>
             <option value="converted">Converted</option>
+            <option value="archived">Archived</option>
           </Select>
         </div>
 
@@ -280,7 +285,7 @@ export function LeadsClient({
                     </span>
                     <span className="shrink-0 font-mono font-semibold text-text-primary">
                       {lead.estimated_value
-                        ? `${currency} ${formatNumber(lead.estimated_value)}`
+                        ? formatCurrency(lead.estimated_value, currency)
                         : "—"}
                     </span>
                   </div>
@@ -417,7 +422,7 @@ export function LeadsClient({
                         </td>
                         <td className="px-4 py-3 text-right font-mono text-xs text-text-primary">
                           {lead.estimated_value
-                            ? `${currency} ${formatNumber(lead.estimated_value)}`
+                            ? formatCurrency(lead.estimated_value, currency)
                             : "—"}
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -522,7 +527,6 @@ export function LeadsClient({
           onConverted={(oppId) => {
             setConvertTarget(null);
             router.push(`/crm/pipeline?opp=${oppId}`);
-            router.refresh();
           }}
         />
       ) : null}
@@ -534,6 +538,7 @@ export function LeadsClient({
           onSaved={async (saved) => {
             const leadRef = scheduleLead;
             setScheduleLead(null);
+            if (!leadRef) return;
             if (saved) {
               await logInteractionAction({
                 leadId: leadRef.id,
@@ -542,7 +547,7 @@ export function LeadsClient({
                   saved.categoryCode === "product_demo" ? "demo" : "meeting",
                 summary: `Scheduled "${saved.title}" (${new Date(
                   saved.startAt
-                ).toLocaleString([], {
+                ).toLocaleString("en-IN", {
                   dateStyle: "medium",
                   timeStyle: "short",
                 })})`,
@@ -556,7 +561,7 @@ export function LeadsClient({
                     : saved.title,
               });
             }
-            router.refresh();
+            React.startTransition(() => router.refresh());
           }}
           currentEmployeeId={currentEmployeeId}
           categories={eventCategories}
@@ -1181,7 +1186,7 @@ function LeadDetailDialog({
           </h3>
           <form onSubmit={handleAddFollowUp} className="flex flex-wrap gap-2">
             <Input
-              className="flex-1"
+              className="min-w-0 flex-1"
               value={followTitle}
               onChange={(e) => setFollowTitle(e.target.value)}
               placeholder="Follow-up action..."
@@ -1192,7 +1197,12 @@ function LeadDetailDialog({
               value={followDue}
               onChange={(e) => setFollowDue(e.target.value)}
             />
-            <Button type="submit" size="sm" variant="secondary">
+            <Button
+              type="submit"
+              size="sm"
+              variant="secondary"
+              className="shrink-0 whitespace-nowrap"
+            >
               Add Follow-up
             </Button>
           </form>

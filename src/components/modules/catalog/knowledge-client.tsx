@@ -169,8 +169,9 @@ export function KnowledgeClient({
           <Select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by product category"
           >
-            <option value="all">All Product Categories</option>
+            <option value="all">All Categories</option>
             {categories.map((c) => (
               <option key={c.code} value={c.code}>
                 {c.label}

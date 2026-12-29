@@ -39,7 +39,8 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { addYearsMinusOneDay } from "@/lib/form-presets";
-import { formatNumber } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
+import { useSyncedState } from "@/lib/use-synced-state";
 
 interface MachineOption {
   id: string;
@@ -72,6 +73,8 @@ export function AmcClient({
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
+  const [contractRows, setContractRows] = useSyncedState(contracts);
+
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -81,11 +84,11 @@ export function AmcClient({
 
   const enriched = React.useMemo(
     () =>
-      contracts.map((c) => ({
+      contractRows.map((c) => ({
         ...c,
         computedStatus: deriveAmcDisplayStatus(c.end_date, c.status, todayIso),
       })),
-    [contracts, todayIso]
+    [contractRows, todayIso]
   );
 
   const filtered = React.useMemo(() => {
@@ -190,7 +193,7 @@ export function AmcClient({
           <CardContent className="p-3.5">
             <p className="text-[11px] text-text-muted">Recurring AMC Value</p>
             <p className="mt-1 font-mono text-xl font-semibold text-text-primary">
-              {currency} {formatNumber(totalValue)}
+              {formatCurrency(totalValue, currency)}
             </p>
           </CardContent>
         </Card>
@@ -297,7 +300,7 @@ export function AmcClient({
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-2.5">
                     <div>
                       <p className="font-mono font-semibold text-text-primary">
-                        {currency} {formatNumber(c.annual_value)}/yr ·{" "}
+                        {formatCurrency(c.annual_value, currency)}/yr ·{" "}
                         {c.visits_used}/{c.visits_included} PMs
                       </p>
                       <p
@@ -423,7 +426,7 @@ export function AmcClient({
                       </td>
                       <td className="px-4 py-3 text-xs">
                         <p className="font-mono text-text-primary">
-                          {currency} {formatNumber(c.annual_value)}/yr
+                          {formatCurrency(c.annual_value, currency)}/yr
                         </p>
                         <p className="text-text-muted">
                           {c.visits_used}/{c.visits_included} PM visits · SLA{" "}
@@ -513,9 +516,18 @@ export function AmcClient({
         customers={customers}
         machines={machines}
         todayIso={todayIso}
-        onSaved={() => {
+        onSaved={(optimisticContract) => {
           setCreateOpen(false);
-          router.refresh();
+          if (optimisticContract) {
+            setContractRows((prev) => [optimisticContract, ...prev]);
+          }
+          toast({
+            tone: "success",
+            title: optimisticContract
+              ? `Created ${optimisticContract.contract_number}`
+              : "AMC Contract created",
+          });
+          React.startTransition(() => router.refresh());
         }}
       />
     </div>
@@ -537,7 +549,7 @@ function CreateAmcDialog({
   customers: CustomerListItem[];
   machines: MachineOption[];
   todayIso: string;
-  onSaved: () => void;
+  onSaved: (optimisticContract?: AmcContractView) => void;
 }) {
   const defaultEnd = React.useMemo(() => {
     const d = new Date(todayIso);
@@ -566,13 +578,14 @@ function CreateAmcDialog({
     e.preventDefault();
     setSaving(true);
     setError(null);
+    const freqDays = Number(pmFrequencyDays || 90);
     const res = await createAmcContractAction({
       customerId,
       machineId,
       contractType,
       startDate,
       endDate,
-      pmFrequencyDays: Number(pmFrequencyDays || 90),
+      pmFrequencyDays: freqDays,
       visitsIncluded: Number(visitsIncluded || 4),
       slaResponseHours: Number(slaHours || 24),
       annualValue: Number(annualValue || 0),
@@ -583,7 +596,52 @@ function CreateAmcDialog({
       setError(res.error);
       return;
     }
-    onSaved();
+    const cust = customers.find((c) => c.id === customerId) ?? null;
+    const mac = machines.find((m) => m.id === machineId) ?? null;
+    const nextPm = new Date(startDate);
+    nextPm.setDate(nextPm.getDate() + freqDays);
+    const nowIsoStr = new Date().toISOString();
+    const optimistic: AmcContractView = {
+      id: res.data.id,
+      company_id: "",
+      contract_number: res.data.contractNumber,
+      customer_id: customerId,
+      machine_id: machineId,
+      contract_type: contractType,
+      start_date: startDate,
+      end_date: endDate,
+      pm_frequency_days: freqDays,
+      visits_included: Number(visitsIncluded || 4),
+      visits_used: 0,
+      sla_response_hours: Number(slaHours || 24),
+      annual_value: Number(annualValue || 0),
+      status: "active",
+      next_pm_due_date: Number.isNaN(nextPm.getTime())
+        ? null
+        : nextPm.toISOString().slice(0, 10),
+      notes: notes || null,
+      renewal_opportunity_id: null,
+      created_at: nowIsoStr,
+      updated_at: nowIsoStr,
+      deleted_at: null,
+      customer: cust
+        ? {
+            id: cust.id,
+            business_name: cust.business_name,
+            customer_code: cust.customer_code,
+          }
+        : null,
+      machine: mac
+        ? {
+            id: mac.id,
+            machine_code: mac.machine_code,
+            model_name: mac.model_name,
+            serial_number: mac.serial_number,
+            customer_location_id: null,
+          }
+        : null,
+    };
+    onSaved(optimistic);
   }
 
   return (

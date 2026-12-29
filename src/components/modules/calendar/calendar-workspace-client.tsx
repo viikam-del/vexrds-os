@@ -40,6 +40,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { formatDateTime, formatTime, getDateKeyInTimeZone } from "@/lib/utils";
 import { EventModal } from "./event-modal";
 
 type ViewMode = "day" | "week" | "month" | "agenda";
@@ -59,6 +60,7 @@ const CATEGORY_BORDER_COLORS: Record<string, string> = {
 interface Props {
   currentEmployeeId: string;
   timeZone: string;
+  initialNowIso?: string;
   events: CalendarEventView[];
   overlayItems?: CalendarOverlayItem[];
   pendingInvites: CalendarEventView[];
@@ -82,26 +84,28 @@ interface Props {
   initialEventId?: string;
 }
 
-function sameLocalDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+function sameTzDay(a: Date | string, b: Date | string, timeZone: string): boolean {
+  return getDateKeyInTimeZone(a, timeZone) === getDateKeyInTimeZone(b, timeZone);
 }
 
-function startOfWeek(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
+function dateFromDayKey(dayKey: string): Date {
+  const [y, m, d] = dayKey.split("-").map(Number);
+  return new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1, 12, 0, 0));
+}
+
+function startOfWeek(date: Date, timeZone: string): Date {
+  const baseKey = getDateKeyInTimeZone(date, timeZone);
+  const d = dateFromDayKey(baseKey || "2026-01-01");
+  const day = d.getUTCDay();
   const diff = day === 0 ? -6 : 1 - day; // Monday start
-  d.setDate(d.getDate() + diff);
-  d.setHours(0, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() + diff);
   return d;
 }
 
 export function CalendarWorkspaceClient({
   currentEmployeeId,
   timeZone,
+  initialNowIso,
   events,
   overlayItems = [],
   pendingInvites,
@@ -132,8 +136,12 @@ export function CalendarWorkspaceClient({
   const [showEvents, setShowEvents] = React.useState(true);
   const [showTasks, setShowTasks] = React.useState(true);
   const [showFollowUps, setShowFollowUps] = React.useState(true);
-  const [anchorDate, setAnchorDate] = React.useState(() => new Date());
-  const [renderNowMs] = React.useState(() => Date.now());
+  const [anchorDate, setAnchorDate] = React.useState(() =>
+    dateFromDayKey(getDateKeyInTimeZone(initialNowIso ?? new Date(), timeZone))
+  );
+  const [renderNowMs] = React.useState(() =>
+    initialNowIso ? new Date(initialNowIso).getTime() : 0
+  );
 
   const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
   const [unavailOpen, setUnavailOpen] = React.useState(false);
@@ -240,10 +248,10 @@ export function CalendarWorkspaceClient({
 
   function stepAnchor(direction: -1 | 1) {
     const next = new Date(anchorDate);
-    if (viewMode === "day") next.setDate(next.getDate() + direction);
-    else if (viewMode === "week") next.setDate(next.getDate() + direction * 7);
-    else if (viewMode === "month") next.setMonth(next.getMonth() + direction);
-    else next.setDate(next.getDate() + direction * 14);
+    if (viewMode === "day") next.setUTCDate(next.getUTCDate() + direction);
+    else if (viewMode === "week") next.setUTCDate(next.getUTCDate() + direction * 7);
+    else if (viewMode === "month") next.setUTCMonth(next.getUTCMonth() + direction);
+    else next.setUTCDate(next.getUTCDate() + direction * 14);
     setAnchorDate(next);
   }
 
@@ -303,23 +311,25 @@ export function CalendarWorkspaceClient({
   }
 
   const weekDays = React.useMemo(() => {
-    const start = startOfWeek(anchorDate);
+    const start = startOfWeek(anchorDate, timeZone);
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(start);
-      d.setDate(d.getDate() + i);
+      d.setUTCDate(d.getUTCDate() + i);
       return d;
     });
-  }, [anchorDate]);
+  }, [anchorDate, timeZone]);
 
   const monthDays = React.useMemo(() => {
-    const first = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
-    const gridStart = startOfWeek(first);
+    const anchorKey = getDateKeyInTimeZone(anchorDate, timeZone);
+    const [y, m] = anchorKey.split("-").map(Number);
+    const first = new Date(Date.UTC(y || 2026, (m || 1) - 1, 1, 12, 0, 0));
+    const gridStart = startOfWeek(first, timeZone);
     return Array.from({ length: 35 }, (_, i) => {
       const d = new Date(gridStart);
-      d.setDate(d.getDate() + i);
+      d.setUTCDate(d.getUTCDate() + i);
       return d;
     });
-  }, [anchorDate]);
+  }, [anchorDate, timeZone]);
 
   function renderEventPill(ev: CalendarEventView) {
     const cat = categoryMeta.get(ev.category_code);
@@ -331,16 +341,13 @@ export function CalendarWorkspaceClient({
         key={ev.id}
         type="button"
         onClick={() => setSelectedEvent(ev)}
-        className={`w-full rounded-md border border-border-default border-l-4 px-2.5 py-1.5 text-left text-xs transition-opacity hover:opacity-90 cursor-pointer ${colorClass} ${
+        className={`w-full overflow-hidden rounded-md border border-border-default border-l-4 px-2 py-1.5 text-left text-xs transition-opacity hover:opacity-90 cursor-pointer ${colorClass} ${
           ev.status === "cancelled" ? "opacity-50 line-through" : ""
         }`}
       >
         <p className="truncate font-semibold">{ev.title}</p>
         <p className="mt-0.5 truncate text-[11px] opacity-80">
-          {new Date(ev.start_at).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
+          {formatTime(ev.start_at, timeZone)}
           {" · "}
           {ev.primary_employee?.full_name ?? "Team"}
         </p>
@@ -360,30 +367,34 @@ export function CalendarWorkspaceClient({
         ? "border-l-violet-600 bg-violet-50/70 text-violet-950 dark:bg-violet-950/45 dark:text-violet-200"
         : "border-l-amber-600 bg-amber-50/70 text-amber-950 dark:bg-amber-950/45 dark:text-amber-200";
 
+    const done = item.isCompleted || item.isCancelled;
+
     return (
       <button
         key={`${item.kind}-${item.id}`}
         type="button"
         onClick={() => setSelectedOverlayItem(item)}
-        className={`w-full rounded-md border border-dashed border-border-default border-l-4 px-2.5 py-1.5 text-left text-xs transition-opacity hover:opacity-90 cursor-pointer ${styleClass} ${
-          item.isCompleted || item.isCancelled ? "opacity-60 line-through" : ""
+        className={`w-full overflow-hidden rounded-md border border-dashed border-border-default border-l-4 px-2 py-1.5 text-left text-xs transition-opacity hover:opacity-90 cursor-pointer ${styleClass} ${
+          done ? "opacity-60" : ""
         }`}
       >
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="truncate font-semibold">{item.title}</span>
-          <span className="shrink-0 rounded bg-surface/80 px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+        <p className={`truncate font-semibold ${done ? "line-through" : ""}`}>
+          {item.title}
+        </p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] opacity-85">
+          <span className="rounded bg-surface/80 px-1 py-0.2 font-medium uppercase tracking-wide">
             {item.kind === "task" ? "Task" : "Follow-up"}
           </span>
+          {item.isCompleted ? (
+            <span className="rounded bg-emerald-100 px-1 py-0.2 font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+              Done
+            </span>
+          ) : null}
+          <span className="truncate">
+            {overdue ? "Overdue · " : ""}
+            {formatTime(item.dueAt, timeZone)}
+          </span>
         </div>
-        <p className="mt-0.5 truncate text-[11px] opacity-80">
-          {overdue ? "Overdue · " : "Due "}
-          {new Date(item.dueAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
-          {" · "}
-          {item.ownerName}
-        </p>
       </button>
     );
   }
@@ -534,7 +545,11 @@ export function CalendarWorkspaceClient({
             </Button>
             <button
               type="button"
-              onClick={() => setAnchorDate(new Date())}
+              onClick={() =>
+                setAnchorDate(
+                  dateFromDayKey(getDateKeyInTimeZone(new Date(), timeZone))
+                )
+              }
               className="min-h-10 px-2.5 text-xs font-medium text-text-primary hover:underline cursor-pointer sm:min-h-7 sm:px-2"
             >
               Today
@@ -666,7 +681,7 @@ export function CalendarWorkspaceClient({
       {/* View Content */}
       {viewMode === "day" ? (
         <div className="space-y-3">
-          {sameLocalDay(anchorDate, new Date(renderNowMs)) &&
+          {sameTzDay(anchorDate, new Date(renderNowMs), timeZone) &&
           overdueOverlayItems.length > 0 ? (
             <div className="rounded-lg border border-red-200 bg-red-50/60 p-3.5 dark:border-red-900/60 dark:bg-red-950/25">
               <p className="mb-2 text-xs font-semibold text-red-900 dark:text-red-200">
@@ -680,30 +695,60 @@ export function CalendarWorkspaceClient({
 
           <div className="rounded-lg border border-border-default bg-surface p-4">
             <h2 className="mb-3 text-sm font-semibold text-text-primary">
-              {anchorDate.toLocaleDateString([], {
+              {anchorDate.toLocaleDateString("en-IN", {
                 weekday: "long",
                 month: "long",
                 day: "numeric",
                 year: "numeric",
+                timeZone,
               })}
             </h2>
             <div className="space-y-2">
               {(() => {
+                const anchorKey = getDateKeyInTimeZone(anchorDate, timeZone);
+                const dayLeaves = visibleUnavailability.filter((u) => {
+                  const sKey = getDateKeyInTimeZone(u.start_at, timeZone);
+                  const eKey = getDateKeyInTimeZone(u.end_at, timeZone);
+                  return sKey <= anchorKey && eKey >= anchorKey;
+                });
                 const dayEvents = filteredEvents.filter((ev) =>
-                  sameLocalDay(new Date(ev.start_at), anchorDate)
+                  sameTzDay(ev.start_at, anchorDate, timeZone)
                 );
                 const dayOverlay = filteredOverlayItems.filter((item) =>
-                  sameLocalDay(new Date(item.dueAt), anchorDate)
+                  sameTzDay(item.dueAt, anchorDate, timeZone)
                 );
-                if (dayEvents.length === 0 && dayOverlay.length === 0) {
+                if (
+                  dayLeaves.length === 0 &&
+                  dayEvents.length === 0 &&
+                  dayOverlay.length === 0
+                ) {
                   return (
                     <p className="py-10 text-center text-xs text-text-muted">
-                      No events, tasks, or follow-ups scheduled for this day.
+                      No events, tasks, leave windows, or follow-ups scheduled for this day.
                     </p>
                   );
                 }
                 return (
                   <>
+                    {dayLeaves.map((lv) => (
+                      <div
+                        key={lv.id}
+                        className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200"
+                      >
+                        <span className="font-semibold capitalize">
+                          {lv.employee?.full_name ?? "Staff"} · {lv.type}
+                        </span>
+                        <span className="ml-2 text-amber-800 dark:text-amber-300">
+                          {formatTime(lv.start_at, timeZone)} –{" "}
+                          {formatTime(lv.end_at, timeZone)}
+                        </span>
+                        {lv.reason ? (
+                          <span className="ml-2 text-amber-900/90 dark:text-amber-200">
+                            · {lv.reason}
+                          </span>
+                        ) : null}
+                      </div>
+                    ))}
                     {dayEvents.map((ev) => renderEventPill(ev))}
                     {dayOverlay.map((item) => renderOverlayPill(item))}
                   </>
@@ -717,33 +762,33 @@ export function CalendarWorkspaceClient({
       {viewMode === "week" ? (
         <div className="grid gap-3 md:grid-cols-7">
           {weekDays.map((day) => {
-            const isToday = sameLocalDay(day, new Date(renderNowMs));
+            const dayKey = getDateKeyInTimeZone(day, timeZone);
+            const isToday = sameTzDay(day, new Date(renderNowMs), timeZone);
             const dayEvents = filteredEvents.filter((ev) =>
-              sameLocalDay(new Date(ev.start_at), day)
+              sameTzDay(ev.start_at, day, timeZone)
             );
             const dayOverlay = filteredOverlayItems.filter((item) =>
-              sameLocalDay(new Date(item.dueAt), day)
+              sameTzDay(item.dueAt, day, timeZone)
             );
             const dayLeaves = visibleUnavailability.filter((u) => {
-              const s = new Date(u.start_at);
-              const e = new Date(u.end_at);
-              const dayStart = new Date(day);
-              dayStart.setHours(0, 0, 0, 0);
-              const dayEnd = new Date(day);
-              dayEnd.setHours(23, 59, 59, 999);
-              return s <= dayEnd && e >= dayStart;
+              const sKey = getDateKeyInTimeZone(u.start_at, timeZone);
+              const eKey = getDateKeyInTimeZone(u.end_at, timeZone);
+              return sKey <= dayKey && eKey >= dayKey;
             });
 
             return (
               <div
-                key={day.toISOString()}
-                className={`flex min-h-[120px] flex-col rounded-lg border bg-surface p-2.5 md:min-h-[220px] ${
+                key={dayKey}
+                className={`flex min-h-[120px] min-w-0 flex-col rounded-lg border bg-surface p-2.5 md:min-h-[220px] ${
                   isToday ? "border-brand-accent ring-1 ring-brand-accent/20" : "border-border-default"
                 }`}
               >
                 <div className="mb-2 flex items-center justify-between border-b border-border-default pb-1.5">
                   <span className="text-xs font-medium text-text-secondary">
-                    {day.toLocaleDateString([], { weekday: "short" })}
+                    {day.toLocaleDateString("en-IN", {
+                      weekday: "short",
+                      timeZone,
+                    })}
                   </span>
                   <span
                     className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
@@ -752,16 +797,23 @@ export function CalendarWorkspaceClient({
                         : "text-text-primary"
                     }`}
                   >
-                    {day.getDate()}
+                    {Number(dayKey.slice(8, 10))}
                   </span>
                 </div>
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   {dayLeaves.map((lv) => (
                     <div
                       key={lv.id}
                       className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300"
                     >
-                      {lv.employee?.full_name}: {lv.type}
+                      <p className="truncate font-medium capitalize">
+                        {lv.employee?.full_name}: {lv.type}
+                      </p>
+                      {lv.reason ? (
+                        <p className="truncate text-[10px] opacity-85">
+                          {lv.reason}
+                        </p>
+                      ) : null}
                     </div>
                   ))}
                   {dayEvents.map((ev) => renderEventPill(ev))}
@@ -777,9 +829,10 @@ export function CalendarWorkspaceClient({
         <div className="rounded-lg border border-border-default bg-surface p-3">
           <div className="mb-3 flex items-center justify-between gap-2">
             <span className="text-sm font-semibold text-text-primary">
-              {anchorDate.toLocaleDateString([], {
+              {anchorDate.toLocaleDateString("en-IN", {
                 month: "long",
                 year: "numeric",
+                timeZone,
               })}
             </span>
             <span className="text-[11px] text-text-muted md:hidden">
@@ -797,12 +850,14 @@ export function CalendarWorkspaceClient({
               </div>
               <div className="grid grid-cols-7 gap-1">
                 {monthDays.map((day) => {
-                  const inMonth = day.getMonth() === anchorDate.getMonth();
+                  const dayKey = getDateKeyInTimeZone(day, timeZone);
+                  const anchorMonth = getDateKeyInTimeZone(anchorDate, timeZone).slice(0, 7);
+                  const inMonth = dayKey.slice(0, 7) === anchorMonth;
                   const dayEvents = filteredEvents.filter((ev) =>
-                    sameLocalDay(new Date(ev.start_at), day)
+                    sameTzDay(ev.start_at, day, timeZone)
                   );
                   const dayOverlay = filteredOverlayItems.filter((item) =>
-                    sameLocalDay(new Date(item.dueAt), day)
+                    sameTzDay(item.dueAt, day, timeZone)
                   );
                   const combined = [
                     ...dayEvents.map((ev) => ({
@@ -823,7 +878,7 @@ export function CalendarWorkspaceClient({
 
                   return (
                     <div
-                      key={day.toISOString()}
+                      key={dayKey}
                       className={`min-h-[96px] rounded border p-1.5 ${
                         inMonth
                           ? "border-border-default bg-surface"
@@ -831,7 +886,7 @@ export function CalendarWorkspaceClient({
                       }`}
                     >
                       <div className="mb-1 text-right text-[11px] font-medium text-text-secondary">
-                        {day.getDate()}
+                        {Number(dayKey.slice(8, 10))}
                       </div>
                       <div className="space-y-1">
                         {combined.slice(0, 3).map((entry) => (
@@ -886,17 +941,49 @@ export function CalendarWorkspaceClient({
                 kind: "overlay" as const,
                 item,
               })),
+              ...visibleUnavailability.map((lv) => ({
+                sortMs: new Date(lv.start_at).getTime(),
+                kind: "leave" as const,
+                lv,
+              })),
             ].sort((a, b) => a.sortMs - b.sortMs);
 
             if (entries.length === 0) {
               return (
                 <p className="py-12 text-center text-xs text-text-muted">
-                  No scheduled events, tasks, or follow-ups match your filters.
+                  No scheduled events, tasks, leave windows, or follow-ups match your filters.
                 </p>
               );
             }
 
             return entries.map((entry) => {
+              if (entry.kind === "leave") {
+                const lv = entry.lv;
+                return (
+                  <div
+                    key={`lv-${lv.id}`}
+                    className="flex flex-col gap-1.5 bg-amber-50/40 px-4 py-3.5 text-left dark:bg-amber-950/20 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-text-primary">
+                          {lv.employee?.full_name ?? "Employee"}
+                        </span>
+                        <Badge tone="amber" className="capitalize">
+                          {lv.type}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {formatDateTime(lv.start_at, timeZone)} –{" "}
+                        {formatTime(lv.end_at, timeZone)}
+                        {lv.reason ? ` · ${lv.reason}` : ""}
+                      </p>
+                    </div>
+                    <div className="text-xs text-text-muted">Unavailability</div>
+                  </div>
+                );
+              }
+
               if (entry.kind === "event") {
                 const ev = entry.ev;
                 const cat = categoryMeta.get(ev.category_code);
@@ -918,11 +1005,7 @@ export function CalendarWorkspaceClient({
                         <StatusBadge status={ev.status} />
                       </div>
                       <p className="mt-1 text-xs text-text-secondary">
-                        {new Date(ev.start_at).toLocaleString([], {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                          timeZone,
-                        })}
+                        {formatDateTime(ev.start_at, timeZone)}
                         {" · "}Primary: {ev.primary_employee?.full_name}
                         {ev.customer
                           ? ` · Customer: ${ev.customer.business_name}`
@@ -968,19 +1051,14 @@ export function CalendarWorkspaceClient({
                       {isOverdue ? <Badge tone="rose">Overdue</Badge> : null}
                     </div>
                     <p className="mt-1 text-xs text-text-secondary">
-                      Due{" "}
-                      {new Date(item.dueAt).toLocaleString([], {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                        timeZone,
-                      })}
+                      Due {formatDateTime(item.dueAt, timeZone)}
                       {" · "}Owner: {item.ownerName}
                       {item.customerName
                         ? ` · Customer: ${item.customerName}`
                         : ""}
                     </p>
                   </div>
-                  <div className="text-xs text-text-muted">
+                  <div className="text-xs capitalize text-text-muted">
                     {item.contextLabel}
                   </div>
                 </button>
@@ -996,7 +1074,7 @@ export function CalendarWorkspaceClient({
         onClose={() => setCreateOpen(false)}
         onSaved={() => {
           setCreateOpen(false);
-          router.refresh();
+          React.startTransition(() => router.refresh());
         }}
         currentEmployeeId={currentEmployeeId}
         categories={categories}
@@ -1004,6 +1082,8 @@ export function CalendarWorkspaceClient({
         customers={customers}
         canOverrideConflict={canOverrideConflict}
         defaultCustomerId={defaultCustomerId}
+        existingEvents={events}
+        existingUnavailabilities={unavailabilities}
       />
 
       {editEvent ? (
@@ -1013,7 +1093,7 @@ export function CalendarWorkspaceClient({
           onSaved={() => {
             setEditEvent(null);
             setSelectedEvent(null);
-            router.refresh();
+            React.startTransition(() => router.refresh());
           }}
           currentEmployeeId={currentEmployeeId}
           categories={categories}
@@ -1021,6 +1101,8 @@ export function CalendarWorkspaceClient({
           customers={customers}
           canOverrideConflict={canOverrideConflict}
           existingEvent={editEvent}
+          existingEvents={events}
+          existingUnavailabilities={unavailabilities}
         />
       ) : null}
 
@@ -1051,14 +1133,8 @@ export function CalendarWorkspaceClient({
               <div className="flex items-center gap-2 text-text-primary">
                 <Clock className="h-3.5 w-3.5 text-text-muted" />
                 <span>
-                  {new Date(selectedEvent.start_at).toLocaleString([], {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}{" "}
-                  –{" "}
-                  {new Date(selectedEvent.end_at).toLocaleTimeString([], {
-                    timeStyle: "short",
-                  })}
+                  {formatDateTime(selectedEvent.start_at, timeZone)} –{" "}
+                  {formatTime(selectedEvent.end_at, timeZone)}
                 </span>
               </div>
               {selectedEvent.location_text ? (

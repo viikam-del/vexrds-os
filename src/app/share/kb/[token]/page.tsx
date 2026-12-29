@@ -11,6 +11,7 @@ import {
 import { createAdminSupabaseClient } from "@/core/db/server";
 import type { KbMediaLink } from "@/core/db/types";
 import { classifyMediaMime, formatFileBytes } from "@/lib/attachment-upload";
+import { MarkdownContent } from "@/components/shared/markdown-content";
 
 interface SharedKbAttachment {
   id: string;
@@ -327,9 +328,7 @@ export default async function SharedKbDocumentPage({
             <h2 className="text-sm font-semibold text-text-primary">
               Specifications &amp; Notes
             </h2>
-            <div className="whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
-              {doc.contentMarkdown}
-            </div>
+            <MarkdownContent content={doc.contentMarkdown} />
           </section>
         ) : null}
       </div>

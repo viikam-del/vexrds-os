@@ -5,7 +5,7 @@ import { listEmployees, listSystemConfigs } from "@/modules/admin/service";
 import { getCrmDashboardData, listFollowUps } from "@/modules/crm/service";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { CrmDashboardClient } from "@/components/modules/crm/crm-dashboard-client";
 
 export default async function CrmDashboardPage({
@@ -43,13 +43,17 @@ export default async function CrmDashboardPage({
         breadcrumbs={[{ label: "Home", href: "/" }, { label: "Sales CRM" }]}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link href="/crm/leads">
-              <Button variant="secondary" size="sm">
-                Leads Directory
-              </Button>
+            <Link
+              href="/crm/leads"
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
+              Leads Directory
             </Link>
-            <Link href="/crm/pipeline">
-              <Button size="sm">Open Pipeline</Button>
+            <Link
+              href="/crm/pipeline"
+              className={buttonVariants({ size: "sm" })}
+            >
+              Open Pipeline
             </Link>
           </div>
         }

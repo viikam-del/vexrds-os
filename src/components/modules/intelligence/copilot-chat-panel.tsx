@@ -15,6 +15,7 @@ import { askAssistantAction } from "@/modules/intelligence/actions";
 import type { GroundedCitation } from "@/modules/intelligence/assistant";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MarkdownContent } from "@/components/shared/markdown-content";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 
@@ -295,9 +296,10 @@ export function CopilotChatPanel({
                       {msg.fallbackReason}
                     </p>
                   ) : null}
-                  <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-text-secondary">
-                    {msg.text}
-                  </p>
+                  <MarkdownContent
+                    content={msg.text}
+                    className="text-[13px] leading-relaxed"
+                  />
 
                   {msg.citations && msg.citations.length > 0 ? (
                     <div className="mt-3 space-y-1.5 border-t border-border-default pt-2.5">

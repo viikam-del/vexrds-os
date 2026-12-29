@@ -20,6 +20,7 @@ import type { CustomerListItem } from "@/modules/customers/service";
 import {
   createFollowUpAction,
   setFollowUpStatusAction,
+  snoozeFollowUpAction,
 } from "@/modules/crm/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,9 +42,11 @@ import {
   getRelativeDatePreset,
 } from "@/lib/form-presets";
 import { formatDateTime } from "@/lib/utils";
+import { useSyncedState } from "@/lib/use-synced-state";
 
 interface Props {
   currentEmployeeId: string;
+  nowIso?: string;
   followUps: FollowUpView[];
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
@@ -56,6 +59,7 @@ interface Props {
 
 export function FollowUpsClient({
   currentEmployeeId,
+  nowIso,
   followUps,
   employees,
   customers,
@@ -67,23 +71,18 @@ export function FollowUpsClient({
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
-  const [nowMs] = React.useState(() => Date.now());
+  const [nowMs] = React.useState(() =>
+    nowIso ? new Date(nowIso).getTime() : 0
+  );
+  const [rows, setRows] = useSyncedState(followUps);
+
   const [filter, setFilter] = React.useState<"pending" | "overdue" | "completed" | "all">("pending");
   const [ownerFilter, setOwnerFilter] = React.useState("all");
   const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
-  const [optimisticFollowUps, addOptimisticFollowUp] = React.useOptimistic(
-    followUps,
-    (
-      state: FollowUpView[],
-      update: { id: string; status: "pending" | "completed" | "cancelled" }
-    ): FollowUpView[] =>
-      state.map((f) =>
-        f.id === update.id ? { ...f, status: update.status } : f
-      )
-  );
+  const [snoozingId, setSnoozingId] = React.useState<string | null>(null);
 
   const visible = React.useMemo(() => {
-    return optimisticFollowUps.filter((f) => {
+    return rows.filter((f) => {
       if (ownerFilter !== "all" && f.assigned_to !== ownerFilter) return false;
       const isOverdue =
         f.status === "pending" && new Date(f.due_at).getTime() < nowMs;
@@ -92,32 +91,60 @@ export function FollowUpsClient({
       if (filter === "completed") return f.status === "completed";
       return true;
     });
-  }, [optimisticFollowUps, filter, ownerFilter, nowMs]);
+  }, [rows, filter, ownerFilter, nowMs]);
 
-  const overdueCount = optimisticFollowUps.filter(
+  const overdueCount = rows.filter(
     (f) => f.status === "pending" && new Date(f.due_at).getTime() < nowMs
   ).length;
 
-  function toggleFollowUp(item: FollowUpView) {
+  async function toggleFollowUp(item: FollowUpView) {
     const next = item.status === "completed" ? "pending" : "completed";
-    React.startTransition(async () => {
-      addOptimisticFollowUp({ id: item.id, status: next });
-      const res = await setFollowUpStatusAction(item.id, next);
-      if (!res.ok) {
-        toast({
-          tone: "error",
-          title: "Follow-up update failed",
-          description: res.error,
-        });
-        return;
-      }
+    setRows((prev) =>
+      prev.map((f) => (f.id === item.id ? { ...f, status: next } : f))
+    );
+    const res = await setFollowUpStatusAction(item.id, next);
+    if (!res.ok) {
+      setRows((prev) =>
+        prev.map((f) => (f.id === item.id ? { ...f, status: item.status } : f))
+      );
       toast({
-        tone: "success",
-        title: next === "completed" ? "Follow-up completed" : "Follow-up reopened",
-        description: item.title,
+        tone: "error",
+        title: "Follow-up update failed",
+        description: res.error,
       });
-      router.refresh();
+      return;
+    }
+    toast({
+      tone: "success",
+      title: next === "completed" ? "Follow-up completed" : "Follow-up reopened",
+      description: item.title,
     });
+    React.startTransition(() => router.refresh());
+  }
+
+  async function handleSnooze(item: FollowUpView, days: number) {
+    setSnoozingId(item.id);
+    const res = await snoozeFollowUpAction(item.id, days);
+    setSnoozingId(null);
+    if (!res.ok) {
+      toast({
+        tone: "error",
+        title: "Could not snooze follow-up",
+        description: res.error,
+      });
+      return;
+    }
+    setRows((prev) =>
+      prev.map((f) =>
+        f.id === item.id ? { ...f, due_at: res.data.dueAt, status: "pending" } : f
+      )
+    );
+    toast({
+      tone: "success",
+      title: `Snoozed +${days} day${days === 1 ? "" : "s"}`,
+      description: `${item.title} · Due ${formatDateTime(res.data.dueAt)}`,
+    });
+    React.startTransition(() => router.refresh());
   }
 
   return (
@@ -183,19 +210,31 @@ export function FollowUpsClient({
               item.status === "pending" &&
               new Date(item.due_at).getTime() < nowMs;
             const canToggle = canEdit || item.assigned_to === currentEmployeeId;
+            const targetHref = item.opportunity
+              ? `/crm/pipeline?opp=${item.opportunity.id}`
+              : item.lead
+                ? `/crm/leads?lead=${item.lead.id}`
+                : item.customer
+                  ? `/customers/${item.customer.id}`
+                  : null;
             return (
               <div
                 key={item.id}
-                className={`flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                className={`flex min-w-0 flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between ${
                   isOverdue ? "bg-red-50/30 dark:bg-red-950/25" : ""
                 }`}
               >
-                <div className="flex items-start gap-3">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
                   <button
                     type="button"
                     disabled={!canToggle}
+                    aria-label={
+                      item.status === "completed"
+                        ? `Reopen ${item.title}`
+                        : `Mark ${item.title} completed`
+                    }
                     onClick={() => toggleFollowUp(item)}
-                    className="mt-0.5 text-text-muted hover:text-brand-accent cursor-pointer"
+                    className="mt-0.5 shrink-0 text-text-muted hover:text-brand-accent cursor-pointer"
                   >
                     {item.status === "completed" ? (
                       <CheckCircle2 className="h-5 w-5 text-emerald-600" />
@@ -203,17 +242,30 @@ export function FollowUpsClient({
                       <Circle className="h-5 w-5" />
                     )}
                   </button>
-                  <div>
-                    <p
-                      className={`text-sm font-medium ${
-                        item.status === "completed"
-                          ? "text-text-muted line-through"
-                          : "text-text-primary"
-                      }`}
-                    >
-                      {item.title}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+                  <div className="min-w-0 flex-1">
+                    {targetHref ? (
+                      <Link
+                        href={targetHref}
+                        className={`block text-sm font-medium hover:text-brand-accent hover:underline ${
+                          item.status === "completed"
+                            ? "text-text-muted line-through"
+                            : "text-text-primary"
+                        }`}
+                      >
+                        {item.title}
+                      </Link>
+                    ) : (
+                      <p
+                        className={`text-sm font-medium ${
+                          item.status === "completed"
+                            ? "text-text-muted line-through"
+                            : "text-text-primary"
+                        }`}
+                      >
+                        {item.title}
+                      </p>
+                    )}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-secondary">
                       <span>{item.assignee?.full_name}</span>
                       {item.customer ? (
                         <Link
@@ -223,12 +275,20 @@ export function FollowUpsClient({
                           {item.customer.business_name}
                         </Link>
                       ) : null}
+                      {item.lead ? (
+                        <Link
+                          href={`/crm/leads?lead=${item.lead.id}`}
+                          className="text-brand-accent hover:underline"
+                        >
+                          {item.lead.lead_name} ({item.lead.lead_code})
+                        </Link>
+                      ) : null}
                       {item.opportunity ? (
                         <Link
                           href={`/crm/pipeline?opp=${item.opportunity.id}`}
                           className="text-brand-accent hover:underline"
                         >
-                          {item.opportunity.opportunity_code}
+                          {item.opportunity.opportunity_code} · {item.opportunity.title}
                         </Link>
                       ) : null}
                       <span
@@ -244,12 +304,45 @@ export function FollowUpsClient({
                     </div>
                   </div>
                 </div>
-                <Badge
-                  tone={isOverdue ? "rose" : item.priority === "high" ? "amber" : "slate"}
-                  className="capitalize self-start sm:self-center"
-                >
-                  {isOverdue ? "Overdue" : item.priority}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
+                  {canToggle && item.status !== "completed" ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={snoozingId === item.id}
+                        onClick={() => handleSnooze(item, 1)}
+                        className="inline-flex h-8 items-center rounded border border-border-default bg-canvas px-2 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary disabled:opacity-50 cursor-pointer"
+                        title="Snooze 1 day"
+                      >
+                        +1d
+                      </button>
+                      <button
+                        type="button"
+                        disabled={snoozingId === item.id}
+                        onClick={() => handleSnooze(item, 3)}
+                        className="inline-flex h-8 items-center rounded border border-border-default bg-canvas px-2 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary disabled:opacity-50 cursor-pointer"
+                        title="Snooze 3 days"
+                      >
+                        +3d
+                      </button>
+                      <button
+                        type="button"
+                        disabled={snoozingId === item.id}
+                        onClick={() => handleSnooze(item, 7)}
+                        className="inline-flex h-8 items-center rounded border border-border-default bg-canvas px-2 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary disabled:opacity-50 cursor-pointer"
+                        title="Snooze 1 week"
+                      >
+                        +1w
+                      </button>
+                    </div>
+                  ) : null}
+                  <Badge
+                    tone={isOverdue ? "rose" : item.priority === "high" ? "amber" : "slate"}
+                    className="capitalize"
+                  >
+                    {isOverdue ? "Overdue" : item.priority}
+                  </Badge>
+                </div>
               </div>
             );
           })}

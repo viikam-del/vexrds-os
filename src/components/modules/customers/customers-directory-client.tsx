@@ -159,7 +159,7 @@ export function CustomersDirectoryClient({
             {filtered.map((customer) => (
               <div
                 key={customer.id}
-                className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs"
+                className="min-w-0 overflow-hidden rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <Link
@@ -266,7 +266,6 @@ export function CustomersDirectoryClient({
         onCreated={(id) => {
           setCreateOpen(false);
           router.push(`/customers/${id}`);
-          router.refresh();
         }}
       />
     </div>

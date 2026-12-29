@@ -41,10 +41,31 @@ export function DispatchBoardClient({
   const router = useRouter();
   const [dispatchTarget, setDispatchTarget] =
     React.useState<ServiceTicketView | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = React.useState<{
+    ticket: ServiceTicketView;
+    visit: {
+      id: string;
+      visitNumber: number;
+      leadEngineerId: string;
+      scheduledStartAt: string;
+      scheduledEndAt: string;
+    };
+  } | null>(null);
+
+  const activeAssigneeIds = new Set<string>();
+  for (const v of visits) {
+    if (v.visit_status !== "completed" && v.visit_status !== "cancelled") {
+      activeAssigneeIds.add(v.lead_engineer_id);
+      for (const eng of v.engineers) {
+        if (eng.employee?.id) activeAssigneeIds.add(eng.employee.id);
+      }
+    }
+  }
 
   const engineers = employees.filter(
     (e) =>
       e.is_field_eligible ||
+      activeAssigneeIds.has(e.id) ||
       e.roles.some((r) => ["field_engineer", "head_engineer"].includes(r.code))
   );
 
@@ -205,21 +226,49 @@ export function DispatchBoardClient({
 
                   {engVisits.length > 0 ? (
                     <div className="mt-2.5 space-y-1.5 border-t border-border-default pt-2">
-                      {engVisits.map((v) => (
-                        <div
-                          key={v.id}
-                          className="flex items-center justify-between gap-2 rounded bg-canvas px-2.5 py-1.5"
-                        >
-                          <span>
-                            <span className="font-mono font-semibold">
-                              {v.ticket?.ticket_number}
-                            </span>{" "}
-                            · {v.ticket?.customer?.business_name} ·{" "}
-                            {formatDateTime(v.scheduled_start_at)}
-                          </span>
-                          <StatusBadge status={v.visit_status} />
-                        </div>
-                      ))}
+                      {engVisits.map((v) => {
+                        const matchedTicket = tickets.find(
+                          (t) => t.id === v.ticket_id
+                        );
+                        return (
+                          <div
+                            key={v.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded bg-canvas px-2.5 py-1.5"
+                          >
+                            <span>
+                              <span className="font-mono font-semibold">
+                                {v.ticket?.ticket_number}
+                              </span>{" "}
+                              · {v.ticket?.customer?.business_name} ·{" "}
+                              {formatDateTime(v.scheduled_start_at)}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <StatusBadge status={v.visit_status} />
+                              {matchedTicket ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2 text-[11px]"
+                                  onClick={() =>
+                                    setRescheduleTarget({
+                                      ticket: matchedTicket,
+                                      visit: {
+                                        id: v.id,
+                                        visitNumber: v.visit_number,
+                                        leadEngineerId: v.lead_engineer_id,
+                                        scheduledStartAt: v.scheduled_start_at,
+                                        scheduledEndAt: v.scheduled_end_at,
+                                      },
+                                    })
+                                  }
+                                >
+                                  Reassign / Move
+                                </Button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   ) : null}
                 </div>
@@ -238,7 +287,21 @@ export function DispatchBoardClient({
           onClose={() => setDispatchTarget(null)}
           onDispatched={() => {
             setDispatchTarget(null);
-            router.refresh();
+            React.startTransition(() => router.refresh());
+          }}
+        />
+      ) : null}
+
+      {rescheduleTarget ? (
+        <DispatchVisitDialog
+          ticket={rescheduleTarget.ticket}
+          existingVisit={rescheduleTarget.visit}
+          employees={employees}
+          canOverrideConflict={canOverrideConflict}
+          onClose={() => setRescheduleTarget(null)}
+          onDispatched={() => {
+            setRescheduleTarget(null);
+            React.startTransition(() => router.refresh());
           }}
         />
       ) : null}

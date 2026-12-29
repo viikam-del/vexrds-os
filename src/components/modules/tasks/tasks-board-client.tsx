@@ -45,11 +45,13 @@ import {
   TASK_PRESET_CHIPS,
 } from "@/lib/form-presets";
 import { formatDateTime } from "@/lib/utils";
+import { useSyncedState } from "@/lib/use-synced-state";
 
 type TaskScope = "mine" | "supporting" | "all" | "overdue";
 
 interface Props {
   currentEmployeeId: string;
+  nowIso?: string;
   tasks: TaskView[];
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
@@ -62,6 +64,7 @@ interface Props {
 
 export function TasksBoardClient({
   currentEmployeeId,
+  nowIso,
   tasks,
   employees,
   customers,
@@ -73,6 +76,8 @@ export function TasksBoardClient({
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
+  const [taskRows, setTaskRows] = useSyncedState(tasks);
+
   const [scope, setScope] = React.useState<TaskScope>("mine");
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("all");
@@ -82,9 +87,11 @@ export function TasksBoardClient({
     () => tasks.find((t) => t.id === initialTaskId) ?? null
   );
 
-  const [nowMs] = React.useState(() => Date.now());
+  const [nowMs] = React.useState(() =>
+    nowIso ? new Date(nowIso).getTime() : 0
+  );
   const [optimisticTasks, addOptimisticTaskStatus] = React.useOptimistic(
-    tasks,
+    taskRows,
     (
       state: TaskView[],
       update: { id: string; status: TaskRow["status"] }
@@ -223,7 +230,11 @@ export function TasksBoardClient({
         </div>
 
         {canCreate ? (
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button
+            size="sm"
+            onClick={() => setCreateOpen(true)}
+            className="shrink-0 self-start whitespace-nowrap lg:self-auto"
+          >
             <Plus className="h-3.5 w-3.5" />
             New Task
           </Button>
@@ -350,9 +361,12 @@ export function TasksBoardClient({
         employees={employees}
         customers={customers}
         defaultCustomerId={defaultCustomerId}
-        onSaved={() => {
+        onSaved={(optimisticTask) => {
           setCreateOpen(false);
-          router.refresh();
+          if (optimisticTask) {
+            setTaskRows((prev) => [optimisticTask, ...prev]);
+          }
+          React.startTransition(() => router.refresh());
         }}
       />
 
@@ -365,7 +379,7 @@ export function TasksBoardClient({
           onClose={() => setDetailTask(null)}
           onChanged={() => {
             setDetailTask(null);
-            router.refresh();
+            React.startTransition(() => router.refresh());
           }}
         />
       ) : null}
@@ -388,7 +402,7 @@ function TaskFormDialog({
   employees: EmployeeDirectoryItem[];
   customers: CustomerListItem[];
   defaultCustomerId?: string;
-  onSaved: () => void;
+  onSaved: (optimisticTask?: TaskView) => void;
 }) {
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -410,12 +424,13 @@ function TaskFormDialog({
     e.preventDefault();
     setError(null);
     setSaving(true);
+    const dueIso = dueLocal ? new Date(dueLocal).toISOString() : null;
     const res = await createTaskAction({
       title,
       description,
       ownerId,
       supportingEmployeeIds: supporterIds,
-      dueAt: dueLocal ? new Date(dueLocal).toISOString() : null,
+      dueAt: dueIso,
       priority,
       status: "todo",
       entityType: customerId ? "customer" : "internal",
@@ -427,10 +442,52 @@ function TaskFormDialog({
       setError(res.error);
       return;
     }
+    const ownerObj = employees.find((emp) => emp.id === ownerId) ?? null;
+    const custObj = customers.find((c) => c.id === customerId) ?? null;
+    const nowIsoStr = new Date().toISOString();
+    const optimistic: TaskView = {
+      id: res.data.id,
+      company_id: "",
+      title,
+      description: description || null,
+      owner_id: ownerId,
+      due_at: dueIso,
+      priority,
+      status: "todo",
+      entity_type: customerId ? "customer" : "internal",
+      entity_id: customerId || null,
+      customer_id: customerId || null,
+      completed_at: null,
+      created_by: currentEmployeeId,
+      updated_by: currentEmployeeId,
+      created_at: nowIsoStr,
+      updated_at: nowIsoStr,
+      deleted_at: null,
+      owner: ownerObj
+        ? {
+            id: ownerObj.id,
+            full_name: ownerObj.full_name,
+            designation: ownerObj.designation,
+          }
+        : null,
+      customer: custObj
+        ? {
+            id: custObj.id,
+            business_name: custObj.business_name,
+            customer_code: custObj.customer_code,
+          }
+        : null,
+      supporters: supporterIds
+        .map((sid) => employees.find((emp) => emp.id === sid))
+        .filter((emp): emp is EmployeeDirectoryItem => Boolean(emp))
+        .map((emp) => ({
+          employee: { id: emp.id, full_name: emp.full_name },
+        })),
+    };
     setTitle("");
     setDescription("");
     setSupporterIds([]);
-    onSaved();
+    onSaved(optimistic);
   }
 
   return (

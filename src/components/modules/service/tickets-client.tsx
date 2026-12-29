@@ -30,6 +30,7 @@ import {
   createServiceTicketAction,
   dispatchServiceVisitAction,
   getDispatchSuggestionsAction,
+  rescheduleServiceVisitAction,
 } from "@/modules/service/actions";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -53,6 +54,7 @@ import {
   TICKET_SYMPTOM_CHIPS,
 } from "@/lib/form-presets";
 import { formatDateTime } from "@/lib/utils";
+import { useSyncedState } from "@/lib/use-synced-state";
 
 interface MachineOption {
   id: string;
@@ -118,6 +120,8 @@ export function TicketsClient({
   initialTicketId = "",
 }: Props) {
   const router = useRouter();
+  const [ticketRows, setTicketRows] = useSyncedState(tickets);
+
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [categoryFilter, setCategoryFilter] = React.useState("all");
@@ -134,7 +138,7 @@ export function TicketsClient({
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tickets.filter((t) => {
+    return ticketRows.filter((t) => {
       if (statusFilter !== "all" && t.status_code !== statusFilter) return false;
       if (categoryFilter !== "all" && t.service_category_code !== categoryFilter) {
         return false;
@@ -147,7 +151,7 @@ export function TicketsClient({
         (t.machine_serial_snapshot ?? "").toLowerCase().includes(q)
       );
     });
-  }, [tickets, search, statusFilter, categoryFilter]);
+  }, [ticketRows, search, statusFilter, categoryFilter]);
 
   return (
     <div className="space-y-4">
@@ -331,8 +335,8 @@ export function TicketsClient({
                   <th className="px-4 py-3">Customer & Machine</th>
                   <th className="px-4 py-3">Category & Priority</th>
                   <th className="px-4 py-3">Assigned Engineer</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Status</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-default">
@@ -448,9 +452,12 @@ export function TicketsClient({
         contacts={contacts}
         todayIso={todayIso}
         defaultCustomerId={defaultCustomerId}
-        onSaved={() => {
+        onSaved={(optimisticTicket) => {
           setCreateOpen(false);
-          router.refresh();
+          if (optimisticTicket) {
+            setTicketRows((prev) => [optimisticTicket, ...prev]);
+          }
+          React.startTransition(() => router.refresh());
         }}
       />
 
@@ -460,9 +467,32 @@ export function TicketsClient({
           employees={employees}
           canOverrideConflict={canOverrideConflict}
           onClose={() => setDispatchTicket(null)}
-          onDispatched={() => {
+          onDispatched={(info) => {
+            const targetId = dispatchTicket.id;
             setDispatchTicket(null);
-            router.refresh();
+            if (info) {
+              const eng = employees.find((e) => e.id === info.leadEngineerId);
+              setTicketRows((prev) =>
+                prev.map((row) =>
+                  row.id === targetId
+                    ? {
+                        ...row,
+                        status_code: "scheduled",
+                        primary_engineer_id: info.leadEngineerId,
+                        primary_engineer: eng
+                          ? {
+                              id: eng.id,
+                              full_name: eng.full_name,
+                              designation: eng.designation,
+                            }
+                          : row.primary_engineer,
+                        scheduled_at: info.scheduledStartAt,
+                      }
+                    : row
+                )
+              );
+            }
+            React.startTransition(() => router.refresh());
           }}
         />
       ) : null}
@@ -505,7 +535,7 @@ function CreateTicketDialog({
   contacts: ContactOption[];
   todayIso: string;
   defaultCustomerId?: string;
-  onSaved: () => void;
+  onSaved: (created?: ServiceTicketView) => void;
 }) {
   const [customerId, setCustomerId] = React.useState(defaultCustomerId);
   const [locationId, setLocationId] = React.useState("");
@@ -530,14 +560,23 @@ function CreateTicketDialog({
 
   function handleCustomerChange(nextCustomerId: string) {
     setCustomerId(nextCustomerId);
-    setMachineId("");
-    setSerialSnapshot("");
     const locs = locations.filter((l) => l.customer_id === nextCustomerId);
     const primaryLoc = locs.find((l) => l.is_primary) ?? locs[0];
     setLocationId(primaryLoc?.id ?? "");
     const ctcs = contacts.filter((c) => c.customer_id === nextCustomerId);
     const primaryCtc = ctcs.find((c) => c.is_primary) ?? ctcs[0];
     setContactId(primaryCtc?.id ?? "");
+    const custMacs = machines.filter((m) => m.customer_id === nextCustomerId);
+    if (custMacs.length === 1) {
+      setMachineId(custMacs[0].id);
+      setSerialSnapshot(custMacs[0].serial_number ?? custMacs[0].machine_code);
+      if (custMacs[0].location_id) {
+        setLocationId(custMacs[0].location_id);
+      }
+    } else {
+      setMachineId("");
+      setSerialSnapshot("");
+    }
   }
 
   function handleMachineChange(nextMachineId: string) {
@@ -571,9 +610,70 @@ function CreateTicketDialog({
       setError(res.error);
       return;
     }
+    const custObj = customers.find((c) => c.id === customerId) ?? null;
+    const ctcObj = contacts.find((c) => c.id === contactId) ?? null;
+    const locObj = locations.find((l) => l.id === locationId) ?? null;
+    const macObj = machines.find((m) => m.id === machineId) ?? null;
+    const optimistic: ServiceTicketView = {
+      id: res.data.id,
+      company_id: res.data.companyId,
+      ticket_number: res.data.ticketNumber,
+      customer_id: customerId,
+      contact_id: contactId || null,
+      location_id: locationId || null,
+      machine_id: machineId || null,
+      machine_serial_snapshot: serialSnapshot || null,
+      service_category_code: serviceCategoryCode,
+      priority,
+      status_code: "pending_assignment",
+      problem_description: problemDescription,
+      reported_at: res.data.reportedAt,
+      primary_engineer_id: null,
+      scheduled_at: null,
+      assigned_at: null,
+      first_response_at: null,
+      resolved_at: null,
+      closed_at: null,
+      internal_notes: internalNotes || null,
+      created_by: res.data.createdBy,
+      updated_by: res.data.createdBy,
+      created_at: res.data.reportedAt,
+      updated_at: res.data.reportedAt,
+      deleted_at: null,
+      customer: custObj
+        ? {
+            id: custObj.id,
+            business_name: custObj.business_name,
+            customer_code: custObj.customer_code,
+            primary_phone: custObj.primary_phone ?? null,
+          }
+        : null,
+      contact: ctcObj
+        ? { id: ctcObj.id, full_name: ctcObj.full_name, phones: [] }
+        : null,
+      location: locObj
+        ? {
+            id: locObj.id,
+            location_name: locObj.location_name,
+            city: locObj.city,
+            address_line1: locObj.city,
+          }
+        : null,
+      machine: macObj
+        ? {
+            id: macObj.id,
+            machine_code: macObj.machine_code,
+            model_name: macObj.model_name,
+            serial_number: macObj.serial_number,
+            warranty_end_date: macObj.warranty_end_date,
+          }
+        : null,
+      primary_engineer: null,
+      supporters: [],
+    };
     setProblemDescription("");
     setInternalNotes("");
-    onSaved();
+    onSaved(optimistic);
   }
 
   return (
@@ -748,52 +848,99 @@ export function DispatchVisitDialog({
   ticket,
   employees,
   canOverrideConflict,
+  existingVisit,
   onClose,
   onDispatched,
 }: {
   ticket: ServiceTicketView;
   employees: EmployeeDirectoryItem[];
   canOverrideConflict: boolean;
+  existingVisit?: {
+    id: string;
+    visitNumber: number;
+    leadEngineerId: string;
+    scheduledStartAt: string;
+    scheduledEndAt: string;
+  } | null;
   onClose: () => void;
-  onDispatched: () => void;
+  onDispatched: (info?: { leadEngineerId: string; scheduledStartAt: string }) => void;
 }) {
-  const [dateStr, setDateStr] = React.useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
-  const [startTime, setStartTime] = React.useState("10:00");
-  const [endTime, setEndTime] = React.useState("12:00");
+  const isReschedule = Boolean(existingVisit);
+  const [dateStr, setDateStr] = React.useState(() => {
+    const dt = existingVisit ? new Date(existingVisit.scheduledStartAt) : new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+  });
+  const [startTime, setStartTime] = React.useState(() => {
+    if (!existingVisit) return "10:00";
+    const dt = new Date(existingVisit.scheduledStartAt);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  });
+  const [endTime, setEndTime] = React.useState(() => {
+    if (!existingVisit) return "12:00";
+    const dt = new Date(existingVisit.scheduledEndAt);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  });
   const [leadEngineerId, setLeadEngineerId] = React.useState(
-    ticket.primary_engineer_id ?? ""
+    existingVisit?.leadEngineerId ?? ticket.primary_engineer_id ?? ""
   );
   const [supportingIds, setSupportingIds] = React.useState<string[]>([]);
   const [overrideReason, setOverrideReason] = React.useState("");
-  const [suggestions, setSuggestions] = React.useState<
-    RankedEngineerSuggestion[]
-  >([]);
+  const [suggestionState, setSuggestionState] = React.useState<{
+    key: string;
+    items: RankedEngineerSuggestion[];
+  } | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const startIso = new Date(`${dateStr}T${startTime}:00`).toISOString();
-  const endIso = new Date(`${dateStr}T${endTime}:00`).toISOString();
+  const startIso = React.useMemo(() => {
+    if (!dateStr || !startTime) return "";
+    const dt = new Date(`${dateStr}T${startTime}:00`);
+    return Number.isNaN(dt.getTime()) ? "" : dt.toISOString();
+  }, [dateStr, startTime]);
+
+  const endIso = React.useMemo(() => {
+    if (!dateStr || !endTime) return "";
+    const dt = new Date(`${dateStr}T${endTime}:00`);
+    return Number.isNaN(dt.getTime()) ? "" : dt.toISOString();
+  }, [dateStr, endTime]);
+
+  const isInvalidInterval =
+    !startIso || !endIso || new Date(endIso) <= new Date(startIso);
+  const suggestionsKey = isInvalidInterval
+    ? ""
+    : `${ticket.id}:${startIso}:${endIso}`;
+  const suggestions =
+    suggestionsKey && suggestionState?.key === suggestionsKey
+      ? suggestionState.items
+      : [];
+  const checkingSuggestions =
+    Boolean(suggestionsKey) && suggestionState?.key !== suggestionsKey;
 
   React.useEffect(() => {
-    if (new Date(endIso) <= new Date(startIso)) return;
+    if (!suggestionsKey) return;
     let active = true;
     getDispatchSuggestionsAction({
       ticketId: ticket.id,
       scheduledStartAt: startIso,
       scheduledEndAt: endIso,
     }).then((res) => {
-      if (!active || !res.ok) return;
-      setSuggestions(res.data);
-      if (!leadEngineerId && res.data[0]) {
-        setLeadEngineerId(res.data[0].employeeId);
+      if (!active) return;
+      setSuggestionState({
+        key: suggestionsKey,
+        items: res.ok ? res.data : [],
+      });
+      if (res.ok && res.data[0]) {
+        const topId = res.data[0].employeeId;
+        setLeadEngineerId((curr) => curr || topId);
       }
     });
     return () => {
       active = false;
     };
-  }, [ticket.id, startIso, endIso, leadEngineerId]);
+  }, [suggestionsKey, ticket.id, startIso, endIso]);
 
   const selectedSuggestion = suggestions.find(
     (s) => s.employeeId === leadEngineerId
@@ -804,29 +951,47 @@ export function DispatchVisitDialog({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setError(null);
-    const res = await dispatchServiceVisitAction({
-      ticketId: ticket.id,
-      leadEngineerId,
-      supportingEngineerIds: supportingIds,
-      scheduledStartAt: startIso,
-      scheduledEndAt: endIso,
-      conflictOverrideReason: overrideReason,
-    });
+    if (isInvalidInterval) {
+      setError("Please enter a valid date and ensure end time is after start time.");
+      return;
+    }
+    setSaving(true);
+    const res =
+      isReschedule && existingVisit
+        ? await rescheduleServiceVisitAction({
+            visitId: existingVisit.id,
+            leadEngineerId,
+            supportingEngineerIds: supportingIds,
+            scheduledStartAt: startIso,
+            scheduledEndAt: endIso,
+            conflictOverrideReason: overrideReason,
+          })
+        : await dispatchServiceVisitAction({
+            ticketId: ticket.id,
+            leadEngineerId,
+            supportingEngineerIds: supportingIds,
+            scheduledStartAt: startIso,
+            scheduledEndAt: endIso,
+            conflictOverrideReason: overrideReason,
+          });
     setSaving(false);
     if (!res.ok) {
       setError(res.error);
       return;
     }
-    onDispatched();
+    onDispatched({ leadEngineerId, scheduledStartAt: startIso });
   }
 
   return (
     <Dialog
       open
       onClose={onClose}
-      title={`Dispatch Visit · ${ticket.ticket_number}`}
+      title={
+        isReschedule && existingVisit
+          ? `Reschedule Visit #${existingVisit.visitNumber} · ${ticket.ticket_number}`
+          : `Dispatch Visit · ${ticket.ticket_number}`
+      }
       description={`${ticket.customer?.business_name ?? "Customer"} · ${ticket.service_category_code}`}
       maxWidthClass="max-w-2xl"
     >
@@ -873,6 +1038,11 @@ export function DispatchVisitDialog({
           title="2. Engineer Allocation"
           description="Ranked by printing capability match, slot availability, and current open calls."
         >
+          {checkingSuggestions && suggestions.length === 0 ? (
+            <p className="py-2 text-xs text-text-muted">
+              Checking engineer capability &amp; slot availability...
+            </p>
+          ) : null}
           <div className="max-h-48 space-y-1.5 overflow-y-auto">
             {suggestions.map((sug) => {
               const selected = sug.employeeId === leadEngineerId;
@@ -988,9 +1158,10 @@ export function DispatchVisitDialog({
         <FormFooter
           onCancel={onClose}
           saving={saving}
-          savingLabel="Scheduling..."
-          submitLabel="Dispatch & Schedule Visit"
+          savingLabel={isReschedule ? "Rescheduling..." : "Scheduling..."}
+          submitLabel={isReschedule ? "Save Reschedule" : "Dispatch & Schedule Visit"}
           disabled={
+            isInvalidInterval ||
             !leadEngineerId ||
             (hasConflict && (!canOverrideConflict || !overrideReason.trim()))
           }
@@ -1020,6 +1191,7 @@ function TicketDetailDialog({
     Array<AttachmentRow & { signedUrl: string | null }>
   >([]);
   const [comments, setComments] = React.useState<CommentWithAuthor[]>([]);
+  const [loadingDetails, setLoadingDetails] = React.useState(true);
   const [commentBody, setCommentBody] = React.useState("");
   const [sharing, setSharing] = React.useState(false);
   const [shareData, setShareData] = React.useState<{
@@ -1033,12 +1205,17 @@ function TicketDetailDialog({
     fetch(`/api/service/tickets/${ticket.id}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!active || !data) return;
-        setVisits(data.visits ?? []);
-        setAttachments(data.attachments ?? []);
-        setComments(data.comments ?? []);
+        if (!active) return;
+        if (data) {
+          setVisits(data.visits ?? []);
+          setAttachments(data.attachments ?? []);
+          setComments(data.comments ?? []);
+        }
+        setLoadingDetails(false);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setLoadingDetails(false);
+      });
     return () => {
       active = false;
     };
@@ -1120,9 +1297,9 @@ function TicketDetailDialog({
               {sharing ? "Creating..." : "Share Portal Link"}
             </Button>
             {canAssign ? (
-              <Button size="sm" onClick={onDispatch}>
+              <Button size="sm" disabled={loadingDetails} onClick={onDispatch}>
                 <CalendarPlus className="h-3.5 w-3.5" />
-                Schedule Visit #{visits.length + 1}
+                {loadingDetails ? "Loading..." : `Schedule Visit #${visits.length + 1}`}
               </Button>
             ) : null}
           </div>
@@ -1165,9 +1342,11 @@ function TicketDetailDialog({
 
         <div>
           <h3 className="mb-2 font-semibold text-text-primary">
-            Service Visits ({visits.length})
+            Service Visits {loadingDetails ? "" : `(${visits.length})`}
           </h3>
-          {visits.length === 0 ? (
+          {loadingDetails ? (
+            <p className="text-text-muted">Loading scheduled visits...</p>
+          ) : visits.length === 0 ? (
             <p className="text-text-muted">No visits scheduled yet.</p>
           ) : (
             <div className="space-y-2">

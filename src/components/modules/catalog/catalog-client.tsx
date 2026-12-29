@@ -266,7 +266,6 @@ export function CatalogClient({
         onSaved={(id) => {
           setCreateOpen(false);
           router.push(`/catalog/${id}`);
-          router.refresh();
         }}
       />
     </div>

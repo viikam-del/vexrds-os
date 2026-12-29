@@ -74,18 +74,23 @@ export function computePredictiveMaintenance(params: {
   return params.machines
     .filter((m) => m.operational_status !== "decommissioned")
     .map((machine) => {
-      const linkedTickets = params.tickets.filter(
-        (t) =>
-          t.machine_id === machine.id ||
-          (machine.serial_number &&
-            t.machine_serial_snapshot === machine.serial_number)
-      );
+      const normSerial = machine.serial_number?.trim().toLowerCase() ?? "";
+      const normCode = machine.machine_code.trim().toLowerCase();
+
+      const linkedTickets = params.tickets.filter((t) => {
+        if (t.machine_id === machine.id) return true;
+        const snap = t.machine_serial_snapshot?.trim().toLowerCase() ?? "";
+        if (!snap) return false;
+        return (
+          (normSerial && (snap === normSerial || snap.includes(normSerial))) ||
+          (normCode && (snap === normCode || snap.includes(normCode)))
+        );
+      });
 
       const breakdownsLast60d = linkedTickets.filter((t) => {
         const ts = new Date(t.reported_at).getTime();
-        const isFailure =
-          t.service_category_code === "breakdown" ||
-          t.service_category_code === "repair";
+        const cat = t.service_category_code.toLowerCase();
+        const isFailure = cat === "breakdown" || cat === "repair";
         return isFailure && ts >= sixtyDaysAgoMs;
       }).length;
 

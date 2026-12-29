@@ -49,6 +49,16 @@ interface AttachmentsPanelProps {
   sharingFileId?: string | null;
 }
 
+const DEFAULT_EMPTY_DESCRIPTION_BY_ENTITY: Record<string, string> = {
+  customer: "Upload GST certificates, machine quotes, purchase orders, or site photos.",
+  product: "Upload technical datasheets, brochures, spec sheets, or product photos.",
+  machine_instance: "Upload installation sign-off reports, machine stickers, or site photos.",
+  service_ticket: "Upload nozzle test prints, error screenshots, field reports, or site photos.",
+  task: "Upload supporting documents, checklists, or reference images.",
+  lead: "Upload enquiry specifications, sample print photos, or reference quotes.",
+  opportunity: "Upload commercial proposals, signed POs, or layout drawings.",
+};
+
 export function AttachmentsPanel({
   entityType,
   entityId,
@@ -61,11 +71,15 @@ export function AttachmentsPanel({
   title = "Documents & Attachments",
   description,
   emptyTitle = "No documents attached",
-  emptyDescription = "Upload GST certificates, machine quotes, purchase orders, or site photos.",
+  emptyDescription,
   showMediaGallery = false,
   onShareFile,
   sharingFileId = null,
 }: AttachmentsPanelProps) {
+  const resolvedEmptyDescription =
+    emptyDescription ??
+    DEFAULT_EMPTY_DESCRIPTION_BY_ENTITY[entityType] ??
+    "Upload relevant documents, PDFs, or reference images.";
   const router = useRouter();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = React.useState(false);
@@ -175,7 +189,7 @@ export function AttachmentsPanel({
         <EmptyState
           icon={Paperclip}
           title={emptyTitle}
-          description={emptyDescription}
+          description={resolvedEmptyDescription}
         />
       ) : showMediaGallery ? (
         <div className="grid gap-3 sm:grid-cols-2">

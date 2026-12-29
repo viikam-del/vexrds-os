@@ -12,7 +12,7 @@ import { listEmployees } from "@/modules/admin/service";
 import { getServiceDashboardData } from "@/modules/service/service";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default async function ServiceDashboardPage() {
@@ -42,20 +42,25 @@ export default async function ServiceDashboardPage() {
         breadcrumbs={[{ label: "Home", href: "/" }, { label: "Service" }]}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link href="/service/my-day">
-              <Button variant="secondary" size="sm">
-                Engineer Workspace
-              </Button>
+            <Link
+              href="/service/my-day"
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
+              Engineer Workspace
             </Link>
             {can(auth, "service", "assign") ? (
-              <Link href="/service/dispatch">
-                <Button variant="secondary" size="sm">
-                  Dispatch Board
-                </Button>
+              <Link
+                href="/service/dispatch"
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                Dispatch Board
               </Link>
             ) : null}
-            <Link href="/service/tickets">
-              <Button size="sm">Service Tickets</Button>
+            <Link
+              href="/service/tickets"
+              className={buttonVariants({ size: "sm" })}
+            >
+              Service Tickets
             </Link>
           </div>
         }

@@ -19,6 +19,7 @@ import {
   dispatchServiceVisit,
   generateAndArchiveServiceReport,
   getDispatchSuggestions,
+  rescheduleServiceVisit,
   updateVisitFieldProgress,
 } from "./service";
 
@@ -30,6 +31,8 @@ function revalidateServicePaths(customerId?: string | null) {
   revalidatePath("/calendar");
   revalidatePath("/catalog");
   revalidatePath("/machines");
+  revalidatePath("/intelligence/predictive");
+  revalidatePath("/management");
   revalidatePath("/");
   if (customerId) {
     revalidatePath(`/customers/${customerId}`);
@@ -38,7 +41,7 @@ function revalidateServicePaths(customerId?: string | null) {
 
 export async function createServiceTicketAction(
   raw: unknown
-): Promise<ActionResult<{ id: string; ticketNumber: string }>> {
+): Promise<ActionResult<{ id: string; ticketNumber: string; reportedAt: string; companyId: string; createdBy: string }>> {
   try {
     const ctx = await requireActionAuthContext();
     const parsed = createTicketSchema.parse(raw);
@@ -46,7 +49,13 @@ export async function createServiceTicketAction(
     revalidateServicePaths(created.customer_id);
     return {
       ok: true,
-      data: { id: created.id, ticketNumber: created.ticket_number },
+      data: {
+        id: created.id,
+        ticketNumber: created.ticket_number,
+        reportedAt: created.reported_at,
+        companyId: created.company_id,
+        createdBy: created.created_by ?? ctx.employee.id,
+      },
     };
   } catch (err) {
     return toActionError(err);
@@ -74,6 +83,24 @@ export async function dispatchServiceVisitAction(
     const ctx = await requireActionAuthContext();
     const parsed = dispatchVisitSchema.parse(raw);
     const visit = await dispatchServiceVisit(ctx, parsed);
+    revalidateServicePaths();
+    return { ok: true, data: { id: visit.id } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function rescheduleServiceVisitAction(input: {
+  visitId: string;
+  leadEngineerId: string;
+  supportingEngineerIds: string[];
+  scheduledStartAt: string;
+  scheduledEndAt: string;
+  conflictOverrideReason?: string;
+}): Promise<ActionResult<{ id: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const visit = await rescheduleServiceVisit(ctx, input);
     revalidateServicePaths();
     return { ok: true, data: { id: visit.id } };
   } catch (err) {

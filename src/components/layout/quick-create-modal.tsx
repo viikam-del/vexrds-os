@@ -59,16 +59,18 @@ export function QuickCreateModal({
   mode,
   currentEmployeeId,
   onClose,
+  prefetch = false,
 }: {
   mode: QuickCreateMode;
   currentEmployeeId: string;
   onClose: () => void;
+  prefetch?: boolean;
 }) {
   const [options, setOptions] = React.useState<QuickCreateOptions | null>(null);
   const [optsError, setOptsError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (!mode || options) return;
+    if ((!mode && !prefetch) || options) return;
     let active = true;
     fetch("/api/quick-create-options")
       .then((r) => (r.ok ? r.json() : null))
@@ -87,7 +89,7 @@ export function QuickCreateModal({
     return () => {
       active = false;
     };
-  }, [mode, options]);
+  }, [mode, prefetch, options]);
 
   if (!mode) return null;
 
@@ -465,7 +467,7 @@ function QuickCreateFormDialog({
           {mode === "lead" ? (
             <>
               <FormChipGroup
-                label="Machine / Product Interest"
+                label="Quick Product Presets"
                 items={PRINT_INTEREST_CHIPS}
                 selectedValue={notes}
                 onSelect={setNotes}

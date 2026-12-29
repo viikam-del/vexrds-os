@@ -870,21 +870,43 @@ export async function moveOpportunityStage(
     }
   }
 
+  const stageChanged = existing.stage_code !== updated.stage_code;
+  const nextActionChanged =
+    (input.nextAction ?? "").trim() !== (existing.next_action ?? "").trim();
+
   await Promise.all([
-    logInteraction(ctx, {
-      customerId: updated.customer_id,
-      leadId: updated.lead_id,
-      opportunityId: updated.id,
-      interactionType: "status_change",
-      summary: `Pipeline stage updated: ${existing.stage_code} → ${updated.stage_code}`,
-      details: updated.lost_reason ?? "",
-    }),
+    stageChanged
+      ? logInteraction(ctx, {
+          customerId: updated.customer_id,
+          leadId: updated.lead_id,
+          opportunityId: updated.id,
+          interactionType: "status_change",
+          summary: `Pipeline stage updated: ${existing.stage_code} → ${updated.stage_code}`,
+          details: updated.lost_reason ?? "",
+        })
+      : nextActionChanged && nextAction.trim()
+        ? logInteraction(ctx, {
+            customerId: updated.customer_id,
+            leadId: updated.lead_id,
+            opportunityId: updated.id,
+            interactionType: "note",
+            summary: `Next action updated: ${nextAction.trim()}`,
+          })
+        : Promise.resolve(),
     writeAuditLog(ctx, {
-      action: "opportunity.stage_changed",
+      action: stageChanged
+        ? "opportunity.stage_changed"
+        : "opportunity.next_action_updated",
       entityType: "opportunity",
       entityId: updated.id,
-      previousValues: { stage_code: existing.stage_code },
-      newValues: { stage_code: updated.stage_code },
+      previousValues: {
+        stage_code: existing.stage_code,
+        next_action: existing.next_action,
+      },
+      newValues: {
+        stage_code: updated.stage_code,
+        next_action: updated.next_action,
+      },
     }),
   ]);
 
@@ -1142,6 +1164,54 @@ export async function completeFollowUp(
       customerId: existing.customer_id,
     });
   }
+}
+
+export async function snoozeFollowUp(
+  ctx: AuthContext,
+  followUpId: string,
+  nextDueAt: string
+): Promise<{ dueAt: string }> {
+  const supabase = await createServerSupabaseClient();
+  const { data: existing } = await supabase
+    .from("follow_ups")
+    .select("*")
+    .eq("id", followUpId)
+    .eq("company_id", ctx.company.id)
+    .is("deleted_at", null)
+    .maybeSingle<FollowUpRow>();
+
+  if (!existing) throw new NotFoundError("Follow-up");
+  if (
+    existing.assigned_to !== ctx.employee.id &&
+    !hasPermission(ctx.permissions, "crm", "edit")
+  ) {
+    throw new PermissionError("crm", "edit");
+  }
+
+  const { error } = await supabase
+    .from("follow_ups")
+    .update({
+      due_at: nextDueAt,
+      status: "pending",
+      completed_at: null,
+      updated_by: ctx.employee.id,
+    })
+    .eq("id", followUpId)
+    .eq("company_id", ctx.company.id);
+
+  if (error) {
+    throw new Error(`Failed to snooze follow-up: ${error.message}`);
+  }
+
+  await logActivity(ctx, {
+    action: "follow_up.snoozed",
+    summary: `Snoozed follow-up "${existing.title}" to ${new Date(nextDueAt).toLocaleDateString()}`,
+    entityType: "follow_up",
+    entityId: existing.id,
+    customerId: existing.customer_id,
+  });
+
+  return { dueAt: nextDueAt };
 }
 
 export async function getCrmDashboardData(

@@ -48,6 +48,7 @@ export default async function CrmFollowUpsPage({
       />
       <FollowUpsClient
         currentEmployeeId={auth.employee.id}
+        nowIso={new Date().toISOString()}
         followUps={followUps}
         employees={employees}
         customers={customers}

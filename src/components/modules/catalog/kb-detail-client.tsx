@@ -29,6 +29,7 @@ import {
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MarkdownContent } from "@/components/shared/markdown-content";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -69,6 +70,7 @@ export function KbDetailClient({
   const [sharingPack, setSharingPack] = React.useState(false);
   const [sharingFileId, setSharingFileId] = React.useState<string | null>(null);
   const [cachedShareUrl, setCachedShareUrl] = React.useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = React.useState(false);
 
   const mediaLinks = article.media_links ?? [];
 
@@ -114,6 +116,8 @@ export function KbDetailClient({
     if (!data) return;
     try {
       await navigator.clipboard.writeText(data.shareUrl);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2000);
       toast({
         tone: "success",
         title: "Customer link copied",
@@ -194,7 +198,7 @@ export function KbDetailClient({
               onClick={handleCopyShareLink}
             >
               <Copy className="h-3.5 w-3.5" />
-              Copy Share Link
+              {copiedShare ? "Copied Link!" : "Copy Share Link"}
             </Button>
             {canEdit ? (
               <Button
@@ -332,10 +336,14 @@ export function KbDetailClient({
                 </div>
               ) : null}
 
-              <div className="whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
-                {article.content_markdown ||
-                  "No inline markdown body recorded — view or share the brochures, photos, videos, and Drive links below."}
-              </div>
+              {article.content_markdown ? (
+                <MarkdownContent content={article.content_markdown} />
+              ) : (
+                <p className="text-sm leading-relaxed text-text-secondary">
+                  No inline markdown body recorded — view or share the brochures,
+                  photos, videos, and Drive links below.
+                </p>
+              )}
 
               {article.tags.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5 border-t border-border-default pt-3">

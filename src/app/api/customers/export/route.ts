@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireActionAuthContext, requirePermission } from "@/core/auth/context";
 import { toActionError } from "@/core/errors/app-error";
+import { listSystemConfigs } from "@/modules/admin/service";
 import { listCustomers } from "@/modules/customers/service";
 
 function escapeCsvCell(value: string | null | undefined): string {
@@ -8,11 +9,21 @@ function escapeCsvCell(value: string | null | undefined): string {
   return `"${s}"`;
 }
 
+function formatEnumLabel(value: string): string {
+  return value
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 export async function GET() {
   try {
     const ctx = await requireActionAuthContext();
     requirePermission(ctx, "customers", "export");
-    const customers = await listCustomers(ctx);
+    const [customers, categories] = await Promise.all([
+      listCustomers(ctx),
+      listSystemConfigs(ctx.company.id, "customer_category"),
+    ]);
+    const catLabels = new Map(categories.map((c) => [c.code, c.label]));
 
     const header = [
       "Customer Code",
@@ -30,8 +41,8 @@ export async function GET() {
       [
         escapeCsvCell(c.customer_code),
         escapeCsvCell(c.business_name),
-        escapeCsvCell(c.category),
-        escapeCsvCell(c.status),
+        escapeCsvCell(catLabels.get(c.category) ?? formatEnumLabel(c.category)),
+        escapeCsvCell(formatEnumLabel(c.status)),
         escapeCsvCell(c.primary_phone),
         escapeCsvCell(c.primary_email),
         escapeCsvCell(c.relationship_manager?.full_name ?? ""),

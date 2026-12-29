@@ -50,6 +50,7 @@ import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/utils";
+import { useSyncedState } from "@/lib/use-synced-state";
 
 interface Props {
   data: {
@@ -170,6 +171,8 @@ export function Customer360Client({
   const [archiving, setArchiving] = React.useState(false);
   const [addContactOpen, setAddContactOpen] = React.useState(false);
   const [addLocationOpen, setAddLocationOpen] = React.useState(false);
+  const [contactRows, setContactRows] = useSyncedState(contacts);
+  const [locationRows, setLocationRows] = useSyncedState(locations);
 
   const categoryLabel =
     categories.find((c) => c.code === customer.category)?.label ??
@@ -190,7 +193,6 @@ export function Customer360Client({
     toast({ tone: "success", title: "Customer archived" });
     setArchiveOpen(false);
     router.push("/customers");
-    router.refresh();
   }
 
   return (
@@ -246,7 +248,7 @@ export function Customer360Client({
           {
             id: "contacts",
             label: "Contacts & Sites",
-            count: contacts.length + locations.length,
+            count: contactRows.length + locationRows.length,
           },
           {
             id: "sales",
@@ -337,6 +339,32 @@ export function Customer360Client({
                     {customer.relationship_manager?.full_name ?? "Unassigned"}
                   </p>
                 </div>
+                {(() => {
+                  const billing = customer.billing_address as {
+                    line1?: string;
+                    city?: string;
+                    state?: string;
+                  } | null;
+                  const primaryLoc =
+                    locationRows.find((l) => l.is_primary) ?? locationRows[0];
+                  const cityDisplay =
+                    primaryLoc?.city || billing?.city || "";
+                  const addrDisplay =
+                    primaryLoc?.address_line1 || billing?.line1 || "";
+                  if (!cityDisplay && !addrDisplay) return null;
+                  return (
+                    <div className="sm:col-span-2">
+                      <p className="text-xs text-text-muted">
+                        Primary Location / City
+                      </p>
+                      <p className="font-medium text-text-primary">
+                        {[addrDisplay, cityDisplay, primaryLoc?.state ?? billing?.state]
+                          .filter(Boolean)
+                          .join(", ")}
+                      </p>
+                    </div>
+                  );
+                })()}
                 <div className="sm:col-span-2">
                   <p className="text-xs text-text-muted">Account Notes</p>
                   <p className="mt-1 whitespace-pre-wrap text-text-secondary">
@@ -403,11 +431,13 @@ export function Customer360Client({
           <div className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Key Contacts ({contacts.length})</CardTitle>
+                <CardTitle>Key Contacts ({contactRows.length})</CardTitle>
                 {canEdit ? (
                   <Button
                     size="sm"
                     variant="ghost"
+                    aria-label="Add customer contact"
+                    title="Add customer contact"
                     onClick={() => setAddContactOpen(true)}
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -415,10 +445,10 @@ export function Customer360Client({
                 ) : null}
               </CardHeader>
               <CardContent className="space-y-3">
-                {contacts.length === 0 ? (
+                {contactRows.length === 0 ? (
                   <p className="text-xs text-text-muted">No contacts added.</p>
                 ) : (
-                  contacts.slice(0, 3).map((c) => (
+                  contactRows.slice(0, 3).map((c) => (
                     <div
                       key={c.id}
                       className="rounded-md border border-border-default p-3 text-xs"
@@ -447,11 +477,13 @@ export function Customer360Client({
 
             <Card>
               <CardHeader>
-                <CardTitle>Site Locations ({locations.length})</CardTitle>
+                <CardTitle>Site Locations ({locationRows.length})</CardTitle>
                 {canEdit ? (
                   <Button
                     size="sm"
                     variant="ghost"
+                    aria-label="Add site location"
+                    title="Add site location"
                     onClick={() => setAddLocationOpen(true)}
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -459,10 +491,10 @@ export function Customer360Client({
                 ) : null}
               </CardHeader>
               <CardContent className="space-y-3">
-                {locations.length === 0 ? (
+                {locationRows.length === 0 ? (
                   <p className="text-xs text-text-muted">No site locations added.</p>
                 ) : (
-                  locations.slice(0, 3).map((loc) => (
+                  locationRows.slice(0, 3).map((loc) => (
                     <div
                       key={loc.id}
                       className="rounded-md border border-border-default p-3 text-xs"
@@ -492,7 +524,7 @@ export function Customer360Client({
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-text-primary">
-                Customer Contacts ({contacts.length})
+                Customer Contacts ({contactRows.length})
               </h2>
               {canEdit ? (
                 <Button size="sm" onClick={() => setAddContactOpen(true)}>
@@ -502,7 +534,7 @@ export function Customer360Client({
               ) : null}
             </div>
 
-            {contacts.length === 0 ? (
+            {contactRows.length === 0 ? (
               <EmptyState
                 icon={UserPlus}
                 title="No contacts recorded"
@@ -510,7 +542,7 @@ export function Customer360Client({
               />
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {contacts.map((c) => (
+                {contactRows.map((c) => (
                   <Card key={c.id}>
                     <CardContent className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
@@ -547,7 +579,7 @@ export function Customer360Client({
           <div className="space-y-4 border-t border-border-default pt-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-text-primary">
-                Business &amp; Plant Locations ({locations.length})
+                Business &amp; Plant Locations ({locationRows.length})
               </h2>
               {canEdit ? (
                 <Button size="sm" onClick={() => setAddLocationOpen(true)}>
@@ -557,7 +589,7 @@ export function Customer360Client({
               ) : null}
             </div>
 
-            {locations.length === 0 ? (
+            {locationRows.length === 0 ? (
               <EmptyState
                 icon={MapPin}
                 title="No site locations added"
@@ -565,7 +597,7 @@ export function Customer360Client({
               />
             ) : (
               <div className="grid gap-4 sm:grid-cols-2">
-                {locations.map((loc) => (
+                {locationRows.map((loc) => (
                   <Card key={loc.id}>
                     <CardContent className="space-y-1.5 text-sm">
                       <div className="flex items-center justify-between">
@@ -975,9 +1007,21 @@ export function Customer360Client({
         open={addContactOpen}
         onClose={() => setAddContactOpen(false)}
         customerId={customer.id}
-        onSaved={() => {
+        companyId={customer.company_id}
+        onSaved={(created) => {
           setAddContactOpen(false);
-          router.refresh();
+          setContactRows((prev) => [
+            created,
+            ...(created.is_primary
+              ? prev.map((c) => ({ ...c, is_primary: false }))
+              : prev),
+          ]);
+          toast({
+            tone: "success",
+            title: "Contact added",
+            description: `${created.full_name} is now listed on this customer.`,
+          });
+          React.startTransition(() => router.refresh());
         }}
       />
 
@@ -985,10 +1029,22 @@ export function Customer360Client({
         open={addLocationOpen}
         onClose={() => setAddLocationOpen(false)}
         customerId={customer.id}
-        contacts={contacts}
-        onSaved={() => {
+        companyId={customer.company_id}
+        contacts={contactRows}
+        onSaved={(created) => {
           setAddLocationOpen(false);
-          router.refresh();
+          setLocationRows((prev) => [
+            created,
+            ...(created.is_primary
+              ? prev.map((l) => ({ ...l, is_primary: false }))
+              : prev),
+          ]);
+          toast({
+            tone: "success",
+            title: "Location added",
+            description: `${created.location_name} is now listed on this customer.`,
+          });
+          React.startTransition(() => router.refresh());
         }}
       />
 
@@ -1166,12 +1222,14 @@ function AddContactDialog({
   open,
   onClose,
   customerId,
+  companyId,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   customerId: string;
-  onSaved: () => void;
+  companyId: string;
+  onSaved: (created: CustomerContactRow) => void;
 }) {
   const [fullName, setFullName] = React.useState("");
   const [designation, setDesignation] = React.useState("");
@@ -1209,13 +1267,29 @@ function AddContactDialog({
       setError(res.error);
       return;
     }
+    const nowIso = new Date().toISOString();
+    const created: CustomerContactRow = {
+      id: res.data.id,
+      company_id: companyId,
+      customer_id: customerId,
+      full_name: fullName.trim(),
+      designation: designation.trim() || null,
+      department: department.trim() || null,
+      phones,
+      emails,
+      is_primary: isPrimary,
+      notes: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+      deleted_at: null,
+    };
     setFullName("");
     setDesignation("");
     setDepartment("");
     setPhonesRaw("");
     setEmailsRaw("");
     setIsPrimary(false);
-    onSaved();
+    onSaved(created);
   }
 
   return (
@@ -1227,8 +1301,14 @@ function AddContactDialog({
           </div>
         ) : null}
         <div>
-          <label className="mb-1 block text-xs font-medium">Full Name *</label>
+          <label
+            htmlFor="contact-full-name"
+            className="mb-1 block text-xs font-medium"
+          >
+            Full Name *
+          </label>
           <Input
+            id="contact-full-name"
             required
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
@@ -1236,25 +1316,41 @@ function AddContactDialog({
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium">Designation</label>
+            <label
+              htmlFor="contact-designation"
+              className="mb-1 block text-xs font-medium"
+            >
+              Designation
+            </label>
             <Input
+              id="contact-designation"
               value={designation}
               onChange={(e) => setDesignation(e.target.value)}
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Department</label>
+            <label
+              htmlFor="contact-department"
+              className="mb-1 block text-xs font-medium"
+            >
+              Department
+            </label>
             <Input
+              id="contact-department"
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
             />
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium">
+          <label
+            htmlFor="contact-phones"
+            className="mb-1 block text-xs font-medium"
+          >
             Phone Number(s) * (comma-separated for multiple)
           </label>
           <Input
+            id="contact-phones"
             required
             value={phonesRaw}
             onChange={(e) => setPhonesRaw(e.target.value)}
@@ -1262,10 +1358,14 @@ function AddContactDialog({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium">
+          <label
+            htmlFor="contact-emails"
+            className="mb-1 block text-xs font-medium"
+          >
             Email(s) (comma-separated for multiple)
           </label>
           <Input
+            id="contact-emails"
             value={emailsRaw}
             onChange={(e) => setEmailsRaw(e.target.value)}
             placeholder="ops@company.com, owner@company.com"
@@ -1296,14 +1396,16 @@ function AddLocationDialog({
   open,
   onClose,
   customerId,
+  companyId,
   contacts,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   customerId: string;
+  companyId: string;
   contacts: CustomerContactRow[];
-  onSaved: () => void;
+  onSaved: (created: CustomerLocationRow) => void;
 }) {
   const [locationName, setLocationName] = React.useState("");
   const [addressLine1, setAddressLine1] = React.useState("");
@@ -1337,6 +1439,25 @@ function AddLocationDialog({
       setError(res.error);
       return;
     }
+    const nowIso = new Date().toISOString();
+    const created: CustomerLocationRow = {
+      id: res.data.id,
+      company_id: companyId,
+      customer_id: customerId,
+      location_name: locationName.trim(),
+      address_line1: addressLine1.trim(),
+      address_line2: addressLine2.trim() || null,
+      city: city.trim(),
+      state: state.trim() || null,
+      postal_code: postalCode.trim() || null,
+      country: "India",
+      site_contact_id: siteContactId || null,
+      is_primary: isPrimary,
+      notes: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+      deleted_at: null,
+    };
     setLocationName("");
     setAddressLine1("");
     setAddressLine2("");
@@ -1345,7 +1466,7 @@ function AddLocationDialog({
     setPostalCode("");
     setSiteContactId("");
     setIsPrimary(false);
-    onSaved();
+    onSaved(created);
   }
 
   return (
@@ -1357,10 +1478,14 @@ function AddLocationDialog({
           </div>
         ) : null}
         <div>
-          <label className="mb-1 block text-xs font-medium">
+          <label
+            htmlFor="loc-name"
+            className="mb-1 block text-xs font-medium"
+          >
             Location / Unit Name *
           </label>
           <Input
+            id="loc-name"
             required
             value={locationName}
             onChange={(e) => setLocationName(e.target.value)}
@@ -1368,47 +1493,83 @@ function AddLocationDialog({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium">Address Line 1 *</label>
+          <label
+            htmlFor="loc-address1"
+            className="mb-1 block text-xs font-medium"
+          >
+            Address Line 1 *
+          </label>
           <Input
+            id="loc-address1"
             required
             value={addressLine1}
             onChange={(e) => setAddressLine1(e.target.value)}
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium">Address Line 2</label>
+          <label
+            htmlFor="loc-address2"
+            className="mb-1 block text-xs font-medium"
+          >
+            Address Line 2
+          </label>
           <Input
+            id="loc-address2"
             value={addressLine2}
             onChange={(e) => setAddressLine2(e.target.value)}
           />
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
-            <label className="mb-1 block text-xs font-medium">City *</label>
+            <label
+              htmlFor="loc-city"
+              className="mb-1 block text-xs font-medium"
+            >
+              City *
+            </label>
             <Input
+              id="loc-city"
               required
               value={city}
               onChange={(e) => setCity(e.target.value)}
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">State</label>
+            <label
+              htmlFor="loc-state"
+              className="mb-1 block text-xs font-medium"
+            >
+              State
+            </label>
             <Input
+              id="loc-state"
               value={state}
               onChange={(e) => setState(e.target.value)}
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Postal Code</label>
+            <label
+              htmlFor="loc-postal"
+              className="mb-1 block text-xs font-medium"
+            >
+              Postal Code
+            </label>
             <Input
+              id="loc-postal"
               value={postalCode}
               onChange={(e) => setPostalCode(e.target.value)}
             />
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium">Site Contact</label>
+          <label
+            htmlFor="loc-site-contact"
+            className="mb-1 block text-xs font-medium"
+          >
+            Site Contact
+          </label>
           <Select
+            id="loc-site-contact"
             value={siteContactId}
             onChange={(e) => setSiteContactId(e.target.value)}
           >

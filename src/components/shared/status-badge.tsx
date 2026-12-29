@@ -22,6 +22,7 @@ const STATUS_TONE_MAP: Record<string, BadgeTone> = {
   contacted: "blue",
   interested: "indigo",
   meeting_scheduled: "indigo",
+  product_demo: "amber",
   product_demonstration: "blue",
   demonstration: "blue",
   negotiation: "amber",

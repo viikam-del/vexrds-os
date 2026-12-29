@@ -486,6 +486,9 @@ function EmployeeFormDialog({
   const isEdit = Boolean(employee);
   const [fullName, setFullName] = React.useState(employee?.full_name ?? "");
   const [email, setEmail] = React.useState(employee?.email ?? "");
+  const normalizedEmail = email.trim();
+  const isEmailValid =
+    isEdit || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
   const [phone, setPhone] = React.useState(employee?.phone ?? "");
   const [designation, setDesignation] = React.useState(
     employee?.designation ?? ""
@@ -573,32 +576,49 @@ function EmployeeFormDialog({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
+            <label
+              htmlFor="emp-full-name"
+              className="mb-1 block text-xs font-medium text-text-primary"
+            >
               Full Name *
             </label>
             <Input
+              id="emp-full-name"
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
+            <label
+              htmlFor="emp-work-email"
+              className="mb-1 block text-xs font-medium text-text-primary"
+            >
               Work Email *
             </label>
             <Input
+              id="emp-work-email"
               type="email"
               required
               disabled={isEdit}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
+            {!isEdit && email.trim().length > 0 && !isEmailValid ? (
+              <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                Enter a valid work email address (e.g. name@company.com).
+              </p>
+            ) : null}
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
+            <label
+              htmlFor="emp-designation"
+              className="mb-1 block text-xs font-medium text-text-primary"
+            >
               Designation *
             </label>
             <Input
+              id="emp-designation"
               required
               value={designation}
               onChange={(e) => setDesignation(e.target.value)}
@@ -606,16 +626,27 @@ function EmployeeFormDialog({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
+            <label
+              htmlFor="emp-phone"
+              className="mb-1 block text-xs font-medium text-text-primary"
+            >
               Phone Number
             </label>
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input
+              id="emp-phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-text-primary">
+            <label
+              htmlFor="emp-reporting-manager"
+              className="mb-1 block text-xs font-medium text-text-primary"
+            >
               Reporting Manager
             </label>
             <Select
+              id="emp-reporting-manager"
               value={reportingManagerId}
               onChange={(e) => setReportingManagerId(e.target.value)}
             >
@@ -630,10 +661,14 @@ function EmployeeFormDialog({
 
           {isEdit ? (
             <div>
-              <label className="mb-1 block text-xs font-medium text-text-primary">
+              <label
+                htmlFor="emp-account-status"
+                className="mb-1 block text-xs font-medium text-text-primary"
+              >
                 Account Status
               </label>
               <Select
+                id="emp-account-status"
                 value={status}
                 onChange={(e) =>
                   setStatus(e.target.value as "invited" | "active" | "inactive")
@@ -720,7 +755,10 @@ function EmployeeFormDialog({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving || selectedRoleIds.length === 0}>
+          <Button
+            type="submit"
+            disabled={saving || selectedRoleIds.length === 0 || !isEmailValid}
+          >
             {saving
               ? "Saving..."
               : isEdit

@@ -32,7 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ProductFormDialog } from "./catalog-client";
 import { MachineExportDialog } from "./machine-export-dialog";
-import { formatNumber } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 
 interface Props {
   detail: {
@@ -74,6 +74,7 @@ interface Props {
   };
   allProducts: ProductListItem[];
   categories: SystemConfigRow[];
+  currency?: string;
   canEdit: boolean;
   canCreateCompat: boolean;
   canCreateKb: boolean;
@@ -84,6 +85,7 @@ export function ProductDetailClient({
   detail,
   allProducts,
   categories,
+  currency = "INR",
   canEdit,
   canCreateCompat,
   canCreateKb,
@@ -203,7 +205,7 @@ export function ProductDetailClient({
                   <div className="rounded-md border border-border-default bg-canvas px-3 py-2 text-xs">
                     <p className="text-text-muted">Unit Price</p>
                     <p className="mt-0.5 text-sm font-semibold text-text-primary">
-                      {formatNumber(product.unit_price ?? 0)}
+                      {formatCurrency(product.unit_price ?? 0, currency)}
                     </p>
                   </div>
                   <div className="rounded-md border border-border-default bg-canvas px-3 py-2 text-xs">

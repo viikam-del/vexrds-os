@@ -193,18 +193,20 @@ export async function createCustomer(
     });
   }
 
-  // Create initial primary location if billing address has city/line1
-  if (input.billingAddress?.line1 && input.billingAddress?.city) {
+  // Create initial primary location if billing address has city or line1
+  const initialCity = input.billingAddress?.city?.trim() ?? "";
+  const initialLine1 = input.billingAddress?.line1?.trim() ?? "";
+  if (initialCity || initialLine1) {
     await supabase.from("customer_locations").insert({
       company_id: ctx.company.id,
       customer_id: created.id,
       location_name: "Head Office / Primary Site",
-      address_line1: input.billingAddress.line1,
-      address_line2: input.billingAddress.line2 || null,
-      city: input.billingAddress.city,
-      state: input.billingAddress.state || null,
-      postal_code: input.billingAddress.postalCode || null,
-      country: input.billingAddress.country || "India",
+      address_line1: initialLine1 || initialCity,
+      address_line2: input.billingAddress?.line2 || null,
+      city: initialCity || initialLine1,
+      state: input.billingAddress?.state || null,
+      postal_code: input.billingAddress?.postalCode || null,
+      country: input.billingAddress?.country || "India",
       is_primary: true,
       created_by: ctx.employee.id,
     });

@@ -30,6 +30,7 @@ import {
   logInteraction,
   moveOpportunityStage,
   setLeadStatus,
+  snoozeFollowUp,
   updateLead,
   updateOpportunity,
   wonDealHandoff,
@@ -186,6 +187,23 @@ export async function setFollowUpStatusAction(
     await completeFollowUp(ctx, followUpId, status);
     revalidateCrmPaths();
     return { ok: true, data: undefined };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function snoozeFollowUpAction(
+  followUpId: string,
+  daysToAdd: number
+): Promise<ActionResult<{ dueAt: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const safeDays = Math.min(90, Math.max(1, Math.round(daysToAdd)));
+    const nextDue = new Date(Date.now() + safeDays * 24 * 60 * 60 * 1000);
+    nextDue.setHours(10, 0, 0, 0);
+    const res = await snoozeFollowUp(ctx, followUpId, nextDue.toISOString());
+    revalidateCrmPaths();
+    return { ok: true, data: res };
   } catch (err) {
     return toActionError(err);
   }

@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs } from "@/components/ui/tabs";
-import { formatNumber } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 
 interface Props {
   bundle: ManagementIntelligenceBundle;
@@ -180,7 +180,7 @@ export function ManagementDashboardClient({
           <CardContent>
             <p className="text-xs text-text-muted">Active Pipeline Value</p>
             <p className="mt-1 text-xl font-semibold text-text-primary">
-              {currency} {formatNumber(report.crm.pipelineValue)}
+              {formatCurrency(report.crm.pipelineValue, currency)}
             </p>
             <p className="mt-1 text-[11px] text-text-secondary">
               {report.crm.activeOpportunities} active deals · {report.crm.conversionRatePct}% win rate
@@ -191,7 +191,7 @@ export function ManagementDashboardClient({
           <CardContent>
             <p className="text-xs text-text-muted">Won Deals ({preset.toUpperCase()})</p>
             <p className="mt-1 text-xl font-semibold text-emerald-700">
-              {currency} {formatNumber(report.crm.wonValue)}
+              {formatCurrency(report.crm.wonValue, currency)}
             </p>
             <p className="mt-1 text-[11px] text-text-secondary">
               {report.crm.wonCount} won · {report.crm.totalLeads} leads captured
@@ -522,7 +522,7 @@ export function ManagementDashboardClient({
                         {s.stageCode.replace(/_/g, " ")} ({s.count})
                       </span>
                       <span className="font-mono text-text-secondary">
-                        {currency} {formatNumber(s.value)}
+                        {formatCurrency(s.value, currency)}
                       </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-subtle">

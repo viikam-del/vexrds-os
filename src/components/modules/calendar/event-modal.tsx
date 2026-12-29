@@ -4,7 +4,12 @@ import * as React from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import type { SystemConfigRow } from "@/core/db/types";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
-import type { ScheduleConflict } from "@/modules/calendar/conflict-check";
+import {
+  detectScheduleOverlaps,
+  type ExistingEventSlot,
+  type ExistingUnavailabilitySlot,
+  type ScheduleConflict,
+} from "@/modules/calendar/conflict-check";
 import type { CalendarEventView } from "@/modules/calendar/service";
 import type { CustomerListItem } from "@/modules/customers/service";
 import {
@@ -29,6 +34,7 @@ import {
   addMinutesToTimeString,
   EVENT_DURATION_CHIPS,
 } from "@/lib/form-presets";
+import { formatTime } from "@/lib/utils";
 
 interface EventModalProps {
   open: boolean;
@@ -50,6 +56,8 @@ interface EventModalProps {
   defaultOpportunityId?: string | null;
   defaultModuleSource?: "calendar" | "crm";
   existingEvent?: CalendarEventView | null;
+  existingEvents?: ExistingEventSlot[];
+  existingUnavailabilities?: ExistingUnavailabilitySlot[];
 }
 
 function toLocalDateInput(iso?: string): string {
@@ -81,6 +89,8 @@ export function EventModal({
   defaultOpportunityId = null,
   defaultModuleSource = "calendar",
   existingEvent = null,
+  existingEvents = [],
+  existingUnavailabilities = [],
 }: EventModalProps) {
   const isEdit = Boolean(existingEvent);
   const defaultCategory =
@@ -140,49 +150,98 @@ export function EventModal({
     React.useState(false);
   const [overrideReqSent, setOverrideReqSent] = React.useState(false);
 
-  const [conflicts, setConflicts] = React.useState<ScheduleConflict[]>([]);
+  const [remoteConflictState, setRemoteConflictState] = React.useState<{
+    key: string;
+    items: ScheduleConflict[];
+  } | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const submittingRef = React.useRef(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  const employeeNameMap = React.useMemo(
+    () => new Map(employees.map((emp) => [emp.id, emp.full_name])),
+    [employees]
+  );
+
   const startIso = React.useMemo(() => {
+    if (!dateStr || !startTime) return "";
     const dt = new Date(`${dateStr}T${startTime}:00`);
     return Number.isNaN(dt.getTime()) ? "" : dt.toISOString();
   }, [dateStr, startTime]);
 
   const endIso = React.useMemo(() => {
+    if (!dateStr || !endTime) return "";
     const dt = new Date(`${dateStr}T${endTime}:00`);
     return Number.isNaN(dt.getTime()) ? "" : dt.toISOString();
   }, [dateStr, endTime]);
 
-  React.useEffect(() => {
-    if (!open || !startIso || !endIso || new Date(endIso) <= new Date(startIso)) {
-      return;
-    }
-    const employeeIds = Array.from(
-      new Set([primaryEmployeeId, ...supportingIds])
-    );
+  const isInvalidInterval =
+    !startIso || !endIso || new Date(endIso) <= new Date(startIso);
 
+  const conflictEmployeeIds = React.useMemo(
+    () => Array.from(new Set([primaryEmployeeId, ...supportingIds])),
+    [primaryEmployeeId, supportingIds]
+  );
+
+  const conflictKey =
+    open && !isInvalidInterval
+      ? `${startIso}:${endIso}:${conflictEmployeeIds.join(",")}:${existingEvent?.id ?? ""}`
+      : "";
+
+  const localConflicts = React.useMemo(() => {
+    if (
+      !conflictKey ||
+      (existingEvents.length === 0 && existingUnavailabilities.length === 0)
+    ) {
+      return [];
+    }
+    return detectScheduleOverlaps({
+      startAt: startIso,
+      endAt: endIso,
+      employeeIds: conflictEmployeeIds,
+      employeeNames: employeeNameMap,
+      existingEvents,
+      unavailabilities: existingUnavailabilities,
+      excludeEventId: existingEvent?.id,
+    });
+  }, [
+    conflictKey,
+    startIso,
+    endIso,
+    conflictEmployeeIds,
+    employeeNameMap,
+    existingEvents,
+    existingUnavailabilities,
+    existingEvent?.id,
+  ]);
+
+  const conflicts = !conflictKey
+    ? []
+    : remoteConflictState?.key === conflictKey
+      ? remoteConflictState.items
+      : localConflicts;
+
+  React.useEffect(() => {
+    if (!conflictKey) return;
+
+    let active = true;
     const timer = setTimeout(async () => {
       const res = await checkConflictsAction({
-        employeeIds,
+        employeeIds: conflictEmployeeIds,
         startAt: startIso,
         endAt: endIso,
         excludeEventId: existingEvent?.id,
       });
-      if (res.ok) {
-        setConflicts(res.data);
+      if (active && res.ok) {
+        setRemoteConflictState({ key: conflictKey, items: res.data });
       }
-    }, 250);
+    }, 180);
 
-    return () => clearTimeout(timer);
-  }, [
-    open,
-    startIso,
-    endIso,
-    primaryEmployeeId,
-    supportingIds,
-    existingEvent?.id,
-  ]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [conflictKey, conflictEmployeeIds, startIso, endIso, existingEvent?.id]);
 
   function toggleSupporter(empId: string) {
     setSupportingIds((prev) =>
@@ -227,12 +286,14 @@ export function EventModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current || saving) return;
     setError(null);
     if (!startIso || !endIso || new Date(endIso) <= new Date(startIso)) {
       setError("End time must be after start time.");
       return;
     }
 
+    submittingRef.current = true;
     setSaving(true);
     const payload = {
       title,
@@ -254,22 +315,26 @@ export function EventModal({
         isEdit || recurrenceRule === "none" ? 1 : Number(recurrenceCount || 1),
     };
 
-    const res =
-      isEdit && existingEvent
-        ? await updateCalendarEventAction({
-            ...payload,
-            eventId: existingEvent.id,
-            status: existingEvent.status,
-          })
-        : await createCalendarEventAction(payload);
+    try {
+      const res =
+        isEdit && existingEvent
+          ? await updateCalendarEventAction({
+              ...payload,
+              eventId: existingEvent.id,
+              status: existingEvent.status,
+            })
+          : await createCalendarEventAction(payload);
 
-    setSaving(false);
-    if (!res.ok) {
-      setError(res.error);
-      return;
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+
+      onSaved({ title, startAt: startIso, categoryCode });
+    } finally {
+      submittingRef.current = false;
+      setSaving(false);
     }
-
-    onSaved({ title, startAt: startIso, categoryCode });
   }
 
   const hasUnresolvedConflict =
@@ -299,17 +364,7 @@ export function EventModal({
                   className="rounded bg-white/80 px-2.5 py-1.5 dark:bg-surface/80"
                 >
                   <span className="font-semibold">{c.employeeName}</span>:{" "}
-                  {c.title} (
-                  {new Date(c.startAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}{" "}
-                  –{" "}
-                  {new Date(c.endAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                  )
+                  {c.title} ({formatTime(c.startAt)} – {formatTime(c.endAt)})
                 </li>
               ))}
             </ul>

@@ -522,6 +522,150 @@ export async function dispatchServiceVisit(
   return visit;
 }
 
+export async function rescheduleServiceVisit(
+  ctx: AuthContext,
+  input: {
+    visitId: string;
+    leadEngineerId: string;
+    supportingEngineerIds: string[];
+    scheduledStartAt: string;
+    scheduledEndAt: string;
+    conflictOverrideReason?: string;
+  }
+): Promise<ServiceVisitRow> {
+  requirePermission(ctx, "service", "assign");
+  const supabase = await createServerSupabaseClient();
+
+  const { data: visit } = await supabase
+    .from("service_visits")
+    .select("*, ticket:service_tickets!service_visits_ticket_id_fkey (id, ticket_number, customer_id)")
+    .eq("id", input.visitId)
+    .eq("company_id", ctx.company.id)
+    .maybeSingle<ServiceVisitRow & { ticket: { id: string; ticket_number: string; customer_id: string } | null }>();
+
+  if (!visit) throw new NotFoundError("Service visit");
+
+  const supporterIds = Array.from(
+    new Set(
+      input.supportingEngineerIds.filter((id) => id !== input.leadEngineerId)
+    )
+  );
+  const allEngineers = [input.leadEngineerId, ...supporterIds];
+
+  const { data: linkedEvent } = await supabase
+    .from("calendar_events")
+    .select("id")
+    .eq("company_id", ctx.company.id)
+    .eq("service_visit_id", visit.id)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  const conflicts = await checkEmployeeConflicts(ctx, {
+    employeeIds: allEngineers,
+    startAt: input.scheduledStartAt,
+    endAt: input.scheduledEndAt,
+    excludeEventId: linkedEvent?.id,
+  });
+  if (conflicts.length > 0 && !input.conflictOverrideReason?.trim()) {
+    throw new ConflictError(
+      `Schedule conflict for ${conflicts.map((c) => c.employeeName).join(", ")}.`,
+      { conflicts }
+    );
+  }
+  if (
+    conflicts.length > 0 &&
+    !hasPermission(ctx.permissions, "calendar", "override_conflict")
+  ) {
+    throw new PermissionError("calendar", "override_conflict");
+  }
+
+  const { data: updated, error } = await supabase
+    .from("service_visits")
+    .update({
+      lead_engineer_id: input.leadEngineerId,
+      scheduled_start_at: input.scheduledStartAt,
+      scheduled_end_at: input.scheduledEndAt,
+      updated_by: ctx.employee.id,
+    })
+    .eq("company_id", ctx.company.id)
+    .eq("id", visit.id)
+    .select("*")
+    .single<ServiceVisitRow>();
+
+  if (error || !updated) {
+    throw new Error(`Failed to reschedule visit: ${error?.message ?? "Unknown error"}`);
+  }
+
+  await supabase.from("visit_engineers").delete().eq("visit_id", visit.id);
+  await supabase.from("visit_engineers").insert([
+    { visit_id: visit.id, employee_id: input.leadEngineerId },
+    ...supporterIds.map((employee_id) => ({ visit_id: visit.id, employee_id })),
+  ]);
+
+  await supabase
+    .from("service_tickets")
+    .update({
+      primary_engineer_id: input.leadEngineerId,
+      scheduled_at: input.scheduledStartAt,
+      updated_by: ctx.employee.id,
+    })
+    .eq("company_id", ctx.company.id)
+    .eq("id", visit.ticket_id);
+
+  if (linkedEvent) {
+    await supabase
+      .from("calendar_events")
+      .update({
+        primary_employee_id: input.leadEngineerId,
+        start_at: input.scheduledStartAt,
+        end_at: input.scheduledEndAt,
+        conflict_override_reason: input.conflictOverrideReason?.trim() || null,
+        updated_by: ctx.employee.id,
+      })
+      .eq("company_id", ctx.company.id)
+      .eq("id", linkedEvent.id);
+
+    await supabase.from("event_participants").delete().eq("event_id", linkedEvent.id);
+    await supabase.from("event_participants").insert([
+      {
+        event_id: linkedEvent.id,
+        employee_id: input.leadEngineerId,
+        role_type: "primary",
+        invite_status: "accepted",
+        responded_at: new Date().toISOString(),
+      },
+      ...supporterIds.map((employee_id) => ({
+        event_id: linkedEvent.id,
+        employee_id,
+        role_type: "supporting",
+        invite_status: "pending",
+      })),
+    ]);
+  }
+
+  await Promise.all([
+    logActivity(ctx, {
+      action: "service_visit.rescheduled",
+      summary: `Reassigned / rescheduled Visit #${visit.visit_number} for ${visit.ticket?.ticket_number ?? "ticket"}`,
+      entityType: "service_ticket",
+      entityId: visit.ticket_id,
+      customerId: visit.ticket?.customer_id ?? null,
+    }),
+    writeAuditLog(ctx, {
+      action: "service_visit.rescheduled",
+      entityType: "service_visit",
+      entityId: visit.id,
+      newValues: {
+        lead_engineer_id: input.leadEngineerId,
+        scheduled_start_at: input.scheduledStartAt,
+        scheduled_end_at: input.scheduledEndAt,
+      },
+    }),
+  ]);
+
+  return updated;
+}
+
 export async function listEngineerVisits(
   ctx: AuthContext,
   options?: { engineerId?: string; includeCompleted?: boolean }

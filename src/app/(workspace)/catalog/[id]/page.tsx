@@ -26,6 +26,7 @@ export default async function ProductDetailPage({
       detail={detail}
       allProducts={allProducts}
       categories={categories}
+      currency={auth.company.currency}
       canEdit={can(auth, "catalog", "edit")}
       canCreateCompat={
         can(auth, "catalog", "edit") || can(auth, "catalog", "create")

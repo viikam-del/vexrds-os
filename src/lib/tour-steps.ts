@@ -147,7 +147,7 @@ export function buildPlatformTourSteps(auth: AuthContext): PlatformTourStep[] {
     badge: "All Set",
     title: "Account Settings & Replay Anytime",
     description:
-      "Update your profile or password in Account Settings, or click the ? Tour button in the top bar anytime you want a refresher.",
+      "Update your profile or password in Account Settings, or click the ? Tour button in the sidebar footer (or More menu on mobile) anytime you want a refresher.",
     targetSelector: '[data-tour="tour-trigger"]',
     href: "/settings",
     actionLabel: "View Account Settings",

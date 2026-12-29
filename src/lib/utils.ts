@@ -121,3 +121,34 @@ export function normalizeBusinessName(name: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+export function formatCurrency(
+  value: number | string | null | undefined,
+  currency = "INR"
+): string {
+  const num = typeof value === "string" ? Number(value) : (value ?? 0);
+  if (typeof num !== "number" || Number.isNaN(num)) return `${currency} 0`;
+  try {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 0,
+    }).format(num);
+  } catch {
+    return `${currency} ${formatNumber(num)}`;
+  }
+}
+
+export function getDateKeyInTimeZone(
+  value: string | Date,
+  timeZone = "Asia/Kolkata"
+): string {
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}

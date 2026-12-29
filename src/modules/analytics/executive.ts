@@ -530,9 +530,12 @@ export function computeExecutiveReport(params: {
           v.visit_status !== "completed" &&
           v.visit_status !== "cancelled"
       ).length;
-      const completedVisits = filteredVisits.filter(
-        (v) => v.lead_engineer_id === emp.id && v.visit_status === "completed"
-      ).length;
+      const completedVisits = params.visits.filter((v) => {
+        if (v.lead_engineer_id !== emp.id || v.visit_status !== "completed") {
+          return false;
+        }
+        return inDateWindow(v.service_end_at ?? v.scheduled_start_at, window);
+      }).length;
       const openTasks = params.tasks.filter(
         (t) =>
           t.owner_id === emp.id &&

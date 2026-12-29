@@ -26,7 +26,7 @@ export function PageHeader({
         {breadcrumbs && breadcrumbs.length > 0 ? (
           <nav
             aria-label="Breadcrumb"
-            className="mb-1 flex items-center gap-1 text-xs text-text-muted"
+            className="mb-1 flex flex-wrap items-center gap-1 text-xs text-text-muted"
           >
             {breadcrumbs.map((item, idx) => (
               <React.Fragment key={`${item.label}-${idx}`}>

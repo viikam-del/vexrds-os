@@ -83,6 +83,7 @@ export default async function CalendarPage({
       <CalendarWorkspaceClient
         currentEmployeeId={auth.employee.id}
         timeZone={auth.company.timezone}
+        initialNowIso={now.toISOString()}
         events={events}
         overlayItems={overlayItems}
         pendingInvites={pendingInvites}

@@ -20,7 +20,7 @@ export function Tabs({ items, activeTab, onChange, className }: TabsProps) {
   return (
     <div
       className={cn(
-        "flex w-full max-w-full min-w-0 items-center gap-1 overflow-x-auto border-b border-border-default",
+        "flex w-full max-w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 border-b border-border-default",
         className
       )}
       role="tablist"
@@ -35,7 +35,7 @@ export function Tabs({ items, activeTab, onChange, className }: TabsProps) {
             aria-selected={active}
             onClick={() => onChange(item.id)}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer",
+              "inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer sm:py-2.5 sm:text-[13px]",
               active
                 ? "border-brand-accent text-text-primary"
                 : "border-transparent text-text-secondary hover:text-text-primary"

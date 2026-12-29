@@ -368,6 +368,8 @@ export function AppShell({
                 <button
                   type="button"
                   data-tour="quick-create"
+                  aria-label="Quick Create"
+                  title="Quick Create (Task, Lead, Ticket)"
                   onClick={() => setQuickCreateOpen((v) => !v)}
                   className="inline-flex h-11 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800 sm:h-9 cursor-pointer"
                 >
@@ -608,6 +610,7 @@ export function AppShell({
       />
       <QuickCreateModal
         mode={quickCreateMode}
+        prefetch={quickCreateOpen}
         currentEmployeeId={auth.employee.id}
         onClose={() => setQuickCreateMode(null)}
       />

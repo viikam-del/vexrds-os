@@ -45,6 +45,7 @@ export default async function TasksPage({
       />
       <TasksBoardClient
         currentEmployeeId={auth.employee.id}
+        nowIso={new Date().toISOString()}
         tasks={tasks}
         employees={employees}
         customers={customers}

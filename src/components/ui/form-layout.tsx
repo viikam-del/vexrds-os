@@ -138,7 +138,7 @@ export function FormFooter({
   leftSlot?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col-reverse gap-2 border-t border-border-default pt-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="sticky bottom-0 z-10 -mx-4 flex flex-col-reverse gap-2 border-t border-border-default bg-surface/95 px-4 pb-1 pt-3 backdrop-blur sm:-mx-5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div className="flex items-center">{leftSlot}</div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
         <Button

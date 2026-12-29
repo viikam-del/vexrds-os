@@ -54,7 +54,8 @@ import { AttachmentsPanel } from "@/components/shared/attachments-panel";
 import { EventModal } from "@/components/modules/calendar/event-modal";
 import { QuickFollowUpDialog } from "@/components/modules/crm/quick-followup-dialog";
 import { DEAL_NEXT_ACTION_CHIPS } from "@/lib/form-presets";
-import { formatDateTime, formatNumber } from "@/lib/utils";
+import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { useSyncedState } from "@/lib/use-synced-state";
 
 interface Props {
   currentEmployeeId: string;
@@ -99,6 +100,8 @@ export function PipelineClient({
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
+  const [oppRows, setOppRows] = useSyncedState(opportunities);
+
   const [search, setSearch] = React.useState("");
   const [ownerFilter, setOwnerFilter] = React.useState("all");
   const [mobileStage, setMobileStage] = React.useState("all");
@@ -130,7 +133,7 @@ export function PipelineClient({
   const [draggedOppId, setDraggedOppId] = React.useState<string | null>(null);
   const [stageError, setStageError] = React.useState<string | null>(null);
   const [optimisticOpportunities, addOptimisticStageMove] = React.useOptimistic(
-    opportunities,
+    oppRows,
     (
       state: OpportunityView[],
       update: { id: string; stageCode: string; nextAction?: string }
@@ -214,6 +217,10 @@ export function PipelineClient({
     const stageLabel =
       stages.find((s) => s.code === nextStageCode)?.label ?? nextStageCode;
 
+    setOppRows((prev) =>
+      prev.map((o) => (o.id === opp.id ? { ...o, stage_code: nextStageCode } : o))
+    );
+
     React.startTransition(async () => {
       addOptimisticStageMove({ id: opp.id, stageCode: nextStageCode });
       const res = await moveOpportunityStageAction({
@@ -221,6 +228,9 @@ export function PipelineClient({
         stageCode: nextStageCode,
       });
       if (!res.ok) {
+        setOppRows((prev) =>
+          prev.map((o) => (o.id === opp.id ? { ...o, stage_code: opp.stage_code } : o))
+        );
         setStageError(res.error);
         toast({
           tone: "error",
@@ -236,6 +246,7 @@ export function PipelineClient({
       });
       if (
         nextStageCode === "meeting_scheduled" ||
+        nextStageCode === "product_demo" ||
         nextStageCode === "product_demonstration" ||
         nextStageCode === "negotiation" ||
         nextStageCode === "won"
@@ -276,6 +287,7 @@ export function PipelineClient({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {(stagePrompt.stageCode === "meeting_scheduled" ||
+              stagePrompt.stageCode === "product_demo" ||
               stagePrompt.stageCode === "product_demonstration") &&
             canSchedule ? (
               <Button
@@ -287,7 +299,8 @@ export function PipelineClient({
                 }}
               >
                 <CalendarPlus className="h-3.5 w-3.5" />
-                {stagePrompt.stageCode === "product_demonstration"
+                {stagePrompt.stageCode === "product_demo" ||
+                stagePrompt.stageCode === "product_demonstration"
                   ? "Book Demo on Calendar"
                   : "Schedule Meeting on Calendar"}
               </Button>
@@ -411,9 +424,11 @@ export function PipelineClient({
             <div
               key={stage.id}
               onDragOver={(e) => e.preventDefault()}
-              onDrop={() => {
-                if (!draggedOppId) return;
-                const opp = opportunities.find((o) => o.id === draggedOppId);
+              onDrop={(e) => {
+                e.preventDefault();
+                const id = draggedOppId || e.dataTransfer.getData("text/plain");
+                if (!id) return;
+                const opp = oppRows.find((o) => o.id === id);
                 setDraggedOppId(null);
                 if (opp) handleStageMove(opp, stage.code);
               }}
@@ -431,7 +446,7 @@ export function PipelineClient({
                   <Badge tone="slate">{cards.length}</Badge>
                 </div>
                 <p className="mt-0.5 font-mono text-[11px] text-text-muted">
-                  {currency} {formatNumber(stageSum)}
+                  {formatCurrency(stageSum, currency)}
                 </p>
               </div>
 
@@ -453,7 +468,11 @@ export function PipelineClient({
                     <div
                       key={opp.id}
                       draggable={canManageOpp}
-                      onDragStart={() => setDraggedOppId(opp.id)}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("text/plain", opp.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        setDraggedOppId(opp.id);
+                      }}
                       onClick={() => openOppDetail(opp, "deal")}
                       className="rounded-md border border-border-default bg-surface p-3 text-xs shadow-2xs transition-colors hover:border-border-strong cursor-pointer"
                     >
@@ -468,7 +487,7 @@ export function PipelineClient({
                           </p>
                         </div>
                         <span className="font-mono text-[11px] tabular-nums text-text-muted shrink-0">
-                          {currency} {formatNumber(opp.estimated_value)}
+                          {formatCurrency(opp.estimated_value, currency)}
                         </span>
                       </div>
                       {opp.customer ? (
@@ -589,14 +608,14 @@ export function PipelineClient({
 
                       {canManageOpp ? (
                         <div
-                          className="mt-2 border-t border-border-default pt-2 lg:hidden"
+                          className="mt-2 border-t border-border-default pt-2"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <select
                             aria-label={`Move stage for ${opp.title}`}
                             value={opp.stage_code}
                             onChange={(e) => handleStageMove(opp, e.target.value)}
-                            className="h-9 w-full rounded-md border border-border-default bg-canvas px-2.5 py-1 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
+                            className="h-8 w-full rounded-md border border-border-default bg-canvas px-2 py-1 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
                           >
                             {stages.map((st) => (
                               <option key={st.id} value={st.code}>
@@ -653,9 +672,17 @@ export function PipelineClient({
             setSelectedOpp(null);
             setLostTarget({ opp, stageCode: "lost" });
           }}
-          onSaved={() => {
+          onSaved={(updatedFields) => {
+            const targetId = selectedOpp.id;
             setSelectedOpp(null);
-            router.refresh();
+            if (updatedFields) {
+              setOppRows((prev) =>
+                prev.map((row) =>
+                  row.id === targetId ? { ...row, ...updatedFields } : row
+                )
+              );
+            }
+            React.startTransition(() => router.refresh());
           }}
         />
       ) : null}
@@ -668,20 +695,32 @@ export function PipelineClient({
             const target = scheduleOpp;
             setScheduleOpp(null);
             if (saved) {
-              const formattedWhen = new Date(saved.startAt).toLocaleString([], {
+              const formattedWhen = new Date(saved.startAt).toLocaleString("en-IN", {
                 dateStyle: "medium",
                 timeStyle: "short",
               });
+              const demoStageCode =
+                stages.find(
+                  (s) =>
+                    s.code === "product_demo" || s.code === "product_demonstration"
+                )?.code ?? "product_demo";
               const autoStage =
                 target.stage_code === "new_lead" ||
                 target.stage_code === "contacted" ||
                 target.stage_code === "interested"
                   ? saved.categoryCode === "product_demo"
-                    ? "product_demonstration"
+                    ? demoStageCode
                     : "meeting_scheduled"
                   : target.stage_code;
               const nextActionText = `${saved.title} scheduled · ${formattedWhen}`;
 
+              setOppRows((prev) =>
+                prev.map((o) =>
+                  o.id === target.id
+                    ? { ...o, stage_code: autoStage, next_action: nextActionText }
+                    : o
+                )
+              );
               await moveOpportunityStageAction({
                 opportunityId: target.id,
                 stageCode: autoStage,
@@ -693,7 +732,7 @@ export function PipelineClient({
                 description: `Next Action updated: ${nextActionText}`,
               });
             }
-            router.refresh();
+            React.startTransition(() => router.refresh());
           }}
           currentEmployeeId={currentEmployeeId}
           categories={eventCategories}
@@ -708,11 +747,13 @@ export function PipelineClient({
             scheduleOpp.lead?.lead_name ??
             scheduleOpp.title
           } — ${
+            scheduleOpp.stage_code === "product_demo" ||
             scheduleOpp.stage_code === "product_demonstration"
               ? "Product Demo"
               : "Sales Meeting"
           }`}
           defaultCategoryCode={
+            scheduleOpp.stage_code === "product_demo" ||
             scheduleOpp.stage_code === "product_demonstration"
               ? "product_demo"
               : "sales_meeting"
@@ -1025,7 +1066,7 @@ function OpportunityDetailDialog({
   canCreateHandoff: boolean;
   onClose: () => void;
   onRequestLost: (opp: OpportunityView) => void;
-  onSaved: () => void;
+  onSaved: (updated?: Partial<OpportunityView>) => void;
 }) {
   const [stageCode, setStageCode] = React.useState(opp.stage_code);
   const [estimatedValue, setEstimatedValue] = React.useState(
@@ -1269,7 +1310,13 @@ function OpportunityDetailDialog({
       return;
     }
     toast({ title: "Opportunity updated.", tone: "success" });
-    onSaved();
+    onSaved({
+      stage_code: stageCode,
+      estimated_value: Number(estimatedValue || 0),
+      owner_id: ownerId,
+      next_action: nextAction || null,
+      no_further_action_reason: noFurtherReason || null,
+    });
   }
 
   async function handleLogInteraction(e: React.FormEvent) {
@@ -1799,8 +1846,8 @@ function OpportunityDetailDialog({
                               <option value="">Custom item or select product...</option>
                               {catalogProducts.map((p) => (
                                 <option key={p.id} value={p.id}>
-                                  {p.name} ({p.sku}) — {currency}{" "}
-                                  {formatNumber(p.unit_price)}
+                                  {p.name} ({p.sku}) —{" "}
+                                  {formatCurrency(p.unit_price, currency)}
                                 </option>
                               ))}
                             </Select>
@@ -1885,8 +1932,10 @@ function OpportunityDetailDialog({
                             </div>
                             <div className="col-span-3 flex items-end justify-between sm:col-span-1">
                               <span className="font-semibold text-text-primary">
-                                {currency}{" "}
-                                {formatNumber(liveQuoteTotals.lineTotals[idx] ?? 0)}
+                                {formatCurrency(
+                                  liveQuoteTotals.lineTotals[idx] ?? 0,
+                                  currency
+                                )}
                               </span>
                               {quoteItems.length > 1 ? (
                                 <button
@@ -1925,19 +1974,19 @@ function OpportunityDetailDialog({
                     <div className="flex justify-between text-[11px] text-text-secondary">
                       <span>Subtotal</span>
                       <span>
-                        {currency} {formatNumber(liveQuoteTotals.subtotal)}
+                        {formatCurrency(liveQuoteTotals.subtotal, currency)}
                       </span>
                     </div>
                     <div className="flex justify-between text-[11px] text-text-secondary">
                       <span>Tax ({quoteTaxRate || 0}%)</span>
                       <span>
-                        {currency} {formatNumber(liveQuoteTotals.taxAmount)}
+                        {formatCurrency(liveQuoteTotals.taxAmount, currency)}
                       </span>
                     </div>
                     <div className="mt-1 flex justify-between border-t border-border-default pt-1 font-semibold text-text-primary">
                       <span>Grand Total</span>
                       <span>
-                        {currency} {formatNumber(liveQuoteTotals.totalAmount)}
+                        {formatCurrency(liveQuoteTotals.totalAmount, currency)}
                       </span>
                     </div>
                   </div>
@@ -1978,7 +2027,7 @@ function OpportunityDetailDialog({
               <div className="space-y-2">
                 {quotes.map((q) => {
                   const whatsappText = encodeURIComponent(
-                    `Hello, please find our quotation ${q.quote_number} (${q.title}) totaling ${q.currency} ${formatNumber(q.total_amount)} (incl. ${q.tax_rate}% GST).${q.valid_until ? ` Valid until ${q.valid_until}.` : ""}`
+                    `Hello, please find our quotation ${q.quote_number} (${q.title}) totaling ${formatCurrency(q.total_amount, q.currency)} (incl. ${q.tax_rate}% GST).${q.valid_until ? ` Valid until ${q.valid_until}.` : ""}`
                   );
                   return (
                     <div
@@ -2010,8 +2059,8 @@ function OpportunityDetailDialog({
                             {q.title}
                           </p>
                           <p className="text-[11px] text-text-muted">
-                            {q.items.length} item(s) · Total {q.currency}{" "}
-                            {formatNumber(q.total_amount)}
+                            {q.items.length} item(s) · Total{" "}
+                            {formatCurrency(q.total_amount, q.currency)}
                             {q.valid_until ? ` · Valid till ${q.valid_until}` : ""}
                           </p>
                         </div>
