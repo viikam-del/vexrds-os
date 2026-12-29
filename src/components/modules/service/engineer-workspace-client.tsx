@@ -1072,12 +1072,12 @@ function VisitExecutionCard({
                 }}
               >
                 <option value="">
-                  Pick from catalog stock (auto-deducts inventory) or enter manually
+                  Pick from catalog or enter manually
                 </option>
                 {sortedCatalogParts.map((p) => (
                   <option key={p.id} value={p.id}>
                     {compatibleSet.has(p.id) ? "★ Compatible · " : ""}
-                    {p.name} ({p.sku}) — Stock: {p.stock_qty} {p.unit_of_measure}
+                    {p.name} ({p.sku}) · {p.unit_of_measure}
                   </option>
                 ))}
               </Select>

@@ -246,17 +246,6 @@ export function CatalogClient({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-2.5 text-[11px] text-text-muted">
                     <span>{categoryLabel(p.category_code)}</span>
                     <div className="flex items-center gap-2">
-                      <Badge
-                        tone={
-                          Number(p.stock_qty ?? 0) <= 0
-                            ? "rose"
-                            : Number(p.stock_qty ?? 0) <= Number(p.reorder_level ?? 0)
-                              ? "amber"
-                              : "emerald"
-                        }
-                      >
-                        Stock: {p.stock_qty ?? 0} {p.unit_of_measure ?? "pcs"}
-                      </Badge>
                       {p.product_type === "machine" ? (
                         <span>{p.machines_count ?? 0} installed</span>
                       ) : null}
@@ -310,12 +299,6 @@ export function ProductFormDialog({
   const [description, setDescription] = React.useState(
     initialProduct?.description ?? ""
   );
-  const [stockQty, setStockQty] = React.useState(
-    String(initialProduct?.stock_qty ?? 0)
-  );
-  const [reorderLevel, setReorderLevel] = React.useState(
-    String(initialProduct?.reorder_level ?? 2)
-  );
   const [unitOfMeasure, setUnitOfMeasure] = React.useState(
     initialProduct?.unit_of_measure ?? "pcs"
   );
@@ -355,8 +338,6 @@ export function ProductFormDialog({
       productType,
       categoryCode,
       description,
-      stockQty: Math.max(0, Number(stockQty) || 0),
-      reorderLevel: Math.max(0, Number(reorderLevel) || 0),
       unitOfMeasure: unitOfMeasure || "pcs",
       unitPrice: Math.max(0, Number(unitPrice) || 0),
       specifications,
@@ -454,26 +435,8 @@ export function ProductFormDialog({
           </FormField>
         </FormSection>
 
-        <FormSection title="2. Inventory & Pricing">
-          <div className="grid gap-3 sm:grid-cols-4">
-            <FormField label="Stock Qty">
-              <Input
-                type="number"
-                min="0"
-                step="0.5"
-                value={stockQty}
-                onChange={(e) => setStockQty(e.target.value)}
-              />
-            </FormField>
-            <FormField label="Reorder Alert At">
-              <Input
-                type="number"
-                min="0"
-                step="0.5"
-                value={reorderLevel}
-                onChange={(e) => setReorderLevel(e.target.value)}
-              />
-            </FormField>
+        <FormSection title="2. Unit & Pricing">
+          <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="Unit">
               <Input
                 value={unitOfMeasure}

@@ -328,7 +328,7 @@ export async function runAutomationRulesForAllCompanies(): Promise<{
   let notificationsCreated = 0;
 
   for (const company of companies ?? []) {
-    const [{ data: approverRoleRows }, { data: fallbackRows }, { data: dueAmcs }, { data: lowStockProducts }] =
+    const [{ data: approverRoleRows }, { data: fallbackRows }, { data: dueAmcs }] =
       await Promise.all([
         admin
           .from("employees")
@@ -355,12 +355,6 @@ export async function runAutomationRulesForAllCompanies(): Promise<{
           .eq("status", "active")
           .is("deleted_at", null)
           .lte("next_pm_due_date", in14Days),
-        admin
-          .from("products")
-          .select("id, name, sku, stock_qty, reorder_level")
-          .eq("company_id", company.id)
-          .is("deleted_at", null)
-          .in("product_type", ["spare_part", "consumable"]),
       ]);
 
     const recipientIds = Array.from(
@@ -395,33 +389,6 @@ export async function runAutomationRulesForAllCompanies(): Promise<{
           }))
         );
         notificationsCreated += recipientIds.length;
-      }
-    }
-
-    for (const prod of lowStockProducts ?? []) {
-      if (Number(prod.stock_qty) <= Number(prod.reorder_level)) {
-        const { count } = await admin
-          .from("notifications")
-          .select("id", { count: "exact", head: true })
-          .eq("company_id", company.id)
-          .eq("type", "low_stock_alert")
-          .eq("entity_id", prod.id)
-          .gte("created_at", `${todayIso}T00:00:00Z`);
-        if ((count ?? 0) === 0) {
-          await admin.from("notifications").insert(
-            recipientIds.map((recipientId) => ({
-              company_id: company.id,
-              recipient_employee_id: recipientId,
-              type: "low_stock_alert",
-              title: `Low Spare Stock: ${prod.name}`,
-              body: `${prod.sku} has ${prod.stock_qty} remaining (reorder level: ${prod.reorder_level}).`,
-              entity_type: "product",
-              entity_id: prod.id,
-              action_url: "/catalog",
-            }))
-          );
-          notificationsCreated += recipientIds.length;
-        }
       }
     }
   }
