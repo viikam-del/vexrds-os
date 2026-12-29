@@ -1,8 +1,8 @@
-import { GoogleGenAI } from "@google/genai";
 import type { AuthContext } from "@/core/auth/context";
 import { hasPermission } from "@/core/auth/permissions";
 import { createServerSupabaseClient } from "@/core/db/server";
 import type { KbMediaLink } from "@/core/db/types";
+import { callGeminiText } from "./gemini-client";
 
 export interface GroundedCitation {
   kind: "kb_article" | "machine" | "service_ticket" | "product";
@@ -14,7 +14,7 @@ export interface GroundedCitation {
 
 export interface GroundedAssistantReply {
   answer: string;
-  provider: "gemini" | "gemini-4-hydrogen" | "local-grounded";
+  provider: string;
   citations: GroundedCitation[];
   fallbackReason?: string;
 }
@@ -540,42 +540,19 @@ export async function answerGroundedQuery(
   let provider: GroundedAssistantReply["provider"] = "local-grounded";
   let fallbackReason: string | undefined;
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (apiKey) {
-    const client = new GoogleGenAI({ apiKey });
+  if (process.env.GEMINI_API_KEY) {
     try {
-      const response = await client.models.generateContent({
-        model: "gemini-2.5-flash",
-        contents: userPrompt,
-        config: {
-          systemInstruction: systemPrompt,
-          temperature: 0.2,
-        },
+      const result = await callGeminiText({
+        systemInstruction: systemPrompt,
+        input: userPrompt,
+        temperature: 0.2,
       });
-      if (response.text) {
-        answer = response.text;
-        provider = "gemini";
-      }
-    } catch (primaryErr) {
-      try {
-        const interaction = await client.interactions.create({
-          model: "gemini-4-hydrogen",
-          system_instruction: systemPrompt,
-          input: userPrompt,
-          store: false,
-        });
-        if (interaction.output_text) {
-          answer = interaction.output_text;
-          provider = "gemini-4-hydrogen";
-        }
-      } catch (secondaryErr) {
-        console.warn("[assistant] Gemini calls failed, using grounded fallback:", {
-          primaryErr,
-          secondaryErr,
-        });
-        fallbackReason =
-          "Gemini model unavailable for this request; answered directly from company KB & resolved service records.";
-      }
+      answer = result.text;
+      provider = result.model;
+    } catch (geminiErr) {
+      console.warn("[assistant] Gemini call failed, using grounded fallback:", geminiErr);
+      fallbackReason =
+        "Gemini model unavailable for this request; answered directly from company KB & resolved service records.";
     }
   }
 

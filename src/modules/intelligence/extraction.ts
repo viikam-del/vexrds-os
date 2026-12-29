@@ -1,5 +1,5 @@
-import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import { callGeminiText, type GeminiInputPart } from "./gemini-client";
 
 export const extractedLeadDraftSchema = z.object({
   leadName: z.string().default(""),
@@ -148,15 +148,10 @@ export async function extractBusinessCardData(params: {
   imageBase64?: string;
   mimeType?: string;
 }): Promise<{ draft: ExtractedLeadDraft; provider: string; fallbackReason?: string }> {
-  const apiKey = process.env.GEMINI_API_KEY;
   let fallbackReason: string | undefined;
-  if (apiKey) {
+  if (process.env.GEMINI_API_KEY) {
     try {
-      const client = new GoogleGenAI({ apiKey });
-      const content: Array<
-        | { type: "text"; text: string }
-        | { type: "image"; data: string; mime_type: string }
-      > = [
+      const content: GeminiInputPart[] = [
         {
           type: "text",
           text:
@@ -176,20 +171,15 @@ export async function extractBusinessCardData(params: {
         });
       }
 
-      const interaction = await client.interactions.create({
-        model: "gemini-4-hydrogen",
-        system_instruction:
+      const { text, model } = await callGeminiText({
+        systemInstruction:
           "Return only valid JSON with double quotes. Leave unknown strings empty.",
         input: content,
-        store: false,
+        temperature: 0.1,
       });
 
-      if (interaction.output_text) {
-        const parsed = extractedLeadDraftSchema.parse(
-          tryExtractJson(interaction.output_text)
-        );
-        return { draft: parsed, provider: "gemini-4-hydrogen" };
-      }
+      const parsed = extractedLeadDraftSchema.parse(tryExtractJson(text));
+      return { draft: parsed, provider: model };
     } catch (err) {
       console.warn("[extractBusinessCardData] Gemini fallback:", err);
       fallbackReason = "Gemini extraction unavailable; used local card parser.";
@@ -206,25 +196,18 @@ export async function extractBusinessCardData(params: {
 export async function extractVoiceCrmData(params: {
   transcript: string;
 }): Promise<{ extracted: ExtractedVoiceCrm; provider: string; fallbackReason?: string }> {
-  const apiKey = process.env.GEMINI_API_KEY;
   let fallbackReason: string | undefined;
-  if (apiKey) {
+  if (process.env.GEMINI_API_KEY) {
     try {
-      const client = new GoogleGenAI({ apiKey });
-      const interaction = await client.interactions.create({
-        model: "gemini-4-hydrogen",
-        system_instruction:
+      const { text, model } = await callGeminiText({
+        systemInstruction:
           "Extract a structured CRM interaction and next follow-up from dictated notes. Return strictly JSON matching keys: interactionType (one of call, meeting, visit, demo, discussion, note), summary, details, followUpTitle, priority (low, medium, high, urgent), dueDays (integer 0-90).",
         input: params.transcript,
-        store: false,
+        temperature: 0.1,
       });
 
-      if (interaction.output_text) {
-        const parsed = extractedVoiceCrmSchema.parse(
-          tryExtractJson(interaction.output_text)
-        );
-        return { extracted: parsed, provider: "gemini-4-hydrogen" };
-      }
+      const parsed = extractedVoiceCrmSchema.parse(tryExtractJson(text));
+      return { extracted: parsed, provider: model };
     } catch (err) {
       console.warn("[extractVoiceCrmData] Gemini fallback:", err);
       fallbackReason = "Gemini extraction unavailable; used local transcript parser.";

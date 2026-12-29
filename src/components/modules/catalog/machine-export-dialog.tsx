@@ -137,7 +137,7 @@ export function MachineExportDialog({
             </div>
           }
         >
-          <div className="space-y-3">
+          <div className="max-h-[38vh] space-y-3 overflow-y-auto pr-1">
             {FIELD_GROUPS.map((group) => {
               const groupFields = MACHINE_REPORT_FIELDS.filter(
                 (f) => f.group === group
@@ -147,7 +147,7 @@ export function MachineExportDialog({
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
                     {group}
                   </p>
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                     {groupFields.map((field) => {
                       const checked = selectedFields.includes(field.key);
                       return (

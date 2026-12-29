@@ -75,6 +75,7 @@ export function CopilotChatPanel({
   const recognitionRef = React.useRef<SpeechRecognitionMinimal | null>(null);
   const endRef = React.useRef<HTMLDivElement>(null);
   const msgCounterRef = React.useRef(0);
+  const requestEpochRef = React.useRef(0);
 
   function nextMsgId(prefix: "u" | "a") {
     msgCounterRef.current += 1;
@@ -138,32 +139,47 @@ export function CopilotChatPanel({
       text: m.text.slice(0, 1500),
     }));
 
+    const epoch = requestEpochRef.current;
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
     setAsking(true);
 
-    const res = await askAssistantAction({
-      question: clean,
-      machineId: machineId || null,
-      history: historyPayload,
-    });
-    setAsking(false);
+    try {
+      const res = await askAssistantAction({
+        question: clean,
+        machineId: machineId || null,
+        history: historyPayload,
+      });
 
-    if (!res.ok) {
-      setError(res.error);
-      return;
+      if (requestEpochRef.current !== epoch) return;
+
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+
+      const botMsg: CopilotMessage = {
+        id: nextMsgId("a"),
+        role: "assistant",
+        text: res.data.answer,
+        provider: res.data.provider,
+        fallbackReason: res.data.fallbackReason,
+        citations: res.data.citations,
+      };
+      setMessages((prev) => [...prev, botMsg]);
+      onResponseSuccess?.();
+    } catch (err) {
+      if (requestEpochRef.current !== epoch) return;
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to reach assistant right now. Please try again."
+      );
+    } finally {
+      if (requestEpochRef.current === epoch) {
+        setAsking(false);
+      }
     }
-
-    const botMsg: CopilotMessage = {
-      id: nextMsgId("a"),
-      role: "assistant",
-      text: res.data.answer,
-      provider: res.data.provider,
-      fallbackReason: res.data.fallbackReason,
-      citations: res.data.citations,
-    };
-    setMessages((prev) => [...prev, botMsg]);
-    onResponseSuccess?.();
   }
 
   function handleFormSubmit(e: React.FormEvent) {
@@ -199,7 +215,9 @@ export function CopilotChatPanel({
               size="sm"
               variant="ghost"
               onClick={() => {
+                requestEpochRef.current += 1;
                 setMessages([]);
+                setAsking(false);
                 setError(null);
               }}
             >

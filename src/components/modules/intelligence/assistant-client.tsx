@@ -306,7 +306,7 @@ export function AssistantClient({
             <Badge tone={geminiConfigured ? "emerald" : "amber"}>
               <Bot className="mr-1 h-3.5 w-3.5" strokeWidth={1.5} />
               {geminiConfigured
-                ? "Gemini 4 Hydrogen Active"
+                ? "Gemini 3.5 Active"
                 : "Local Grounded Mode (set GEMINI_API_KEY for LLM)"}
             </Badge>
             <Link
