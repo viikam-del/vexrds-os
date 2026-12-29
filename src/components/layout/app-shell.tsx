@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   Bell,
+  Bot,
   ChevronLeft,
   ChevronRight,
   HelpCircle,
@@ -24,6 +25,7 @@ import { createBrowserSupabaseClient } from "@/core/db/client";
 import type { NotificationRow } from "@/core/db/types";
 import { cn, getInitials } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { CopilotDrawer } from "./copilot-drawer";
 import {
   getMobileBottomNavItems,
   getNavigationGroups,
@@ -54,6 +56,7 @@ export function AppShell({
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [copilotOpen, setCopilotOpen] = React.useState(false);
   const [notificationsOpen, setNotificationsOpen] = React.useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = React.useState(false);
   const [quickCreateMode, setQuickCreateMode] =
@@ -81,6 +84,9 @@ export function AppShell({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "/") {
+        e.preventDefault();
+        setCopilotOpen((prev) => !prev);
       }
     };
     window.addEventListener("keydown", handler);
@@ -498,6 +504,17 @@ export function AppShell({
 
             <button
               type="button"
+              onClick={() => setCopilotOpen(true)}
+              className="inline-flex h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface px-2.5 text-xs font-medium text-text-primary hover:bg-subtle sm:h-9 cursor-pointer"
+              aria-label="Open Knowledge Chatbot"
+              title="Ask Knowledge & Resolved Issues Chatbot (Ctrl + /)"
+            >
+              <Bot className="h-4 w-4 text-brand-accent" />
+              <span className="hidden md:inline">Ask AI</span>
+            </button>
+
+            <button
+              type="button"
               onClick={toggleTheme}
               className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-border-default bg-surface text-text-secondary hover:bg-subtle hover:text-text-primary sm:h-9 sm:w-9 cursor-pointer"
               aria-label="Toggle dark mode"
@@ -584,6 +601,10 @@ export function AppShell({
       <UniversalSearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
+      />
+      <CopilotDrawer
+        open={copilotOpen}
+        onClose={() => setCopilotOpen(false)}
       />
       <QuickCreateModal
         mode={quickCreateMode}

@@ -6,10 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   Bot,
   CreditCard,
-  ExternalLink,
   Mic,
   MicOff,
-  Send,
   Upload,
 } from "lucide-react";
 import {
@@ -18,11 +16,10 @@ import {
   logInteractionAction,
 } from "@/modules/crm/actions";
 import {
-  askAssistantAction,
   extractBusinessCardAction,
   extractVoiceCrmAction,
 } from "@/modules/intelligence/actions";
-import type { GroundedAssistantReply } from "@/modules/intelligence/assistant";
+import { CopilotChatPanel } from "./copilot-chat-panel";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,13 +83,6 @@ export function AssistantClient({
   const router = useRouter();
   const [activeTab, setActiveTab] = React.useState(initialTab);
 
-  // Tab 1: Grounded Assistant
-  const [question, setQuestion] = React.useState(initialQuestion);
-  const [machineId, setMachineId] = React.useState(initialMachineId);
-  const [asking, setAsking] = React.useState(false);
-  const [reply, setReply] = React.useState<GroundedAssistantReply | null>(null);
-  const [askError, setAskError] = React.useState<string | null>(null);
-
   // Tab 2: Business Card OCR
   const [cardText, setCardText] = React.useState("");
   const [cardImageBase64, setCardImageBase64] = React.useState("");
@@ -130,12 +120,12 @@ export function AssistantClient({
   const [dueDays, setDueDays] = React.useState(2);
   const [savingVoiceCrm, setSavingVoiceCrm] = React.useState(false);
   const [voiceSuccess, setVoiceSuccess] = React.useState<string | null>(null);
-  const [listeningTarget, setListeningTarget] = React.useState<
-    "assistant" | "voice" | null
-  >(null);
+  const [listeningTarget, setListeningTarget] = React.useState<"voice" | null>(
+    null
+  );
   const recognitionRef = React.useRef<SpeechRecognitionMinimal | null>(null);
 
-  function toggleDictation(target: "assistant" | "voice") {
+  function toggleDictation(target: "voice") {
     if (listeningTarget) {
       recognitionRef.current?.stop();
       setListeningTarget(null);
@@ -148,10 +138,9 @@ export function AssistantClient({
     };
     const SpeechCtor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
     if (!SpeechCtor) {
-      const msg =
-        "Browser speech recognition is unavailable here — type or paste notes directly.";
-      if (target === "assistant") setAskError(msg);
-      else setVoiceError(msg);
+      setVoiceError(
+        "Browser speech recognition is unavailable here — type or paste notes directly."
+      );
       return;
     }
 
@@ -164,11 +153,7 @@ export function AssistantClient({
         .join(" ")
         .trim();
       if (spoken) {
-        if (target === "assistant") {
-          setQuestion((prev) => (prev ? `${prev} ${spoken}` : spoken));
-        } else {
-          setVoiceTranscript((prev) => (prev ? `${prev} ${spoken}` : spoken));
-        }
+        setVoiceTranscript((prev) => (prev ? `${prev} ${spoken}` : spoken));
       }
     };
     rec.onerror = () => setListeningTarget(null);
@@ -176,23 +161,6 @@ export function AssistantClient({
     recognitionRef.current = rec;
     setListeningTarget(target);
     rec.start();
-  }
-
-  async function handleAsk(e: React.FormEvent) {
-    e.preventDefault();
-    setAsking(true);
-    setAskError(null);
-    const res = await askAssistantAction({
-      question,
-      machineId: machineId || null,
-    });
-    setAsking(false);
-    if (!res.ok) {
-      setAskError(res.error);
-      return;
-    }
-    setReply(res.data);
-    router.refresh();
   }
 
   function handleCardFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -363,125 +331,21 @@ export function AssistantClient({
 
       {activeTab === "assistant" ? (
         <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
+          <div className="lg:col-span-2">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Bot className="h-4 w-4 text-brand-accent" />
-                  Ask Grounded Company Copilot
+                  Knowledge Base &amp; Resolved Issues Chatbot
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <form onSubmit={handleAsk} className="space-y-3">
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-medium text-text-secondary">
-                        Question, Error Code, or Symptom *
-                      </label>
-                      <Input
-                        value={question}
-                        onChange={(e) => setQuestion(e.target.value)}
-                        placeholder="e.g. How to troubleshoot ERR-014 white ink dropout on DTF TX-600?"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-text-secondary">
-                        Machine Context (Optional)
-                      </label>
-                      <Select
-                        value={machineId}
-                        onChange={(e) => setMachineId(e.target.value)}
-                      >
-                        <option value="">All Company Records</option>
-                        {machines.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.machine_code} · {m.model_name}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="submit" size="sm" disabled={asking}>
-                      <Send className="h-3.5 w-3.5" />
-                      {asking ? "Searching Company Records..." : "Ask Assistant"}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => toggleDictation("assistant")}
-                    >
-                      {listeningTarget === "assistant" ? (
-                        <>
-                          <MicOff className="h-3.5 w-3.5 text-red-600" />
-                          Stop Listening
-                        </>
-                      ) : (
-                        <>
-                          <Mic className="h-3.5 w-3.5" />
-                          Dictate
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </form>
-
-                {askError ? (
-                  <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/50 dark:text-red-300">
-                    {askError}
-                  </p>
-                ) : null}
-
-                {reply ? (
-                  <div className="space-y-4 rounded-lg border border-border-default bg-canvas p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-text-primary">
-                        Grounded Response
-                      </span>
-                      <Badge tone="blue">{reply.provider}</Badge>
-                    </div>
-                    {reply.fallbackReason ? (
-                      <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300">
-                        {reply.fallbackReason}
-                      </p>
-                    ) : null}
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
-                      {reply.answer}
-                    </p>
-
-                    {reply.citations.length > 0 ? (
-                      <div className="space-y-2 border-t border-border-default pt-3">
-                        <p className="text-xs font-semibold text-text-muted">
-                          Referenced Company Records ({reply.citations.length})
-                        </p>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {reply.citations.map((c) => (
-                            <Link
-                              key={`${c.kind}-${c.code}`}
-                              href={c.href}
-                              className="flex items-start justify-between gap-2 rounded-md border border-border-default bg-surface p-2.5 text-xs hover:border-border-strong"
-                            >
-                              <div className="min-w-0">
-                                <p className="font-mono text-[11px] text-brand-accent">
-                                  {c.code} · {c.kind.replace(/_/g, " ")}
-                                </p>
-                                <p className="truncate font-semibold text-text-primary">
-                                  {c.title}
-                                </p>
-                                <p className="line-clamp-1 text-text-muted">
-                                  {c.snippet}
-                                </p>
-                              </div>
-                              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-                            </Link>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
+              <CardContent>
+                <CopilotChatPanel
+                  machines={machines}
+                  initialMachineId={initialMachineId}
+                  initialQuestion={initialQuestion}
+                  onResponseSuccess={() => router.refresh()}
+                />
               </CardContent>
             </Card>
           </div>

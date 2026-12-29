@@ -1,9 +1,15 @@
 import { z } from "zod";
 
+export const chatTurnSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  text: z.string().trim().min(1).max(2000),
+});
+
 export const askAssistantSchema = z.object({
-  question: z.string().trim().min(3, "Enter a question or error code").max(2000),
+  question: z.string().trim().min(2, "Enter a question or error code").max(2000),
   machineId: z.string().uuid().nullable().optional(),
   customerId: z.string().uuid().nullable().optional(),
+  history: z.array(chatTurnSchema).max(12).optional().default([]),
 });
 
 export const extractBusinessCardSchema = z.object({
