@@ -596,7 +596,7 @@ export function PipelineClient({
                             aria-label={`Move stage for ${opp.title}`}
                             value={opp.stage_code}
                             onChange={(e) => handleStageMove(opp, e.target.value)}
-                            className="h-11 w-full rounded-md border border-border-default bg-canvas px-2.5 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
+                            className="h-9 w-full rounded-md border border-border-default bg-canvas px-2.5 py-1 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
                           >
                             {stages.map((st) => (
                               <option key={st.id} value={st.code}>
