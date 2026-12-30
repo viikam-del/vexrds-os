@@ -16,7 +16,9 @@ export function UniversalSearchModal({
   onClose,
 }: UniversalSearchModalProps) {
   const router = useRouter();
+  const panelRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<SearchResultItem[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -29,13 +31,52 @@ export function UniversalSearchModal({
     onClose();
   }, [onClose]);
 
+  const handleSelect = React.useCallback(
+    (href: string) => {
+      handleClose();
+      router.push(href);
+    },
+    [handleClose, router]
+  );
+
   React.useEffect(() => {
-    if (open) {
-      const timer = setTimeout(() => inputRef.current?.focus(), 20);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
-  }, [open]);
+    if (!open) return undefined;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const timer = setTimeout(() => inputRef.current?.focus(), 20);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        handleClose();
+        return;
+      }
+      if (e.key === "Tab" && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", onKeyDown);
+      previousFocusRef.current?.focus?.();
+    };
+  }, [open, handleClose]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -84,11 +125,6 @@ export function UniversalSearchModal({
     {}
   );
 
-  function handleSelect(href: string) {
-    handleClose();
-    router.push(href);
-  }
-
   function handleInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (visibleResults.length === 0) return;
     if (e.key === "ArrowDown") {
@@ -118,8 +154,11 @@ export function UniversalSearchModal({
       aria-label="Universal Search"
     >
       <div className="fixed inset-0" onClick={handleClose} />
-      <div className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-border-default bg-surface shadow-xl">
-        <div className="flex items-center gap-2.5 border-b border-border-default px-4 py-3">
+      <div
+        ref={panelRef}
+        className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-border-default bg-surface shadow-xl"
+      >
+        <div className="flex items-center gap-2 border-b border-border-default px-3.5 py-2.5 sm:gap-2.5 sm:px-4 sm:py-3">
           <Search className="h-4 w-4 shrink-0 text-text-muted" />
           <input
             ref={inputRef}
@@ -130,12 +169,12 @@ export function UniversalSearchModal({
             }}
             onKeyDown={handleInputKeyDown}
             placeholder="Search customers, phones, TKT-, MCH-, serials..."
-            className="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none"
+            className="w-full bg-transparent text-base text-text-primary placeholder:text-text-muted focus:outline-none sm:text-sm"
           />
           <button
             type="button"
             onClick={handleClose}
-            className="rounded p-1 text-text-muted hover:bg-subtle cursor-pointer"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-subtle sm:h-8 sm:w-8 cursor-pointer"
             aria-label="Close search"
           >
             <X className="h-4 w-4" />

@@ -23,6 +23,9 @@ export function Dialog({
   maxWidthClass = "max-w-lg",
   hasUnsavedChanges = false,
 }: DialogProps) {
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
+
   const attemptClose = React.useCallback(() => {
     if (
       hasUnsavedChanges &&
@@ -36,11 +39,55 @@ export function Dialog({
 
   React.useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const panel = panelRef.current;
+    if (panel) {
+      const firstFocusable = panel.querySelector<HTMLElement>(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (firstFocusable) {
+        firstFocusable.focus();
+      } else {
+        panel.focus();
+      }
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") attemptClose();
+      if (e.key === "Escape") {
+        attemptClose();
+        return;
+      }
+      if (e.key === "Tab" && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previousFocusRef.current?.focus?.();
+    };
   }, [open, attemptClose]);
 
   if (!open) return null;
@@ -54,8 +101,10 @@ export function Dialog({
     >
       <div className="fixed inset-0" onClick={attemptClose} />
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className={cn(
-          "relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-border-default bg-surface pb-[env(safe-area-inset-bottom)] shadow-lg sm:rounded-xl sm:pb-0",
+          "relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-border-default bg-surface pb-[env(safe-area-inset-bottom)] shadow-lg outline-none sm:rounded-xl sm:pb-0",
           maxWidthClass
         )}
       >

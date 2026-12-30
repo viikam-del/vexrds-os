@@ -5,19 +5,14 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Compass, ExternalLink, X } from "lucide-react";
 import type { AuthContext } from "@/core/auth/context";
 import { buildPlatformTourSteps } from "@/lib/tour-steps";
+import { TOUR_EVENT, triggerPlatformTour } from "@/lib/tour-trigger";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-const TOUR_EVENT = "company-os:tour-change";
+export { triggerPlatformTour };
 
 function getStorageKey(employeeId: string): string {
   return `company_os_tour_done_v1_${employeeId}`;
-}
-
-export function triggerPlatformTour() {
-  if (typeof window === "undefined") return;
-  window.sessionStorage.setItem("company_os_tour_open", "1");
-  window.dispatchEvent(new Event(TOUR_EVENT));
 }
 
 export function PlatformTour({ auth }: { auth: AuthContext }) {
@@ -122,12 +117,12 @@ export function PlatformTour({ auth }: { auth: AuthContext }) {
     };
 
     const raf = window.requestAnimationFrame(measure);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
+    window.addEventListener("resize", measure, { passive: true });
+    window.addEventListener("scroll", measure, { capture: true, passive: true });
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
+      window.removeEventListener("scroll", measure, { capture: true });
     };
   }, [isOpen, currentStep]);
 

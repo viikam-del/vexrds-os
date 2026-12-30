@@ -286,7 +286,7 @@ export function CopilotChatPanel({
                       Company OS Copilot
                     </span>
                     {msg.provider ? (
-                      <Badge tone="blue" className="text-[10px]">
+                      <Badge tone="blue" className="text-[11px]">
                         {msg.provider}
                       </Badge>
                     ) : null}
@@ -315,7 +315,7 @@ export function CopilotChatPanel({
                             className="flex items-start justify-between gap-2 rounded border border-border-default bg-canvas p-2 text-[11px] hover:border-border-strong"
                           >
                             <div className="min-w-0">
-                              <p className="font-mono text-[10px] text-brand-accent">
+                              <p className="font-mono text-[11px] text-brand-accent">
                                 {c.code} · {c.kind.replace(/_/g, " ")}
                               </p>
                               <p className="truncate font-semibold text-text-primary">

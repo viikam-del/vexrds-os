@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -23,18 +24,36 @@ import type { AuthContext } from "@/core/auth/context";
 import { hasPermission } from "@/core/auth/permissions";
 import { createBrowserSupabaseClient } from "@/core/db/client";
 import type { NotificationRow } from "@/core/db/types";
+import { triggerPlatformTour } from "@/lib/tour-trigger";
 import { cn, getInitials } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { CopilotDrawer } from "./copilot-drawer";
 import {
   getMobileBottomNavItems,
   getNavigationGroups,
 } from "./nav-config";
-import { NotificationsDrawer } from "./notifications-drawer";
-import { PlatformTour, triggerPlatformTour } from "./platform-tour";
-import { QuickCreateModal, type QuickCreateMode } from "./quick-create-modal";
+import type { QuickCreateMode } from "./quick-create-modal";
 import { useTheme } from "./theme-provider";
-import { UniversalSearchModal } from "./universal-search-modal";
+
+const UniversalSearchModal = dynamic(
+  () => import("./universal-search-modal").then((m) => m.UniversalSearchModal),
+  { ssr: false }
+);
+const CopilotDrawer = dynamic(
+  () => import("./copilot-drawer").then((m) => m.CopilotDrawer),
+  { ssr: false }
+);
+const QuickCreateModal = dynamic(
+  () => import("./quick-create-modal").then((m) => m.QuickCreateModal),
+  { ssr: false }
+);
+const NotificationsDrawer = dynamic(
+  () => import("./notifications-drawer").then((m) => m.NotificationsDrawer),
+  { ssr: false }
+);
+const PlatformTour = dynamic(
+  () => import("./platform-tour").then((m) => m.PlatformTour),
+  { ssr: false }
+);
 
 interface AppShellProps {
   auth: AuthContext;
@@ -63,7 +82,21 @@ export function AppShell({
     React.useState<QuickCreateMode>(null);
   const [unreadCount, setUnreadCount] = React.useState(initialUnreadCount);
   const [navTarget, setNavTarget] = React.useState<string | null>(null);
+  const quickCreateTriggerRef = React.useRef<HTMLButtonElement>(null);
   const isNavigating = navTarget !== null && navTarget !== pathname;
+
+  React.useEffect(() => {
+    if (!quickCreateOpen) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setQuickCreateOpen(false);
+        quickCreateTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [quickCreateOpen]);
 
   React.useEffect(() => {
     const t = window.setTimeout(() => setNavTarget(null), 0);
@@ -295,7 +328,7 @@ export function AppShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-canvas">
+    <div className="flex min-h-dvh bg-canvas">
       {/* Desktop Sidebar */}
       <aside
         className={cn(
@@ -303,7 +336,7 @@ export function AppShell({
           collapsed ? "w-16" : "w-60"
         )}
       >
-        <div className="sticky top-0 h-screen">
+        <div className="sticky top-0 h-dvh">
           {sidebarNavContent(collapsed)}
         </div>
       </aside>
@@ -324,8 +357,8 @@ export function AppShell({
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border-default bg-surface px-3 sm:gap-3 sm:px-6">
-          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-1.5 border-b border-border-default bg-surface px-2.5 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -338,10 +371,11 @@ export function AppShell({
             <button
               type="button"
               data-tour="search"
+              aria-label="Search workspace"
               onClick={() => setSearchOpen(true)}
-              className="flex h-11 min-w-0 flex-1 max-w-72 items-center justify-between gap-2 rounded-md border border-border-default bg-canvas px-3 text-xs text-text-muted transition-colors hover:border-border-strong sm:h-9 cursor-pointer"
+              className="flex h-11 min-w-0 flex-1 max-w-72 items-center justify-between gap-2 rounded-md border border-border-default bg-canvas px-2.5 text-xs text-text-muted transition-colors hover:border-border-strong sm:h-9 sm:px-3 cursor-pointer"
             >
-              <span className="flex items-center gap-2 truncate">
+              <span className="flex items-center gap-1.5 truncate sm:gap-2">
                 <Search className="h-4 w-4 shrink-0" strokeWidth={1.5} />
                 <span className="truncate">Search</span>
               </span>
@@ -351,7 +385,7 @@ export function AppShell({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <Badge tone="blue" className="hidden sm:inline-flex capitalize">
               {auth.persona.replace("_", " ")}
             </Badge>
@@ -366,12 +400,13 @@ export function AppShell({
             canCreateKb ? (
               <div className="relative">
                 <button
+                  ref={quickCreateTriggerRef}
                   type="button"
                   data-tour="quick-create"
                   aria-label="Quick Create"
                   title="Quick Create (Task, Lead, Ticket)"
                   onClick={() => setQuickCreateOpen((v) => !v)}
-                  className="inline-flex h-11 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-medium text-white hover:bg-slate-800 sm:h-9 cursor-pointer"
+                  className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-md bg-brand-primary px-0 text-xs font-medium text-white hover:bg-slate-800 sm:h-9 sm:w-auto sm:px-3 cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Quick Create</span>
@@ -507,7 +542,7 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setCopilotOpen(true)}
-              className="inline-flex h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface px-2.5 text-xs font-medium text-text-primary hover:bg-subtle sm:h-9 cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-md border border-border-default bg-surface px-0 text-xs font-medium text-text-primary hover:bg-subtle sm:h-9 sm:w-auto sm:px-2.5 cursor-pointer"
               aria-label="Open Knowledge Chatbot"
               title="Ask Knowledge & Resolved Issues Chatbot (Ctrl + /)"
             >
@@ -600,20 +635,26 @@ export function AppShell({
         </button>
       </nav>
 
-      <UniversalSearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-      />
-      <CopilotDrawer
-        open={copilotOpen}
-        onClose={() => setCopilotOpen(false)}
-      />
-      <QuickCreateModal
-        mode={quickCreateMode}
-        prefetch={quickCreateOpen}
-        currentEmployeeId={auth.employee.id}
-        onClose={() => setQuickCreateMode(null)}
-      />
+      {searchOpen ? (
+        <UniversalSearchModal
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+        />
+      ) : null}
+      {copilotOpen ? (
+        <CopilotDrawer
+          open={copilotOpen}
+          onClose={() => setCopilotOpen(false)}
+        />
+      ) : null}
+      {quickCreateOpen || quickCreateMode ? (
+        <QuickCreateModal
+          mode={quickCreateMode}
+          prefetch={quickCreateOpen}
+          currentEmployeeId={auth.employee.id}
+          onClose={() => setQuickCreateMode(null)}
+        />
+      ) : null}
       <NotificationsDrawer
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}

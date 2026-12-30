@@ -77,8 +77,13 @@ h3 {
   text-wrap: balance;
 }
 
+p {
+  text-wrap: pretty;
+}
+
 table th,
-table td {
+table td,
+.font-mono {
   font-variant-numeric: tabular-nums;
 }
 

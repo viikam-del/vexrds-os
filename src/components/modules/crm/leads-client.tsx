@@ -237,8 +237,19 @@ export function LeadsClient({
               return (
                 <div
                   key={lead.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedLead(lead)}
-                  className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs active:bg-canvas cursor-pointer"
+                  onKeyDown={(e) => {
+                    if (
+                      e.target === e.currentTarget &&
+                      (e.key === "Enter" || e.key === " ")
+                    ) {
+                      e.preventDefault();
+                      setSelectedLead(lead);
+                    }
+                  }}
+                  className="rounded-lg border border-border-default bg-surface p-4 text-xs shadow-2xs active:bg-canvas cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">

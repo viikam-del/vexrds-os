@@ -380,7 +380,7 @@ export function PipelineClient({
         <button
           type="button"
           onClick={() => setMobileStage("all")}
-          className={`min-h-10 shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+          className={`min-h-11 shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
             mobileStage === "all"
               ? "border-brand-accent bg-brand-accent text-white"
               : "border-border-default bg-surface text-text-secondary hover:text-text-primary"
@@ -397,7 +397,7 @@ export function PipelineClient({
               key={stage.id}
               type="button"
               onClick={() => setMobileStage(stage.code)}
-              className={`min-h-10 shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              className={`min-h-11 shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer ${
                 mobileStage === stage.code
                   ? "border-brand-accent bg-brand-accent text-white"
                   : "border-border-default bg-surface text-text-secondary hover:text-text-primary"
@@ -467,6 +467,8 @@ export function PipelineClient({
                   return (
                     <div
                       key={opp.id}
+                      role="button"
+                      tabIndex={0}
                       draggable={canManageOpp}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("text/plain", opp.id);
@@ -474,7 +476,16 @@ export function PipelineClient({
                         setDraggedOppId(opp.id);
                       }}
                       onClick={() => openOppDetail(opp, "deal")}
-                      className="rounded-md border border-border-default bg-surface p-3 text-xs shadow-2xs transition-colors hover:border-border-strong cursor-pointer"
+                      onKeyDown={(e) => {
+                        if (
+                          e.target === e.currentTarget &&
+                          (e.key === "Enter" || e.key === " ")
+                        ) {
+                          e.preventDefault();
+                          openOppDetail(opp, "deal");
+                        }
+                      }}
+                      className="rounded-md border border-border-default bg-surface p-3 text-xs shadow-2xs transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 items-start gap-1.5">
@@ -497,7 +508,7 @@ export function PipelineClient({
                       ) : opp.lead ? (
                         <p className="mt-1 truncate text-text-secondary">
                           {opp.lead.business_name || opp.lead.lead_name}{" "}
-                          <span className="text-[10px] text-amber-700 dark:text-amber-300">
+                          <span className="text-[11px] text-amber-700 dark:text-amber-300">
                             · Lead
                           </span>
                         </p>
@@ -561,7 +572,7 @@ export function PipelineClient({
                           {opp.opportunity_code}
                         </span>
                       </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-text-muted">
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-text-muted">
                         <span className="capitalize">
                           {opp.priority} priority
                         </span>
@@ -581,7 +592,7 @@ export function PipelineClient({
                             <button
                               type="button"
                               onClick={() => setScheduleOpp(opp)}
-                              className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-xs font-medium text-text-secondary hover:bg-subtle hover:text-text-primary sm:min-h-8 sm:text-[11px] cursor-pointer"
                             >
                               <CalendarPlus className="h-3 w-3" />
                               Meet
@@ -590,7 +601,7 @@ export function PipelineClient({
                           <button
                             type="button"
                             onClick={() => setFollowOpp(opp)}
-                            className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-xs font-medium text-text-secondary hover:bg-subtle hover:text-text-primary sm:min-h-8 sm:text-[11px] cursor-pointer"
                           >
                             <Clock className="h-3 w-3" />
                             Remind
@@ -598,7 +609,7 @@ export function PipelineClient({
                           <button
                             type="button"
                             onClick={() => openOppDetail(opp, "quotes")}
-                            className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary cursor-pointer"
+                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded border border-border-default bg-canvas px-2 py-1 text-xs font-medium text-text-secondary hover:bg-subtle hover:text-text-primary sm:min-h-8 sm:text-[11px] cursor-pointer"
                           >
                             <FileText className="h-3 w-3" />
                             Quote
@@ -615,7 +626,7 @@ export function PipelineClient({
                             aria-label={`Move stage for ${opp.title}`}
                             value={opp.stage_code}
                             onChange={(e) => handleStageMove(opp, e.target.value)}
-                            className="h-8 w-full rounded-md border border-border-default bg-canvas px-2 py-1 text-xs font-medium text-text-primary focus:border-brand-accent focus:outline-none"
+                            className="min-h-11 w-full rounded-md border border-border-default bg-canvas px-2 py-1 text-base font-medium text-text-primary focus:border-brand-accent focus:outline-none sm:min-h-8 sm:h-8 sm:text-xs"
                           >
                             {stages.map((st) => (
                               <option key={st.id} value={st.code}>

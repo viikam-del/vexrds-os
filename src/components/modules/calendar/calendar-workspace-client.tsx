@@ -537,7 +537,7 @@ export function CalendarWorkspaceClient({
             <Button
               variant="ghost"
               size="icon"
-              className="h-10 w-10 sm:h-7 sm:w-7"
+              className="h-11 w-11 sm:h-7 sm:w-7"
               onClick={() => stepAnchor(-1)}
               aria-label="Previous period"
             >
@@ -550,14 +550,14 @@ export function CalendarWorkspaceClient({
                   dateFromDayKey(getDateKeyInTimeZone(new Date(), timeZone))
                 )
               }
-              className="min-h-10 px-2.5 text-xs font-medium text-text-primary hover:underline cursor-pointer sm:min-h-7 sm:px-2"
+              className="min-h-11 px-2.5 text-xs font-medium text-text-primary hover:underline cursor-pointer sm:min-h-7 sm:px-2"
             >
               Today
             </button>
             <Button
               variant="ghost"
               size="icon"
-              className="h-10 w-10 sm:h-7 sm:w-7"
+              className="h-11 w-11 sm:h-7 sm:w-7"
               onClick={() => stepAnchor(1)}
               aria-label="Next period"
             >
@@ -571,7 +571,7 @@ export function CalendarWorkspaceClient({
                 key={v}
                 type="button"
                 onClick={() => setViewMode(v)}
-                className={`min-h-10 flex-1 rounded px-2.5 py-1.5 text-xs font-medium capitalize cursor-pointer sm:min-h-8 sm:flex-none sm:py-1 ${
+                className={`min-h-11 flex-1 rounded px-2.5 py-1.5 text-xs font-medium capitalize cursor-pointer sm:min-h-8 sm:flex-none sm:py-1 ${
                   viewMode === v
                     ? "bg-surface text-text-primary shadow-2xs"
                     : "text-text-secondary hover:text-text-primary"
@@ -606,7 +606,7 @@ export function CalendarWorkspaceClient({
           <button
             type="button"
             onClick={() => setShowEvents((v) => !v)}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
               showEvents
                 ? "border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
                 : "border-border-default bg-surface text-text-muted hover:text-text-primary"
@@ -622,7 +622,7 @@ export function CalendarWorkspaceClient({
             <button
               type="button"
               onClick={() => setShowTasks((v) => !v)}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
                 showTasks
                   ? "border-violet-300 bg-violet-50 text-violet-900 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-200"
                   : "border-border-default bg-surface text-text-muted hover:text-text-primary"
@@ -645,7 +645,7 @@ export function CalendarWorkspaceClient({
             <button
               type="button"
               onClick={() => setShowFollowUps((v) => !v)}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-8 ${
                 showFollowUps
                   ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
                   : "border-border-default bg-surface text-text-muted hover:text-text-primary"

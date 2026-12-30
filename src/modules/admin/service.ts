@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { z } from "zod";
 import { headers } from "next/headers";
 import type { AuthContext } from "@/core/auth/context";
@@ -48,7 +49,7 @@ export interface EmployeeDirectoryItem extends EmployeeRow {
   reporting_manager: { id: string; full_name: string } | null;
 }
 
-export async function listEmployees(
+async function fetchEmployees(
   companyId: string,
   options?: { includeInactive?: boolean; search?: string }
 ): Promise<EmployeeDirectoryItem[]> {
@@ -120,27 +121,44 @@ export async function listEmployees(
   });
 }
 
+const loadDefaultCompanyEmployees = cache(async (companyId: string) =>
+  fetchEmployees(companyId)
+);
+
+export async function listEmployees(
+  companyId: string,
+  options?: { includeInactive?: boolean; search?: string }
+): Promise<EmployeeDirectoryItem[]> {
+  if (!options?.includeInactive && !options?.search?.trim()) {
+    return loadDefaultCompanyEmployees(companyId);
+  }
+  return fetchEmployees(companyId, options);
+}
+
+const loadAllCompanySystemConfigs = cache(
+  async (companyId: string): Promise<SystemConfigRow[]> => {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("system_configs")
+      .select("*")
+      .eq("company_id", companyId)
+      .order("config_type", { ascending: true })
+      .order("sort_order", { ascending: true });
+
+    if (error) {
+      throw new Error(`Failed to load system configs: ${error.message}`);
+    }
+    return (data ?? []) as SystemConfigRow[];
+  }
+);
+
 export async function listSystemConfigs(
   companyId: string,
   configType?: string
 ): Promise<SystemConfigRow[]> {
-  const supabase = await createServerSupabaseClient();
-  let query = supabase
-    .from("system_configs")
-    .select("*")
-    .eq("company_id", companyId)
-    .order("config_type", { ascending: true })
-    .order("sort_order", { ascending: true });
-
-  if (configType) {
-    query = query.eq("config_type", configType);
-  }
-
-  const { data, error } = await query;
-  if (error) {
-    throw new Error(`Failed to load system configs: ${error.message}`);
-  }
-  return (data ?? []) as SystemConfigRow[];
+  const all = await loadAllCompanySystemConfigs(companyId);
+  if (!configType) return all;
+  return all.filter((item) => item.config_type === configType);
 }
 
 export async function updateCompanyProfile(
@@ -591,7 +609,7 @@ export async function listRolesAndMatrix(ctx: AuthContext): Promise<{
   requirePermission(ctx, "admin", "view");
   const supabase = await createServerSupabaseClient();
 
-  const [rolesRes, permsRes, rolePermsRes, capsRes] = await Promise.all([
+  const [rolesRes, permsRes, capsRes] = await Promise.all([
     supabase
       .from("roles")
       .select("*")
@@ -603,7 +621,6 @@ export async function listRolesAndMatrix(ctx: AuthContext): Promise<{
       .select("*")
       .order("module", { ascending: true })
       .order("action", { ascending: true }),
-    supabase.from("role_permissions").select("role_id, permission_id"),
     supabase
       .from("capabilities")
       .select("*")
@@ -612,14 +629,24 @@ export async function listRolesAndMatrix(ctx: AuthContext): Promise<{
       .order("name", { ascending: true }),
   ]);
 
+  const rawRoles = (rolesRes.data ?? []) as RoleRow[];
+  const roleIds = rawRoles.map((r) => r.id);
+  const { data: rolePermRows } =
+    roleIds.length > 0
+      ? await supabase
+          .from("role_permissions")
+          .select("role_id, permission_id")
+          .in("role_id", roleIds)
+      : { data: [] as Array<{ role_id: string; permission_id: string }> };
+
   const rolePermMap = new Map<string, string[]>();
-  for (const rp of rolePermsRes.data ?? []) {
+  for (const rp of rolePermRows ?? []) {
     const list = rolePermMap.get(rp.role_id) ?? [];
     list.push(rp.permission_id);
     rolePermMap.set(rp.role_id, list);
   }
 
-  const roles = ((rolesRes.data ?? []) as RoleRow[]).map((role) => ({
+  const roles = rawRoles.map((role) => ({
     ...role,
     permissionIds: rolePermMap.get(role.id) ?? [],
   }));
