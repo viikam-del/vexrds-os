@@ -381,12 +381,12 @@ export function CalendarWorkspaceClient({
         <p className={`truncate font-semibold ${done ? "line-through" : ""}`}>
           {item.title}
         </p>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] opacity-85">
-          <span className="rounded bg-surface/80 px-1 py-0.2 font-medium uppercase tracking-wide">
+        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] opacity-85">
+          <span className="rounded bg-surface/80 px-1 py-0.5 font-medium">
             {item.kind === "task" ? "Task" : "Follow-up"}
           </span>
           {item.isCompleted ? (
-            <span className="rounded bg-emerald-100 px-1 py-0.2 font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+            <span className="rounded bg-emerald-100 px-1 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
               Done
             </span>
           ) : null}

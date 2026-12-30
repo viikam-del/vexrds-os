@@ -144,7 +144,7 @@ export function MachineExportDialog({
               );
               return (
                 <div key={group} className="space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                  <p className="text-[11px] font-semibold text-text-muted">
                     {group}
                   </p>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">

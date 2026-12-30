@@ -54,11 +54,11 @@ export default async function SharedCustomerReportPage({
   const report = data as unknown as SharedServiceReportPayload;
 
   return (
-    <div className="min-h-screen bg-canvas px-4 py-8 text-text-primary">
-      <div className="mx-auto max-w-3xl space-y-6 rounded-xl border border-border-default bg-surface p-6 shadow-sm sm:p-8">
+    <div className="min-h-dvh bg-canvas px-4 py-8 text-text-primary">
+      <div className="mx-auto max-w-3xl space-y-6 rounded-xl border border-border-default bg-surface p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border-default pb-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-brand-accent">
+            <p className="text-xs font-medium text-brand-accent">
               Customer Service Portal
             </p>
             <h1 className="mt-1 text-xl font-semibold text-text-primary">

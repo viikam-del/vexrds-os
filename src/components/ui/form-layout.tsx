@@ -19,7 +19,7 @@ export function FormSection({
     <section className="space-y-3 rounded-lg border border-border-default bg-canvas/55 p-3.5 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-primary">
+          <h3 className="text-xs font-semibold text-text-primary">
             {title}
           </h3>
           {description ? (

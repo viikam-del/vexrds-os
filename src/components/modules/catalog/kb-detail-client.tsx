@@ -198,7 +198,7 @@ export function KbDetailClient({
               onClick={handleCopyShareLink}
             >
               <Copy className="h-3.5 w-3.5" />
-              {copiedShare ? "Copied Link!" : "Copy Share Link"}
+              {copiedShare ? "Link copied" : "Copy Share Link"}
             </Button>
             {canEdit ? (
               <Button

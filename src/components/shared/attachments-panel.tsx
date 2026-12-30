@@ -237,8 +237,8 @@ export function AttachmentsPanel({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <span className="inline-block rounded bg-subtle px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
-                        {kind === "pdf" ? "PDF / Brochure" : kind}
+                      <span className="inline-block rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-text-secondary">
+                        {kind === "pdf" ? "PDF / Brochure" : kind === "image" ? "Image" : "Video"}
                       </span>
                       <p className="mt-1 truncate text-xs font-medium text-text-primary">
                         {file.file_name}

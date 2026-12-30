@@ -196,7 +196,7 @@ function AcceptInviteForm() {
         ) : done ? (
           <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>Account activated! Entering workspace...</span>
+            <span>Account activated. Entering workspace...</span>
           </div>
         ) : !hasSession ? (
           <div className="space-y-4">

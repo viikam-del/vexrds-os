@@ -97,7 +97,7 @@ export function MarkdownContent({ content, className = "" }: MarkdownContentProp
       blocks.push(
         <h4
           key={`h3-${i}`}
-          className="pt-2 text-xs font-semibold uppercase tracking-wide text-text-primary"
+          className="pt-2 text-xs font-semibold text-text-primary"
         >
           {renderInlineMarkdown(trimmed.slice(4))}
         </h4>

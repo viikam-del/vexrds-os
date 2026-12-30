@@ -388,7 +388,7 @@ export function EventModal({
                 </p>
                 {overrideReqSent ? (
                   <div className="rounded bg-emerald-100 px-2.5 py-1.5 font-medium text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    Override approval request sent to Management! You will be
+                    Override approval request sent to Management. You will be
                     notified once reviewed.
                   </div>
                 ) : (

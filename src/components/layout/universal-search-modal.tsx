@@ -156,7 +156,7 @@ export function UniversalSearchModal({
       <div className="fixed inset-0" onClick={handleClose} />
       <div
         ref={panelRef}
-        className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-border-default bg-surface shadow-xl"
+        className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-border-default bg-surface shadow-lg dark:shadow-none"
       >
         <div className="flex items-center gap-2 border-b border-border-default px-3.5 py-2.5 sm:gap-2.5 sm:px-4 sm:py-3">
           <Search className="h-4 w-4 shrink-0 text-text-muted" />

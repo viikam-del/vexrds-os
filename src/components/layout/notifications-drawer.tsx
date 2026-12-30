@@ -134,7 +134,7 @@ export function NotificationsDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30">
       <div className="fixed inset-0" onClick={onClose} />
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-border-default bg-surface shadow-xl">
+      <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-border-default bg-surface shadow-lg dark:shadow-none">
         <div className="flex items-center justify-between border-b border-border-default px-5 py-4">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-text-primary" />

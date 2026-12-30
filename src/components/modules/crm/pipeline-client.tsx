@@ -1478,7 +1478,7 @@ function OpportunityDetailDialog({
               {handoffDone ? (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
                   <p className="font-semibold">
-                    Machine Registered &amp; Installation Ticket Created!
+                    Machine registered &amp; installation ticket created
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-3">
                     <Link

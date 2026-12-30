@@ -169,7 +169,7 @@ export function AppShell({
           }}
           className="flex min-w-0 flex-1 items-center gap-2.5"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-primary text-xs font-bold text-white">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-primary text-xs font-semibold text-white">
             CO
           </div>
           {!isCompact ? (
@@ -348,7 +348,7 @@ export function AppShell({
             className="fixed inset-0 bg-slate-950/40"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 h-full w-72 max-w-[85vw] bg-surface pb-[env(safe-area-inset-bottom)] shadow-xl">
+          <aside className="relative z-10 h-full w-72 max-w-[85vw] border-r border-border-default bg-surface pb-[env(safe-area-inset-bottom)] shadow-lg dark:shadow-none">
             {sidebarNavContent(false)}
           </aside>
         </div>
@@ -570,7 +570,7 @@ export function AppShell({
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 ? (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">
                   {unreadCount > 9 ? "9+" : unreadCount}
                 </span>
               ) : null}

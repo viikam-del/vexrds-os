@@ -90,10 +90,10 @@ export default async function SharedKbDocumentPage({
   const mediaLinks = doc.mediaLinks ?? [];
 
   return (
-    <div className="min-h-screen bg-canvas px-4 py-6 text-text-primary sm:py-10">
-      <div className="mx-auto max-w-3xl space-y-6 rounded-xl border border-border-default bg-surface p-5 shadow-sm sm:p-8">
+    <div className="min-h-dvh bg-canvas px-4 py-6 text-text-primary sm:py-10">
+      <div className="mx-auto max-w-3xl space-y-6 rounded-xl border border-border-default bg-surface p-5 shadow-xs sm:p-8">
         <div className="border-b border-border-default pb-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-brand-accent">
+          <p className="text-xs font-medium text-brand-accent">
             {doc.companyName} · Product Media &amp; Brochures
           </p>
           <h1 className="mt-1 text-xl font-semibold text-text-primary sm:text-2xl">
