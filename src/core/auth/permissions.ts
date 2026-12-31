@@ -8,6 +8,7 @@ export const APP_MODULES = [
   "tasks",
   "catalog",
   "analytics",
+  "attendance",
   "admin",
 ] as const;
 

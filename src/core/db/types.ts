@@ -134,6 +134,11 @@ export interface CustomerLocationRow {
   site_contact_id: string | null;
   is_primary: boolean;
   notes: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  geofence_radius_m?: number;
+  geo_source?: GeoSource | null;
+  geo_updated_at?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -744,4 +749,195 @@ export interface CustomerShareLinkRow {
   view_count: number;
   created_by: string | null;
   created_at: string;
+}
+
+export type GeoSource = "manual" | "gps_capture" | "map_link" | "geocoded";
+
+export type AttendanceMode =
+  | "home_exclusion_only"
+  | "office_and_home"
+  | "office_only"
+  | "unrestricted";
+
+export type AttendanceStatus =
+  | "present"
+  | "half_day"
+  | "absent"
+  | "paid_leave"
+  | "unpaid_leave"
+  | "holiday"
+  | "week_off";
+
+export type LeaveType = "casual" | "sick" | "earned" | "unpaid" | "comp_off";
+
+export type LeavePortion = "none" | "full" | "first_half" | "second_half";
+
+export type LeavePayType = "paid" | "unpaid";
+
+export type CheckpointType =
+  | "check_in"
+  | "travel_start"
+  | "stop_arrive"
+  | "stop_leave"
+  | "check_out"
+  | "manual_ping";
+
+export type CheckpointSource = "pwa_manual" | "visit_sync" | "native_bg";
+
+export type VerificationStatus =
+  | "not_checked"
+  | "pending"
+  | "verified"
+  | "mismatch"
+  | "failed";
+
+export type GeofenceResult = "allowed" | "flagged" | "blocked_override";
+
+export type HolidayType = "public" | "optional" | "company";
+
+export type LeaveRequestStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "cancelled";
+
+export interface AttendancePolicyRow {
+  id: string;
+  company_id: string;
+  rollout_date: string;
+  office_name: string | null;
+  office_address: string | null;
+  office_lat: number | null;
+  office_lng: number | null;
+  office_radius_m: number;
+  default_home_exclusion_radius_m: number;
+  default_attendance_mode: AttendanceMode;
+  shift_grace_minutes: number;
+  half_day_threshold_minutes: number;
+  full_day_threshold_minutes: number;
+  unknown_stop_threshold_minutes: number;
+  max_gps_accuracy_m: number;
+  require_selfie_on_punch: boolean;
+  default_annual_leave_quota: Record<string, number>;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeAttendanceProfileRow {
+  employee_id: string;
+  company_id: string;
+  joining_date: string | null;
+  home_address: string | null;
+  home_lat: number | null;
+  home_lng: number | null;
+  home_exclusion_radius_m: number | null;
+  attendance_mode: AttendanceMode | null;
+  reference_selfie_path: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceDayRow {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  attendance_date: string;
+  status: AttendanceStatus;
+  computed_status: AttendanceStatus | null;
+  is_late: boolean;
+  is_field_duty: boolean;
+  leave_portion: LeavePortion;
+  leave_pay_type: LeavePayType | null;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  worked_minutes: number;
+  late_minutes: number;
+  is_flagged: boolean;
+  flags: string[];
+  is_manual_override: boolean;
+  override_reason: string | null;
+  overridden_by: string | null;
+  overridden_at: string | null;
+  source_leave_request_id: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LocationCheckpointRow {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  attendance_day_id: string | null;
+  attendance_date: string;
+  checkpoint_type: CheckpointType;
+  source: CheckpointSource;
+  captured_at: string;
+  server_received_at: string;
+  lat: number;
+  lng: number;
+  accuracy_m: number | null;
+  distance_from_home_m: number | null;
+  distance_from_office_m: number | null;
+  matched_customer_id: string | null;
+  matched_customer_location_id: string | null;
+  matched_distance_m: number | null;
+  service_visit_id: string | null;
+  calendar_event_id: string | null;
+  label: string | null;
+  selfie_storage_path: string | null;
+  verification_status: VerificationStatus;
+  verification_score: number | null;
+  geofence_result: GeofenceResult;
+  flags: string[];
+  client_sync_id: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface CompanyHolidayRow {
+  id: string;
+  company_id: string;
+  holiday_date: string;
+  name: string;
+  holiday_type: HolidayType;
+  is_active: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaveRequestRow {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  leave_type: LeaveType;
+  start_date: string;
+  end_date: string;
+  is_half_day: boolean;
+  half_day_period: "first_half" | "second_half" | null;
+  days_count: number;
+  reason: string;
+  status: LeaveRequestStatus;
+  approval_request_id: string | null;
+  unavailability_id: string | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaveBalanceRow {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  year: number;
+  leave_type: LeaveType;
+  allocated_days: number;
+  carried_forward_days: number;
+  used_days: number;
+  updated_at: string;
 }
