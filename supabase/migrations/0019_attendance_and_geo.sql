@@ -708,6 +708,9 @@ CREATE POLICY "attendance_days_insert_manage_or_self" ON public.attendance_days
       OR (
         employee_id = private.current_employee_id()
         AND private.has_permission('attendance', 'punch')
+        AND status NOT IN ('paid_leave', 'unpaid_leave', 'holiday', 'week_off')
+        AND leave_portion = 'none'
+        AND leave_pay_type IS NULL
         AND is_manual_override = false
         AND override_reason IS NULL
         AND overridden_by IS NULL
@@ -763,6 +766,7 @@ BEGIN
     IF NEW.company_id IS DISTINCT FROM OLD.company_id
        OR NEW.employee_id IS DISTINCT FROM OLD.employee_id
        OR NEW.attendance_date IS DISTINCT FROM OLD.attendance_date
+       OR NEW.computed_status IS DISTINCT FROM OLD.computed_status
        OR NEW.is_manual_override IS DISTINCT FROM OLD.is_manual_override
        OR NEW.override_reason IS DISTINCT FROM OLD.override_reason
        OR NEW.overridden_by IS DISTINCT FROM OLD.overridden_by
@@ -811,7 +815,80 @@ CREATE POLICY "location_checkpoints_insert_self" ON public.location_checkpoints
     company_id = private.current_company_id()
     AND employee_id = private.current_employee_id()
     AND private.has_permission('attendance', 'punch')
+    AND (
+      selfie_storage_path IS NULL
+      OR selfie_storage_path LIKE (
+        private.current_company_id()::text || '/' || private.current_employee_id()::text || '/%'
+      )
+    )
+    AND verification_status = 'not_checked'
+    AND verification_score IS NULL
+    AND (
+      attendance_day_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.attendance_days ad
+        WHERE ad.id = attendance_day_id
+          AND ad.company_id = private.current_company_id()
+          AND ad.employee_id = private.current_employee_id()
+      )
+    )
+    AND (
+      service_visit_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.service_visits sv
+        WHERE sv.id = service_visit_id
+          AND sv.company_id = private.current_company_id()
+      )
+    )
+    AND (
+      calendar_event_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.calendar_events ce
+        WHERE ce.id = calendar_event_id
+          AND ce.company_id = private.current_company_id()
+      )
+    )
   );
+
+-- Enforce PII restriction at the DB boundary for distance_from_home_m and selfie_storage_path.
+-- Revoke table-level SELECT (PostgreSQL ignores column REVOKE when table-level SELECT is held)
+-- and grant SELECT only on the 26 non-PII columns; INSERT remains intact on all columns.
+REVOKE SELECT ON public.location_checkpoints FROM PUBLIC, anon, authenticated;
+GRANT SELECT (
+  id, company_id, employee_id, attendance_day_id, attendance_date,
+  checkpoint_type, source, captured_at, server_received_at,
+  lat, lng, accuracy_m, distance_from_office_m,
+  matched_customer_id, matched_customer_location_id, matched_distance_m,
+  service_visit_id, calendar_event_id, label,
+  verification_status, verification_score, geofence_result, flags,
+  client_sync_id, notes, created_at
+) ON public.location_checkpoints TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_checkpoint_pii(
+  p_checkpoint_ids UUID[]
+)
+RETURNS TABLE (
+  id UUID,
+  distance_from_home_m NUMERIC(10,2),
+  selfie_storage_path TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT lc.id, lc.distance_from_home_m, lc.selfie_storage_path
+  FROM public.location_checkpoints lc
+  WHERE lc.company_id = private.current_company_id()
+    AND lc.id = ANY(COALESCE(p_checkpoint_ids, ARRAY[]::uuid[]))
+    AND (
+      lc.employee_id = private.current_employee_id()
+      OR private.has_permission('attendance', 'view_pii')
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.get_checkpoint_pii(UUID[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_checkpoint_pii(UUID[]) TO authenticated;
 
 -- company_holidays
 CREATE POLICY "company_holidays_select_company" ON public.company_holidays
@@ -875,6 +952,7 @@ CREATE POLICY "leave_requests_insert_self" ON public.leave_requests
     company_id = private.current_company_id()
     AND employee_id = private.current_employee_id()
     AND status = 'pending'
+    AND approval_request_id IS NULL
     AND unavailability_id IS NULL
     AND decided_by IS NULL
     AND decided_at IS NULL
@@ -884,6 +962,7 @@ CREATE POLICY "leave_requests_update_self_or_approver" ON public.leave_requests
   FOR UPDATE TO authenticated
   USING (
     company_id = private.current_company_id()
+    AND status = 'pending'
     AND (
       employee_id = private.current_employee_id()
       OR private.has_permission('admin', 'approve')
@@ -904,6 +983,7 @@ CREATE POLICY "leave_requests_update_self_or_approver" ON public.leave_requests
   )
   WITH CHECK (
     company_id = private.current_company_id()
+    AND status IN ('pending', 'cancelled')
     AND (
       employee_id = private.current_employee_id()
       OR private.has_permission('admin', 'approve')
@@ -923,8 +1003,9 @@ CREATE POLICY "leave_requests_update_self_or_approver" ON public.leave_requests
     )
   );
 
--- Guard leave_requests against self-approval and unauthorized mutations.
--- SECURITY INVOKER so SECURITY DEFINER RPCs run under owner role.
+-- Guard leave_requests against self-approval, confused-deputy linking, and direct PostgREST decisions.
+-- SECURITY INVOKER so current_user is 'authenticated' for direct REST writes and
+-- the owner role inside SECURITY DEFINER RPCs (decide_leave_request).
 CREATE OR REPLACE FUNCTION private.guard_leave_request_update()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -933,12 +1014,18 @@ AS $$
 DECLARE
   v_emp_id UUID;
   v_is_approver BOOLEAN;
+  v_is_initial_approval_link BOOLEAN;
 BEGIN
-  IF current_user IN ('authenticated', 'anon') THEN
-    v_emp_id := private.current_employee_id();
+  v_emp_id := private.current_employee_id();
 
-    IF OLD.employee_id = v_emp_id AND NEW.status IN ('approved', 'rejected') THEN
-      RAISE EXCEPTION 'You cannot approve or reject your own leave request';
+  IF (OLD.employee_id = v_emp_id OR NEW.employee_id = v_emp_id)
+     AND NEW.status IN ('approved', 'rejected') THEN
+    RAISE EXCEPTION 'You cannot approve or reject your own leave request';
+  END IF;
+
+  IF current_user IN ('authenticated', 'anon') THEN
+    IF OLD.status <> 'pending' THEN
+      RAISE EXCEPTION 'Only pending leave requests can be modified directly';
     END IF;
 
     v_is_approver := private.has_permission('admin', 'approve')
@@ -956,29 +1043,51 @@ BEGIN
         )
       );
 
-    IF NOT v_is_approver THEN
-      IF OLD.employee_id IS DISTINCT FROM v_emp_id THEN
-        RAISE EXCEPTION 'Only authorized approvers can modify this leave request';
+    -- Allow one-time link of approval_request_id to the matching pending approval_requests row
+    v_is_initial_approval_link :=
+      OLD.employee_id = v_emp_id
+      AND NEW.status = 'pending'
+      AND OLD.approval_request_id IS NULL
+      AND NEW.approval_request_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM public.approval_requests ar
+        WHERE ar.id = NEW.approval_request_id
+          AND ar.company_id = OLD.company_id
+          AND ar.request_type = 'leave_request'
+          AND ar.entity_type = 'leave_request'
+          AND ar.entity_id = OLD.id
+          AND ar.requested_by = OLD.employee_id
+          AND ar.status = 'pending'
+      );
+
+    IF NEW.status IN ('approved', 'rejected') THEN
+      RAISE EXCEPTION 'Leave decisions must be submitted through decide_leave_request';
+    END IF;
+
+    IF NOT v_is_initial_approval_link THEN
+      IF NEW.status <> 'cancelled' THEN
+        RAISE EXCEPTION 'Direct updates to leave requests may only cancel pending requests';
       END IF;
-      IF OLD.status <> 'pending' OR NEW.status <> 'cancelled' THEN
-        RAISE EXCEPTION 'Employees may only cancel their own pending leave requests';
+      IF NOT v_is_approver AND OLD.employee_id IS DISTINCT FROM v_emp_id THEN
+        RAISE EXCEPTION 'Only the requester or an authorized approver can cancel this leave request';
       END IF;
-      IF NEW.company_id IS DISTINCT FROM OLD.company_id
-         OR NEW.employee_id IS DISTINCT FROM OLD.employee_id
-         OR NEW.leave_type IS DISTINCT FROM OLD.leave_type
-         OR NEW.start_date IS DISTINCT FROM OLD.start_date
-         OR NEW.end_date IS DISTINCT FROM OLD.end_date
-         OR NEW.is_half_day IS DISTINCT FROM OLD.is_half_day
-         OR NEW.half_day_period IS DISTINCT FROM OLD.half_day_period
-         OR NEW.days_count IS DISTINCT FROM OLD.days_count
-         OR NEW.reason IS DISTINCT FROM OLD.reason
-         OR NEW.approval_request_id IS DISTINCT FROM OLD.approval_request_id
-         OR NEW.unavailability_id IS DISTINCT FROM OLD.unavailability_id
-         OR NEW.decided_by IS DISTINCT FROM OLD.decided_by
-         OR NEW.decision_note IS DISTINCT FROM OLD.decision_note
-         OR NEW.decided_at IS DISTINCT FROM OLD.decided_at THEN
-        RAISE EXCEPTION 'Employees cannot alter leave request fields when cancelling';
-      END IF;
+    END IF;
+
+    IF NEW.company_id IS DISTINCT FROM OLD.company_id
+       OR NEW.employee_id IS DISTINCT FROM OLD.employee_id
+       OR NEW.leave_type IS DISTINCT FROM OLD.leave_type
+       OR NEW.start_date IS DISTINCT FROM OLD.start_date
+       OR NEW.end_date IS DISTINCT FROM OLD.end_date
+       OR NEW.is_half_day IS DISTINCT FROM OLD.is_half_day
+       OR NEW.half_day_period IS DISTINCT FROM OLD.half_day_period
+       OR NEW.days_count IS DISTINCT FROM OLD.days_count
+       OR NEW.reason IS DISTINCT FROM OLD.reason
+       OR (NOT v_is_initial_approval_link AND NEW.approval_request_id IS DISTINCT FROM OLD.approval_request_id)
+       OR NEW.unavailability_id IS DISTINCT FROM OLD.unavailability_id
+       OR NEW.decided_by IS DISTINCT FROM OLD.decided_by
+       OR NEW.decision_note IS DISTINCT FROM OLD.decision_note
+       OR NEW.decided_at IS DISTINCT FROM OLD.decided_at THEN
+      RAISE EXCEPTION 'Immutable leave request fields cannot be modified directly';
     END IF;
   END IF;
 
@@ -1115,67 +1224,136 @@ CREATE POLICY "approval_requests_update_approver" ON public.approval_requests
   );
 
 -- Update guard_approval_request_update (from 0014) to honor attendance.approve
--- for leave_request and attendance_regularization and strictly forbid self-approval.
+-- for leave_request and attendance_regularization, forbid self-approval, allow the
+-- narrow approved->cancelled leave sync for attendance.manage, and route direct
+-- authenticated decisions through the atomic RPCs.
+-- SECURITY INVOKER so current_user is 'authenticated' for direct PostgREST writes
+-- and the owner role inside SECURITY DEFINER RPCs.
 CREATE OR REPLACE FUNCTION private.guard_approval_request_update()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
   v_emp_id UUID;
   v_is_attendance_type BOOLEAN;
   v_has_attendance_approver BOOLEAN;
+  v_is_leave_cancel_by_manager BOOLEAN;
 BEGIN
   IF (SELECT auth.uid()) IS NOT NULL THEN
     v_emp_id := private.current_employee_id();
     v_is_attendance_type := OLD.request_type IN ('leave_request', 'attendance_regularization');
 
-    IF v_is_attendance_type
-       AND OLD.requested_by = v_emp_id
-       AND NEW.status IN ('approved', 'rejected') THEN
-      RAISE EXCEPTION 'You cannot approve or reject your own request';
-    END IF;
+    IF v_is_attendance_type THEN
+      IF (OLD.requested_by = v_emp_id OR NEW.requested_by = v_emp_id)
+         AND NEW.status IN ('approved', 'rejected') THEN
+        RAISE EXCEPTION 'You cannot approve or reject your own request';
+      END IF;
 
-    v_has_attendance_approver := v_is_attendance_type
-      AND private.has_permission('attendance', 'approve')
-      AND (
-        private.has_permission('attendance', 'view_all')
-        OR EXISTS (
-          SELECT 1 FROM public.employees e
-          WHERE e.id = OLD.requested_by
-            AND e.company_id = OLD.company_id
-            AND e.reporting_manager_id = v_emp_id
-            AND e.deleted_at IS NULL
-        )
-      );
+      v_has_attendance_approver := private.has_permission('attendance', 'approve')
+        AND (
+          private.has_permission('attendance', 'view_all')
+          OR EXISTS (
+            SELECT 1 FROM public.employees e
+            WHERE e.id = OLD.requested_by
+              AND e.company_id = OLD.company_id
+              AND e.reporting_manager_id = v_emp_id
+              AND e.deleted_at IS NULL
+          )
+        );
 
-    IF NOT private.has_permission('admin', 'approve') AND NOT v_has_attendance_approver THEN
-      IF OLD.requested_by IS DISTINCT FROM v_emp_id THEN
-        RAISE EXCEPTION 'Only authorized approvers can modify this request';
+      v_is_leave_cancel_by_manager :=
+        OLD.request_type = 'leave_request'
+        AND OLD.status = 'approved'
+        AND NEW.status = 'cancelled'
+        AND private.has_permission('attendance', 'manage');
+
+      IF current_user IN ('authenticated', 'anon') THEN
+        IF NEW.status IN ('approved', 'rejected') THEN
+          RAISE EXCEPTION 'Leave and attendance regularization decisions must be submitted through the atomic decision RPC';
+        END IF;
+
+        IF NOT v_is_leave_cancel_by_manager THEN
+          IF OLD.status <> 'pending' THEN
+            RAISE EXCEPTION 'Only pending attendance approval requests can be modified directly';
+          END IF;
+          IF NEW.status <> 'cancelled' THEN
+            RAISE EXCEPTION 'Direct updates to attendance approval requests may only cancel pending requests';
+          END IF;
+          IF NOT private.has_permission('admin', 'approve')
+             AND NOT v_has_attendance_approver
+             AND OLD.requested_by IS DISTINCT FROM v_emp_id THEN
+            RAISE EXCEPTION 'Only authorized approvers or the requester can cancel this request';
+          END IF;
+        END IF;
+
+        IF NEW.company_id IS DISTINCT FROM OLD.company_id
+           OR NEW.request_type IS DISTINCT FROM OLD.request_type
+           OR NEW.entity_type IS DISTINCT FROM OLD.entity_type
+           OR NEW.entity_id IS DISTINCT FROM OLD.entity_id
+           OR NEW.requested_by IS DISTINCT FROM OLD.requested_by
+           OR NEW.payload IS DISTINCT FROM OLD.payload
+           OR NEW.reason IS DISTINCT FROM OLD.reason
+           OR (
+             NOT private.has_permission('admin', 'approve')
+             AND NOT v_has_attendance_approver
+             AND NOT v_is_leave_cancel_by_manager
+             AND NEW.approver_id IS DISTINCT FROM OLD.approver_id
+           ) THEN
+          RAISE EXCEPTION 'Immutable approval request fields cannot be modified';
+        END IF;
+      ELSE
+        -- Inside SECURITY DEFINER RPCs (decide_leave_request / decide_attendance_regularization)
+        IF NOT (
+          OLD.status = 'pending'
+          OR (OLD.request_type = 'leave_request' AND OLD.status = 'approved' AND NEW.status = 'cancelled')
+        ) THEN
+          RAISE EXCEPTION 'Invalid approval request status transition from % to %', OLD.status, NEW.status;
+        END IF;
+
+        IF NOT v_is_leave_cancel_by_manager
+           AND NOT private.has_permission('admin', 'approve')
+           AND NOT v_has_attendance_approver THEN
+          IF OLD.requested_by IS DISTINCT FROM v_emp_id
+             OR OLD.status <> 'pending'
+             OR NEW.status <> 'cancelled' THEN
+            RAISE EXCEPTION 'Only authorized approvers can modify this request';
+          END IF;
+        END IF;
+
+        IF NEW.company_id IS DISTINCT FROM OLD.company_id
+           OR NEW.request_type IS DISTINCT FROM OLD.request_type
+           OR NEW.entity_type IS DISTINCT FROM OLD.entity_type
+           OR NEW.entity_id IS DISTINCT FROM OLD.entity_id
+           OR NEW.requested_by IS DISTINCT FROM OLD.requested_by
+           OR NEW.payload IS DISTINCT FROM OLD.payload
+           OR NEW.reason IS DISTINCT FROM OLD.reason THEN
+          RAISE EXCEPTION 'Approvers cannot alter immutable request fields';
+        END IF;
       END IF;
-      IF OLD.status <> 'pending' OR NEW.status <> 'cancelled' THEN
-        RAISE EXCEPTION 'Requesters may only cancel their own pending approval requests';
+    ELSE
+      -- Legacy request types preserve migration 0014 behavior and block type smuggling
+      IF NEW.request_type IN ('leave_request', 'attendance_regularization') THEN
+        RAISE EXCEPTION 'Cannot reclassify legacy approval request to %', NEW.request_type;
       END IF;
-      IF NEW.company_id IS DISTINCT FROM OLD.company_id
-         OR NEW.request_type IS DISTINCT FROM OLD.request_type
-         OR NEW.entity_type IS DISTINCT FROM OLD.entity_type
-         OR NEW.entity_id IS DISTINCT FROM OLD.entity_id
-         OR NEW.requested_by IS DISTINCT FROM OLD.requested_by
-         OR NEW.payload IS DISTINCT FROM OLD.payload
-         OR NEW.reason IS DISTINCT FROM OLD.reason
-         OR NEW.approver_id IS DISTINCT FROM OLD.approver_id THEN
-        RAISE EXCEPTION 'Requesters cannot alter approval fields or assign approvers';
-      END IF;
-    ELSIF NOT private.has_permission('admin', 'approve') AND v_has_attendance_approver THEN
-      IF NEW.company_id IS DISTINCT FROM OLD.company_id
-         OR NEW.request_type IS DISTINCT FROM OLD.request_type
-         OR NEW.entity_type IS DISTINCT FROM OLD.entity_type
-         OR NEW.entity_id IS DISTINCT FROM OLD.entity_id
-         OR NEW.requested_by IS DISTINCT FROM OLD.requested_by
-         OR NEW.payload IS DISTINCT FROM OLD.payload
-         OR NEW.reason IS DISTINCT FROM OLD.reason THEN
-        RAISE EXCEPTION 'Approvers cannot alter immutable request fields';
+
+      IF NOT private.has_permission('admin', 'approve') THEN
+        IF OLD.requested_by IS DISTINCT FROM v_emp_id THEN
+          RAISE EXCEPTION 'Only authorized approvers can modify this request';
+        END IF;
+        IF OLD.status <> 'pending' OR NEW.status <> 'cancelled' THEN
+          RAISE EXCEPTION 'Requesters may only cancel their own pending approval requests';
+        END IF;
+        IF NEW.company_id IS DISTINCT FROM OLD.company_id
+           OR NEW.request_type IS DISTINCT FROM OLD.request_type
+           OR NEW.entity_type IS DISTINCT FROM OLD.entity_type
+           OR NEW.entity_id IS DISTINCT FROM OLD.entity_id
+           OR NEW.requested_by IS DISTINCT FROM OLD.requested_by
+           OR NEW.payload IS DISTINCT FROM OLD.payload
+           OR NEW.reason IS DISTINCT FROM OLD.reason
+           OR NEW.approver_id IS DISTINCT FROM OLD.approver_id THEN
+          RAISE EXCEPTION 'Requesters cannot alter approval fields or assign approvers';
+        END IF;
       END IF;
     END IF;
   END IF;
@@ -1599,6 +1777,10 @@ BEGIN
         decided_at = v_now
       WHERE id = v_lr.approval_request_id
         AND company_id = v_company_id
+        AND request_type = 'leave_request'
+        AND entity_type = 'leave_request'
+        AND entity_id = v_lr.id
+        AND requested_by = v_lr.employee_id
         AND status = 'pending';
     END IF;
 
@@ -1621,6 +1803,10 @@ BEGIN
         decided_at = v_now
       WHERE id = v_lr.approval_request_id
         AND company_id = v_company_id
+        AND request_type = 'leave_request'
+        AND entity_type = 'leave_request'
+        AND entity_id = v_lr.id
+        AND requested_by = v_lr.employee_id
         AND status = 'pending';
     END IF;
 
@@ -1709,6 +1895,10 @@ BEGIN
         decided_at = CASE WHEN v_lr.employee_id = v_actor_id THEN decided_at ELSE v_now END
       WHERE id = v_lr.approval_request_id
         AND company_id = v_company_id
+        AND request_type = 'leave_request'
+        AND entity_type = 'leave_request'
+        AND entity_id = v_lr.id
+        AND requested_by = v_lr.employee_id
         AND status IN ('pending', 'approved');
     END IF;
   END IF;
