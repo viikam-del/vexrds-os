@@ -179,7 +179,7 @@ function findStopEndCheckpoint(
       candidate.checkpointType === "check_out" ||
       candidate.checkpointType === "check_in"
     ) {
-      break;
+      return candidate;
     }
   }
 

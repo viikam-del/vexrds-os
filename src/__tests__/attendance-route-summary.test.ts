@@ -736,4 +736,45 @@ describe("buildDailyRouteSummary", () => {
     expect(summary.unknownFlaggedStopCount).toBe(1);
     expect(summary.customerStopCount).toBe(1);
   });
+
+  it("pairs stop_arrive across an intermediate manual_ping to the next boundary checkpoint when stop_leave is missing", () => {
+    const checkpoints: RouteCheckpointInput[] = [
+      makeCp({
+        id: "stop-1",
+        checkpointType: "stop_arrive",
+        capturedAt: "2026-12-31T10:00:00.000Z",
+        lat: 28.7,
+        lng: 77.1,
+      }),
+      makeCp({
+        id: "ping-1",
+        checkpointType: "manual_ping",
+        capturedAt: "2026-12-31T10:10:00.000Z",
+        lat: 28.7,
+        lng: 77.1,
+      }),
+      makeCp({
+        id: "out-1",
+        checkpointType: "check_out",
+        capturedAt: "2026-12-31T10:30:00.000Z",
+        lat: OFFICE.lat,
+        lng: OFFICE.lng,
+      }),
+    ];
+
+    const summary = buildDailyRouteSummary({
+      checkpoints,
+      customerLocations: CUSTOMER_LOCATIONS,
+      officeLocation: OFFICE,
+      scheduledEvents: [],
+      scheduledVisits: [],
+      unknownStopThresholdMinutes: 15,
+    });
+
+    expect(summary.stops[0].id).toBe("stop-1");
+    expect(summary.stops[0].endedAt).toBe("2026-12-31T10:30:00.000Z");
+    expect(summary.stops[0].durationMinutes).toBe(30);
+    expect(summary.stops[0].isFlaggedUnknown).toBe(true);
+    expect(summary.unknownFlaggedStopCount).toBe(1);
+  });
 });
