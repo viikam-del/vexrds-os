@@ -763,6 +763,16 @@ BEGIN
     IF OLD.employee_id IS DISTINCT FROM private.current_employee_id() THEN
       RAISE EXCEPTION 'Only attendance managers can modify other employees'' attendance rows';
     END IF;
+    IF OLD.is_manual_override = true THEN
+      RAISE EXCEPTION 'Cannot modify a manually overridden attendance day';
+    END IF;
+    IF NEW.status IS DISTINCT FROM OLD.status
+       AND (
+         NEW.status IN ('paid_leave', 'unpaid_leave', 'holiday', 'week_off')
+         OR OLD.status IN ('paid_leave', 'unpaid_leave', 'holiday', 'week_off')
+       ) THEN
+      RAISE EXCEPTION 'You do not have permission to change leave, holiday, or week-off status';
+    END IF;
     IF NEW.company_id IS DISTINCT FROM OLD.company_id
        OR NEW.employee_id IS DISTINCT FROM OLD.employee_id
        OR NEW.attendance_date IS DISTINCT FROM OLD.attendance_date
@@ -817,8 +827,11 @@ CREATE POLICY "location_checkpoints_insert_self" ON public.location_checkpoints
     AND private.has_permission('attendance', 'punch')
     AND (
       selfie_storage_path IS NULL
-      OR selfie_storage_path LIKE (
-        private.current_company_id()::text || '/' || private.current_employee_id()::text || '/%'
+      OR (
+        selfie_storage_path LIKE (
+          private.current_company_id()::text || '/' || private.current_employee_id()::text || '/%'
+        )
+        AND selfie_storage_path NOT LIKE '%..%'
       )
     )
     AND verification_status = 'not_checked'
@@ -830,6 +843,22 @@ CREATE POLICY "location_checkpoints_insert_self" ON public.location_checkpoints
         WHERE ad.id = attendance_day_id
           AND ad.company_id = private.current_company_id()
           AND ad.employee_id = private.current_employee_id()
+      )
+    )
+    AND (
+      matched_customer_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.customers c
+        WHERE c.id = matched_customer_id
+          AND c.company_id = private.current_company_id()
+      )
+    )
+    AND (
+      matched_customer_location_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.customer_locations cl
+        WHERE cl.id = matched_customer_location_id
+          AND cl.company_id = private.current_company_id()
       )
     )
     AND (
@@ -1273,18 +1302,16 @@ BEGIN
           RAISE EXCEPTION 'Leave and attendance regularization decisions must be submitted through the atomic decision RPC';
         END IF;
 
-        IF NOT v_is_leave_cancel_by_manager THEN
-          IF OLD.status <> 'pending' THEN
-            RAISE EXCEPTION 'Only pending attendance approval requests can be modified directly';
-          END IF;
-          IF NEW.status <> 'cancelled' THEN
-            RAISE EXCEPTION 'Direct updates to attendance approval requests may only cancel pending requests';
-          END IF;
-          IF NOT private.has_permission('admin', 'approve')
-             AND NOT v_has_attendance_approver
-             AND OLD.requested_by IS DISTINCT FROM v_emp_id THEN
-            RAISE EXCEPTION 'Only authorized approvers or the requester can cancel this request';
-          END IF;
+        IF OLD.status <> 'pending' THEN
+          RAISE EXCEPTION 'Only pending attendance approval requests can be modified directly';
+        END IF;
+        IF NEW.status <> 'cancelled' THEN
+          RAISE EXCEPTION 'Direct updates to attendance approval requests may only cancel pending requests';
+        END IF;
+        IF NOT private.has_permission('admin', 'approve')
+           AND NOT v_has_attendance_approver
+           AND OLD.requested_by IS DISTINCT FROM v_emp_id THEN
+          RAISE EXCEPTION 'Only authorized approvers or the requester can cancel this request';
         END IF;
 
         IF NEW.company_id IS DISTINCT FROM OLD.company_id
@@ -1297,7 +1324,6 @@ BEGIN
            OR (
              NOT private.has_permission('admin', 'approve')
              AND NOT v_has_attendance_approver
-             AND NOT v_is_leave_cancel_by_manager
              AND NEW.approver_id IS DISTINCT FROM OLD.approver_id
            ) THEN
           RAISE EXCEPTION 'Immutable approval request fields cannot be modified';
