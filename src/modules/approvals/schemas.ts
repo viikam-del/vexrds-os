@@ -5,6 +5,8 @@ export const APPROVAL_REQUEST_TYPES = [
   { value: "conflict_override", label: "Calendar Conflict Override" },
   { value: "record_change", label: "Important Record Change" },
   { value: "admin_action", label: "Administrative Action" },
+  { value: "leave_request", label: "Leave Request" },
+  { value: "attendance_regularization", label: "Attendance Regularization" },
 ] as const;
 
 export const createApprovalRequestSchema = z.object({
@@ -13,6 +15,8 @@ export const createApprovalRequestSchema = z.object({
     "assignment_approval",
     "record_change",
     "admin_action",
+    "leave_request",
+    "attendance_regularization",
   ]),
   entityType: z.string().trim().min(2).max(60),
   entityId: z.string().uuid(),

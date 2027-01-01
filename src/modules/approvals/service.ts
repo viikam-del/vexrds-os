@@ -12,7 +12,83 @@ import {
   ValidationError,
 } from "@/core/errors/app-error";
 import { createNotification } from "@/core/notifications/notification-service";
+import { decideLeaveRequest } from "@/modules/attendance/service";
 import type { createApprovalRequestSchema, decideApprovalSchema } from "./schemas";
+
+const ATTENDANCE_APPROVAL_TYPES = [
+  "leave_request",
+  "attendance_regularization",
+] as const;
+
+function mapAttendanceRpcError(
+  error: { message: string },
+  fallback: string
+): Error {
+  const msg = error.message || fallback;
+  const lower = msg.toLowerCase();
+  if (
+    lower.includes("permission denied") ||
+    lower.includes("cannot approve or reject your own")
+  ) {
+    return new PermissionError("attendance", "approve");
+  }
+  if (lower.includes("not found")) {
+    return new NotFoundError(fallback);
+  }
+  return new ValidationError(msg);
+}
+
+function buildLeaveFallbackLabel(
+  payload: Record<string, unknown>,
+  entityId: string
+): string {
+  const leaveType =
+    typeof payload?.leave_type === "string"
+      ? payload.leave_type.replace(/_/g, " ")
+      : "Leave";
+  const startDate =
+    typeof payload?.start_date === "string" ? payload.start_date : null;
+  const endDate =
+    typeof payload?.end_date === "string" ? payload.end_date : null;
+  const daysCount =
+    typeof payload?.days_count === "number" ? payload.days_count : null;
+  const range = startDate
+    ? endDate && endDate !== startDate
+      ? `${startDate} to ${endDate}`
+      : startDate
+    : null;
+  if (!range && daysCount === null) {
+    return `leave request · ${entityId.slice(0, 8)}`;
+  }
+  return [
+    `${leaveType} leave`,
+    range,
+    daysCount !== null ? `(${daysCount}d)` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function buildRegularizationLabel(
+  payload: Record<string, unknown>,
+  entityId: string
+): string {
+  const attendanceDate =
+    typeof payload?.attendance_date === "string"
+      ? payload.attendance_date
+      : null;
+  const requestedStatus =
+    typeof payload?.status === "string"
+      ? payload.status.replace(/_/g, " ")
+      : null;
+  if (attendanceDate && requestedStatus) {
+    return `${attendanceDate} · ${requestedStatus}`;
+  }
+  if (attendanceDate) {
+    return `Attendance · ${attendanceDate}`;
+  }
+  return `Attendance regularization · ${entityId.slice(0, 8)}`;
+}
 
 export interface ApprovalRequestView extends ApprovalRequestRow {
   requester: { id: string; full_name: string; designation: string } | null;
@@ -28,6 +104,16 @@ export async function listApprovalRequests(
   const supabase = await createServerSupabaseClient();
   const canApprove = hasPermission(ctx.permissions, "admin", "approve");
   const canViewAnalytics = hasPermission(ctx.permissions, "analytics", "view");
+  const canApproveAttendance = hasPermission(
+    ctx.permissions,
+    "attendance",
+    "approve"
+  );
+  const canViewAllAttendance = hasPermission(
+    ctx.permissions,
+    "attendance",
+    "view_all"
+  );
 
   let query = supabase
     .from("approval_requests")
@@ -42,7 +128,36 @@ export async function listApprovalRequests(
     .order("created_at", { ascending: false });
 
   if (!canApprove && !canViewAnalytics) {
-    query = query.eq("requested_by", ctx.employee.id);
+    if (canApproveAttendance) {
+      if (canViewAllAttendance) {
+        query = query.or(
+          `requested_by.eq.${ctx.employee.id},request_type.in.(${ATTENDANCE_APPROVAL_TYPES.join(",")})`
+        );
+      } else {
+        const { data: teamRows, error: teamErr } = await supabase
+          .from("employees")
+          .select("id")
+          .eq("company_id", ctx.company.id)
+          .eq("reporting_manager_id", ctx.employee.id)
+          .is("deleted_at", null);
+
+        if (teamErr) {
+          throw new Error(`Failed to load direct reports: ${teamErr.message}`);
+        }
+        const directReportIds = ((teamRows ?? []) as Array<{ id: string }>).map(
+          (row) => row.id
+        );
+        if (directReportIds.length > 0) {
+          query = query.or(
+            `requested_by.eq.${ctx.employee.id},and(request_type.in.(${ATTENDANCE_APPROVAL_TYPES.join(",")}),requested_by.in.(${directReportIds.join(",")}))`
+          );
+        } else {
+          query = query.eq("requested_by", ctx.employee.id);
+        }
+      }
+    } else {
+      query = query.eq("requested_by", ctx.employee.id);
+    }
   }
   if (statusFilter && statusFilter !== "all") {
     query = query.eq("status", statusFilter);
@@ -65,44 +180,53 @@ export async function listApprovalRequests(
   const oppIds = idsFor("sales_opportunity");
   const custIds = idsFor("customer");
   const empIds = idsFor("employee");
+  const leaveIds = idsFor("leave_request");
 
-  const [ticketsRes, eventsRes, oppsRes, custsRes, empsRes] = await Promise.all([
-    ticketIds.length > 0
-      ? supabase
-          .from("service_tickets")
-          .select("id, ticket_number, problem_description")
-          .eq("company_id", ctx.company.id)
-          .in("id", ticketIds)
-      : Promise.resolve({ data: [] }),
-    eventIds.length > 0
-      ? supabase
-          .from("calendar_events")
-          .select("id, title")
-          .eq("company_id", ctx.company.id)
-          .in("id", eventIds)
-      : Promise.resolve({ data: [] }),
-    oppIds.length > 0
-      ? supabase
-          .from("sales_opportunities")
-          .select("id, opportunity_code, title")
-          .eq("company_id", ctx.company.id)
-          .in("id", oppIds)
-      : Promise.resolve({ data: [] }),
-    custIds.length > 0
-      ? supabase
-          .from("customers")
-          .select("id, customer_code, business_name")
-          .eq("company_id", ctx.company.id)
-          .in("id", custIds)
-      : Promise.resolve({ data: [] }),
-    empIds.length > 0
-      ? supabase
-          .from("employees")
-          .select("id, employee_code, full_name")
-          .eq("company_id", ctx.company.id)
-          .in("id", empIds)
-      : Promise.resolve({ data: [] }),
-  ]);
+  const [ticketsRes, eventsRes, oppsRes, custsRes, empsRes, leavesRes] =
+    await Promise.all([
+      ticketIds.length > 0
+        ? supabase
+            .from("service_tickets")
+            .select("id, ticket_number, problem_description")
+            .eq("company_id", ctx.company.id)
+            .in("id", ticketIds)
+        : Promise.resolve({ data: [] }),
+      eventIds.length > 0
+        ? supabase
+            .from("calendar_events")
+            .select("id, title")
+            .eq("company_id", ctx.company.id)
+            .in("id", eventIds)
+        : Promise.resolve({ data: [] }),
+      oppIds.length > 0
+        ? supabase
+            .from("sales_opportunities")
+            .select("id, opportunity_code, title")
+            .eq("company_id", ctx.company.id)
+            .in("id", oppIds)
+        : Promise.resolve({ data: [] }),
+      custIds.length > 0
+        ? supabase
+            .from("customers")
+            .select("id, customer_code, business_name")
+            .eq("company_id", ctx.company.id)
+            .in("id", custIds)
+        : Promise.resolve({ data: [] }),
+      empIds.length > 0
+        ? supabase
+            .from("employees")
+            .select("id, employee_code, full_name")
+            .eq("company_id", ctx.company.id)
+            .in("id", empIds)
+        : Promise.resolve({ data: [] }),
+      leaveIds.length > 0
+        ? supabase
+            .from("leave_requests")
+            .select("id, leave_type, start_date, end_date, days_count")
+            .eq("company_id", ctx.company.id)
+            .in("id", leaveIds)
+        : Promise.resolve({ data: [] }),
+    ]);
 
   const ticketMap = new Map(
     (ticketsRes.data ?? []).map((t) => [
@@ -146,6 +270,21 @@ export async function listApprovalRequests(
       },
     ])
   );
+  const leaveMap = new Map(
+    (leavesRes.data ?? []).map((lr) => {
+      const range =
+        lr.end_date && lr.end_date !== lr.start_date
+          ? `${lr.start_date} to ${lr.end_date}`
+          : lr.start_date;
+      return [
+        lr.id,
+        {
+          label: `${lr.leave_type.replace(/_/g, " ")} leave · ${range} (${lr.days_count}d)`,
+          href: `/admin/attendance?tab=approvals`,
+        },
+      ];
+    })
+  );
 
   return rows.map((row) => {
     let resolved: { label: string; href: string } | undefined;
@@ -158,6 +297,23 @@ export async function listApprovalRequests(
     } else if (row.entity_type === "sales_opportunity") resolved = oppMap.get(row.entity_id);
     else if (row.entity_type === "customer") resolved = custMap.get(row.entity_id);
     else if (row.entity_type === "employee") resolved = empMap.get(row.entity_id);
+    else if (
+      row.request_type === "leave_request" ||
+      row.entity_type === "leave_request"
+    ) {
+      resolved = leaveMap.get(row.entity_id) ?? {
+        label: buildLeaveFallbackLabel(row.payload, row.entity_id),
+        href: "/admin/attendance?tab=approvals",
+      };
+    } else if (
+      row.request_type === "attendance_regularization" ||
+      row.entity_type === "attendance_day"
+    ) {
+      resolved = {
+        label: buildRegularizationLabel(row.payload, row.entity_id),
+        href: "/admin/attendance?tab=approvals",
+      };
+    }
 
     return {
       ...row,
@@ -194,7 +350,17 @@ export async function createApprovalRequest(
   }
 
   // Discover active approvers via SECURITY INVOKER RPC (no service role key needed)
-  const { data: rpcApprovers } = await supabase.rpc("list_company_approver_ids");
+  const approverRes = await supabase.rpc("list_company_approver_ids", {
+    p_request_type: input.requestType,
+  });
+  let rpcApprovers = approverRes.data;
+  if (
+    approverRes.error &&
+    approverRes.error.message.includes("p_request_type")
+  ) {
+    const fallback = await supabase.rpc("list_company_approver_ids");
+    rpcApprovers = fallback.data;
+  }
   const approverIds = new Set<string>(
     ((rpcApprovers ?? []) as string[]).filter((id) => id !== ctx.employee.id)
   );
@@ -247,6 +413,85 @@ export async function decideApprovalRequest(
 
   if (!existing) {
     throw new NotFoundError("Approval request");
+  }
+
+  if (existing.request_type === "leave_request") {
+    await decideLeaveRequest(ctx, {
+      leaveRequestId: existing.entity_id,
+      decision: input.decision,
+      decisionNote: input.decisionNote,
+    });
+
+    const { data: updatedApproval, error: reloadErr } = await supabase
+      .from("approval_requests")
+      .select("*")
+      .eq("company_id", ctx.company.id)
+      .eq("id", existing.id)
+      .single<ApprovalRequestRow>();
+
+    if (reloadErr || !updatedApproval) {
+      throw new Error(
+        `Failed to reload approval request: ${reloadErr?.message ?? "Unknown error"}`
+      );
+    }
+
+    await logActivity(ctx, {
+      action: `approval_${input.decision}`,
+      entityType: existing.entity_type,
+      entityId: existing.entity_id,
+      summary: `${input.decision} ${existing.request_type.replace(/_/g, " ")} request`,
+    });
+
+    return updatedApproval;
+  }
+
+  if (existing.request_type === "attendance_regularization") {
+    if (existing.status !== "pending") {
+      throw new ValidationError(
+        `This approval request has already been ${existing.status}.`
+      );
+    }
+
+    const { data: rpcUpdated, error: rpcError } = await supabase.rpc(
+      "decide_attendance_regularization",
+      {
+        p_approval_request_id: existing.id,
+        p_decision: input.decision,
+        p_decision_note: input.decisionNote || null,
+      }
+    );
+
+    if (rpcError || !rpcUpdated) {
+      throw mapAttendanceRpcError(
+        rpcError ?? { message: "Attendance regularization request not found" },
+        "Attendance regularization request"
+      );
+    }
+
+    const updated = rpcUpdated as ApprovalRequestRow;
+
+    await Promise.all([
+      existing.requested_by !== ctx.employee.id
+        ? createNotification({
+            companyId: ctx.company.id,
+            recipientEmployeeId: existing.requested_by,
+            type: `approval_${input.decision}`,
+            title: `Attendance regularization ${input.decision}`,
+            body: input.decisionNote || existing.reason,
+            entityType: existing.entity_type,
+            entityId: existing.entity_id,
+            actionUrl: "/attendance",
+          })
+        : Promise.resolve(),
+      logActivity(ctx, {
+        action: `approval_${input.decision}`,
+        entityType: existing.entity_type,
+        entityId: existing.entity_id,
+        summary: `${input.decision} ${existing.request_type.replace(/_/g, " ")} request`,
+      }),
+    ]);
+
+    return updated;
   }
 
   if (existing.status !== "pending") {

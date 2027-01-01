@@ -614,7 +614,9 @@ export type ApprovalRequestType =
   | "conflict_override"
   | "assignment_approval"
   | "record_change"
-  | "admin_action";
+  | "admin_action"
+  | "leave_request"
+  | "attendance_regularization";
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "cancelled";
 
