@@ -6,11 +6,13 @@ import {
   Box,
   Building2,
   Calendar,
+  CalendarCheck2,
   CheckSquare,
   ClipboardCheck,
   ClipboardList,
   Clock,
   FileCheck2,
+  Fingerprint,
   Home,
   Kanban,
   Printer,
@@ -31,6 +33,7 @@ export interface NavItem {
   href: string;
   icon: LucideIcon;
   requiredPermission?: { module: string; action: string };
+  anyOfPermissions?: ReadonlyArray<{ module: string; action: string }>;
 }
 
 export interface NavGroup {
@@ -66,6 +69,13 @@ export function getNavigationGroups(
           href: "/tasks",
           icon: CheckSquare,
           requiredPermission: { module: "tasks", action: "view" },
+        },
+        {
+          id: "attendance",
+          label: "Attendance",
+          href: "/attendance",
+          icon: Fingerprint,
+          requiredPermission: { module: "attendance", action: "view_own" },
         },
         {
           id: "ai-assistant",
@@ -210,6 +220,18 @@ export function getNavigationGroups(
       label: "Administration",
       items: [
         {
+          id: "admin-attendance",
+          label: "Attendance Admin",
+          href: "/admin/attendance",
+          icon: CalendarCheck2,
+          anyOfPermissions: [
+            { module: "attendance", action: "view_team" },
+            { module: "attendance", action: "view_all" },
+            { module: "attendance", action: "approve" },
+            { module: "attendance", action: "manage" },
+          ],
+        },
+        {
           id: "admin-employees",
           label: "Employees",
           href: "/admin/employees",
@@ -244,15 +266,28 @@ export function getNavigationGroups(
   return groups
     .map((group) => ({
       ...group,
-      items: group.items.filter(
-        (item) =>
-          !item.requiredPermission ||
-          hasPermission(
+      items: group.items.filter((item) => {
+        if (
+          item.requiredPermission &&
+          !hasPermission(
             permSet,
             item.requiredPermission.module,
             item.requiredPermission.action
           )
-      ),
+        ) {
+          return false;
+        }
+        if (
+          item.anyOfPermissions &&
+          item.anyOfPermissions.length > 0 &&
+          !item.anyOfPermissions.some((perm) =>
+            hasPermission(permSet, perm.module, perm.action)
+          )
+        ) {
+          return false;
+        }
+        return true;
+      }),
     }))
     .filter((group) => group.items.length > 0);
 }
