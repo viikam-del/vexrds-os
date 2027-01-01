@@ -1494,11 +1494,18 @@ function LocationDialog({
   const [geofenceRadiusM, setGeofenceRadiusM] = React.useState<number>(
     location?.geofence_radius_m ?? 150
   );
+  const [pinValid, setPinValid] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!pinValid) {
+      setError(
+        "Fix the latitude, longitude, or geofence radius errors before saving."
+      );
+      return;
+    }
     if ((pin.lat != null) !== (pin.lng != null)) {
       setError("Provide both latitude and longitude, or clear both.");
       return;
@@ -1668,6 +1675,7 @@ function LocationDialog({
           onChange={setPin}
           radiusM={geofenceRadiusM}
           onRadiusChange={setGeofenceRadiusM}
+          onValidityChange={setPinValid}
           showRadius={true}
         />
 
@@ -1683,7 +1691,7 @@ function LocationDialog({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saving || !pinValid}>
             {saving
               ? isEdit
                 ? "Saving..."

@@ -21,6 +21,7 @@ export interface GeoPinInputProps {
   }) => void;
   radiusM?: number;
   onRadiusChange?: (radiusM: number) => void;
+  onValidityChange?: (isValid: boolean) => void;
   showRadius?: boolean;
   label?: string;
 }
@@ -34,6 +35,27 @@ const SOURCE_LABELS: Record<GeoSource, string> = {
 
 function roundCoord(value: number): number {
   return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+function isValidLatDraft(draft: string): boolean {
+  const trimmed = draft.trim();
+  if (trimmed === "") return true;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed >= -90 && parsed <= 90;
+}
+
+function isValidLngDraft(draft: string): boolean {
+  const trimmed = draft.trim();
+  if (trimmed === "") return true;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed >= -180 && parsed <= 180;
+}
+
+function isValidRadiusDraft(draft: string): boolean {
+  const trimmed = draft.trim();
+  if (trimmed === "") return false;
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) && parsed >= 20 && parsed <= 5000;
 }
 
 function describeGeolocationError(err: GeolocationPositionError): string {
@@ -54,6 +76,7 @@ export function GeoPinInput({
   onChange,
   radiusM = 150,
   onRadiusChange,
+  onValidityChange,
   showRadius = false,
   label = "Site Coordinates",
 }: GeoPinInputProps) {
@@ -108,12 +131,37 @@ export function GeoPinInput({
     radiusState.base === radiusM ? radiusState.draft : String(radiusM);
 
   const hasBothCoords = value.lat != null && value.lng != null;
-  const hasPartialCoords = (value.lat != null) !== (value.lng != null);
+  const latInvalid = !isValidLatDraft(latDisplay);
+  const lngInvalid = !isValidLngDraft(lngDisplay);
+  const radiusInvalid = showRadius && !isValidRadiusDraft(radiusDisplay);
+  const hasPartialCoords =
+    !latInvalid &&
+    !lngInvalid &&
+    (latDisplay.trim() === "") !== (lngDisplay.trim() === "");
   const canClear =
-    value.lat != null || value.lng != null || mapsUrl.trim().length > 0;
+    value.lat != null ||
+    value.lng != null ||
+    latDisplay.trim().length > 0 ||
+    lngDisplay.trim().length > 0 ||
+    mapsUrl.trim().length > 0;
+
+  function emitValidity(
+    nextLatDraft: string,
+    nextLngDraft: string,
+    nextRadiusDraft: string
+  ) {
+    if (!onValidityChange) return;
+    const latOk = isValidLatDraft(nextLatDraft);
+    const lngOk = isValidLngDraft(nextLngDraft);
+    const pairedOk =
+      (nextLatDraft.trim() === "") === (nextLngDraft.trim() === "");
+    const radiusOk = !showRadius || isValidRadiusDraft(nextRadiusDraft);
+    onValidityChange(latOk && lngOk && pairedOk && radiusOk);
+  }
 
   function handleLatChange(raw: string) {
     setFeedback(null);
+    emitValidity(raw, lngDisplay, radiusDisplay);
     const trimmed = raw.trim();
     if (trimmed === "") {
       setLatState({ base: null, draft: raw });
@@ -125,16 +173,12 @@ export function GeoPinInput({
       return;
     }
 
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed < -90 || parsed > 90) {
+    if (!isValidLatDraft(raw)) {
       setLatState({ base: value.lat, draft: raw });
-      setFeedback({
-        tone: "error",
-        text: "Latitude must be a number between -90 and 90.",
-      });
       return;
     }
 
+    const parsed = Number(trimmed);
     setLatState({ base: parsed, draft: raw });
     onChange({
       lat: parsed,
@@ -145,6 +189,7 @@ export function GeoPinInput({
 
   function handleLngChange(raw: string) {
     setFeedback(null);
+    emitValidity(latDisplay, raw, radiusDisplay);
     const trimmed = raw.trim();
     if (trimmed === "") {
       setLngState({ base: null, draft: raw });
@@ -156,16 +201,12 @@ export function GeoPinInput({
       return;
     }
 
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed < -180 || parsed > 180) {
+    if (!isValidLngDraft(raw)) {
       setLngState({ base: value.lng, draft: raw });
-      setFeedback({
-        tone: "error",
-        text: "Longitude must be a number between -180 and 180.",
-      });
       return;
     }
 
+    const parsed = Number(trimmed);
     setLngState({ base: parsed, draft: raw });
     onChange({
       lat: value.lat,
@@ -206,6 +247,7 @@ export function GeoPinInput({
         setLatState({ base: lat, draft: String(lat) });
         setLngState({ base: lng, draft: String(lng) });
         onChange({ lat, lng, geoSource: "gps_capture" });
+        emitValidity(String(lat), String(lng), radiusDisplay);
         setFeedback({
           tone: "success",
           text:
@@ -240,6 +282,7 @@ export function GeoPinInput({
     setLatState({ base: lat, draft: String(lat) });
     setLngState({ base: lng, draft: String(lng) });
     onChange({ lat, lng, geoSource: "map_link" });
+    emitValidity(String(lat), String(lng), radiusDisplay);
     setFeedback({
       tone: "success",
       text: `Extracted ${lat.toFixed(6)}, ${lng.toFixed(6)} from map link.`,
@@ -247,20 +290,12 @@ export function GeoPinInput({
   }
 
   function handleRadiusChange(raw: string) {
-    const trimmed = raw.trim();
-    if (trimmed === "") {
+    emitValidity(latDisplay, lngDisplay, raw);
+    if (!isValidRadiusDraft(raw)) {
       setRadiusState({ base: radiusM, draft: raw });
       return;
     }
-    const parsed = Number(trimmed);
-    if (
-      !Number.isInteger(parsed) ||
-      parsed < 20 ||
-      parsed > 5000
-    ) {
-      setRadiusState({ base: radiusM, draft: raw });
-      return;
-    }
+    const parsed = Number(raw.trim());
     setRadiusState({ base: parsed, draft: raw });
     onRadiusChange?.(parsed);
   }
@@ -271,6 +306,7 @@ export function GeoPinInput({
     setMapsUrl("");
     setFeedback(null);
     onChange({ lat: null, lng: null, geoSource: null });
+    emitValidity("", "", radiusDisplay);
   }
 
   return (
@@ -326,7 +362,10 @@ export function GeoPinInput({
           <Input
             id={mapsId}
             value={mapsUrl}
-            onChange={(e) => setMapsUrl(e.target.value)}
+            onChange={(e) => {
+              setMapsUrl(e.target.value);
+              if (feedback) setFeedback(null);
+            }}
             onPaste={(e) => {
               const pasted = e.clipboardData.getData("text");
               if (pasted && parseGoogleMapsCoords(pasted)) {
@@ -379,8 +418,17 @@ export function GeoPinInput({
             value={latDisplay}
             onChange={(e) => handleLatChange(e.target.value)}
             placeholder="e.g., 19.076090"
+            aria-invalid={latInvalid || undefined}
             className="font-mono text-xs"
           />
+          {latInvalid ? (
+            <p
+              role="alert"
+              className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300"
+            >
+              Latitude must be between -90 and 90.
+            </p>
+          ) : null}
         </div>
         <div>
           <label
@@ -398,8 +446,17 @@ export function GeoPinInput({
             value={lngDisplay}
             onChange={(e) => handleLngChange(e.target.value)}
             placeholder="e.g., 72.877426"
+            aria-invalid={lngInvalid || undefined}
             className="font-mono text-xs"
           />
+          {lngInvalid ? (
+            <p
+              role="alert"
+              className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300"
+            >
+              Longitude must be between -180 and 180.
+            </p>
+          ) : null}
         </div>
         {showRadius ? (
           <div>
@@ -417,9 +474,19 @@ export function GeoPinInput({
               step={10}
               value={radiusDisplay}
               onChange={(e) => handleRadiusChange(e.target.value)}
+              aria-invalid={radiusInvalid || undefined}
               className="font-mono text-xs"
             />
-            <p className="mt-0.5 text-[11px] text-text-muted">20–5000 m</p>
+            {radiusInvalid ? (
+              <p
+                role="alert"
+                className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300"
+              >
+                Enter a whole number between 20 and 5000 meters.
+              </p>
+            ) : (
+              <p className="mt-0.5 text-[11px] text-text-muted">20–5000 m</p>
+            )}
           </div>
         ) : null}
       </div>
