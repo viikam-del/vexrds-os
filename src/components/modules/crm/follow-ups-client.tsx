@@ -213,12 +213,15 @@ export function FollowUpsClient({
       [item.id]: checkpointType === "stop_arrive",
     }));
     toast({
-      tone: "success",
-      title:
-        checkpointType === "stop_arrive"
+      tone: res.queued ? "info" : "success",
+      title: res.queued
+        ? "Checkpoint saved offline"
+        : checkpointType === "stop_arrive"
           ? "Checked in at client stop"
           : "Logged departure from client",
-      description: `${res.matchedLocationLabel ?? label} · ${res.lat.toFixed(4)}, ${res.lng.toFixed(4)}`,
+      description: res.queued
+        ? `${label} · will auto-sync when connection returns.`
+        : `${res.matchedLocationLabel ?? label} · ${res.lat.toFixed(4)}, ${res.lng.toFixed(4)}`,
     });
     React.startTransition(() => router.refresh());
   }

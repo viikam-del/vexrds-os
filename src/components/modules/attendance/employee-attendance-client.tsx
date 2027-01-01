@@ -17,10 +17,20 @@ import {
   LogOut,
   MapPin,
   Navigation,
+  RefreshCw,
   Route as RouteIcon,
   ShieldAlert,
+  Trash2,
+  WifiOff,
   XCircle,
 } from "lucide-react";
+import {
+  enqueueOfflineAttendancePunch,
+  listOfflineAttendancePunches,
+  removeOfflineAttendancePunch,
+  replayOfflineAttendanceQueue,
+  type OfflineAttendanceCheckpoint,
+} from "@/modules/attendance/offline-queue";
 import type {
   AttendanceMode,
   CheckpointType,
@@ -571,7 +581,67 @@ export function EmployeeAttendanceClient({
     React.useState<PunchCheckpointResult | null>(null);
   const [lastCapturedCoords, setLastCapturedCoords] =
     React.useState<CapturedCoords | null>(null);
+  const [queuedPunches, setQueuedPunches] = React.useState<
+    OfflineAttendanceCheckpoint[]
+  >([]);
+  const [syncingOfflineQueue, setSyncingOfflineQueue] = React.useState(false);
   const pendingSyncIdRef = React.useRef<Map<string, string>>(new Map());
+
+  const refreshOfflineQueue = React.useCallback(() => {
+    setQueuedPunches(listOfflineAttendancePunches());
+  }, []);
+
+  const syncOfflineQueue = React.useCallback(async () => {
+    if (typeof window === "undefined" || !navigator.onLine) return;
+    if (listOfflineAttendancePunches().length === 0) return;
+
+    setSyncingOfflineQueue(true);
+    try {
+      const summary = await replayOfflineAttendanceQueue();
+      refreshOfflineQueue();
+      if (summary.syncedCount > 0) {
+        toast({
+          tone: "success",
+          title: `Synced ${summary.syncedCount} queued checkpoint${summary.syncedCount === 1 ? "" : "s"}`,
+        });
+        router.refresh();
+      } else if (summary.blockedCount > 0 && summary.lastBlockReason) {
+        toast({
+          tone: "error",
+          title: "Queued check-in blocked by geofence",
+          description: summary.lastBlockReason,
+        });
+        router.refresh();
+      } else if (summary.failedCount > 0) {
+        toast({
+          tone: "error",
+          title: "Some offline punches need review",
+          description:
+            "Check the queued punch banner below to regularize or discard.",
+        });
+      }
+    } finally {
+      setSyncingOfflineQueue(false);
+    }
+  }, [refreshOfflineQueue, router, toast]);
+
+  React.useEffect(() => {
+    const initTimer = window.setTimeout(() => {
+      const pending = listOfflineAttendancePunches();
+      setQueuedPunches(pending);
+      if (pending.length > 0 && navigator.onLine) {
+        void syncOfflineQueue();
+      }
+    }, 0);
+    const onOnline = () => {
+      void syncOfflineQueue();
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [syncOfflineQueue]);
 
   // Regularization / WFH dialog state
   const [regModalOpen, setRegModalOpen] = React.useState(false);
@@ -872,8 +942,13 @@ export function EmployeeAttendanceClient({
     }
 
     setPunchingType(checkpointType);
+    let capturedCoords: CapturedCoords | null = null;
+    let queuedSyncId: string | null = null;
+    let trimmedLabel: string | undefined;
+
     try {
       const coords = await captureCurrentPosition();
+      capturedCoords = coords;
       setLastCapturedCoords(coords);
 
       let selfieFormData: FormData | undefined;
@@ -882,7 +957,7 @@ export function EmployeeAttendanceClient({
         selfieFormData.append("file", selfieBlob, "attendance-selfie.jpg");
       }
 
-      const trimmedLabel =
+      trimmedLabel =
         checkpointType === "stop_arrive" && stopLabel.trim()
           ? stopLabel.trim()
           : undefined;
@@ -892,6 +967,39 @@ export function EmployeeAttendanceClient({
       if (!clientSyncId) {
         clientSyncId = createClientSyncId();
         pendingSyncIdRef.current.set(syncKey, clientSyncId);
+      }
+      queuedSyncId = clientSyncId;
+
+      if (!navigator.onLine) {
+        await enqueueOfflineAttendancePunch(
+          {
+            clientSyncId,
+            checkpointType,
+            source: "pwa_manual",
+            capturedAt: coords.capturedAt,
+            lat: coords.lat,
+            lng: coords.lng,
+            accuracyM: coords.accuracyM,
+            label: trimmedLabel ?? null,
+          },
+          isDayTransition ? selfieBlob : null
+        );
+        pendingSyncIdRef.current.delete(syncKey);
+        refreshOfflineQueue();
+        if (isDayTransition) {
+          setSelfieBlob(null);
+          setSelfieResetKey((prev) => prev + 1);
+        }
+        if (checkpointType === "stop_arrive") {
+          setStopLabel("");
+        }
+        toast({
+          title: "Saved offline in dead-zone queue",
+          description:
+            "GPS and selfie stored locally. Will auto-sync when signal returns.",
+          tone: "info",
+        });
+        return;
       }
 
       const res = await recordPunchCheckpointAction(
@@ -975,6 +1083,37 @@ export function EmployeeAttendanceClient({
 
       router.refresh();
     } catch (err) {
+      if (capturedCoords && queuedSyncId) {
+        await enqueueOfflineAttendancePunch(
+          {
+            clientSyncId: queuedSyncId,
+            checkpointType,
+            source: "pwa_manual",
+            capturedAt: capturedCoords.capturedAt,
+            lat: capturedCoords.lat,
+            lng: capturedCoords.lng,
+            accuracyM: capturedCoords.accuracyM,
+            label: trimmedLabel ?? null,
+          },
+          isDayTransition ? selfieBlob : null
+        );
+        pendingSyncIdRef.current.delete(checkpointType);
+        refreshOfflineQueue();
+        if (isDayTransition) {
+          setSelfieBlob(null);
+          setSelfieResetKey((prev) => prev + 1);
+        }
+        if (checkpointType === "stop_arrive") {
+          setStopLabel("");
+        }
+        toast({
+          title: "Connection lost — saved offline",
+          description:
+            "Queued with your captured GPS & selfie. Tap Sync Now once online.",
+          tone: "info",
+        });
+        return;
+      }
       const msg =
         err instanceof Error
           ? err.message
@@ -1173,6 +1312,98 @@ export function EmployeeAttendanceClient({
       {/* ===================== TODAY TAB ===================== */}
       {activeTab === "today" ? (
         <div className="space-y-5">
+          {/* Offline dead-zone queue banner */}
+          {queuedPunches.length > 0 ? (
+            <div
+              role="status"
+              className="space-y-2.5 rounded-lg border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-semibold">
+                  <WifiOff className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                  {queuedPunches.length} offline checkpoint
+                  {queuedPunches.length === 1 ? "" : "s"} waiting to sync
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={syncingOfflineQueue}
+                  onClick={() => void syncOfflineQueue()}
+                >
+                  {syncingOfflineQueue ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  {syncingOfflineQueue ? "Syncing..." : "Sync Now"}
+                </Button>
+              </div>
+              <div className="space-y-1.5">
+                {queuedPunches.map((qp) => (
+                  <div
+                    key={qp.clientSyncId}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-200/80 bg-surface/80 px-2.5 py-1.5 dark:border-amber-900/50"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 font-medium text-text-primary">
+                        <span className="capitalize">
+                          {qp.checkpointType.replace(/_/g, " ")}
+                        </span>
+                        <span className="font-mono text-[11px] text-text-muted">
+                          {formatTime(qp.capturedAt, companyTimezone)}
+                        </span>
+                        {qp.hasSelfie ? (
+                          <Badge tone="indigo">Selfie queued</Badge>
+                        ) : null}
+                        {qp.label ? (
+                          <span className="text-text-secondary">
+                            · {qp.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      {qp.lastError ? (
+                        <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                          {qp.lastError}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {qp.lastError ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() =>
+                            openRegularizationModal(
+                              `Offline punch sync issue (${qp.lastError})`
+                            )
+                          }
+                        >
+                          Regularize
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px] text-text-muted hover:text-rose-700"
+                        onClick={async () => {
+                          await removeOfflineAttendancePunch(qp.clientSyncId);
+                          refreshOfflineQueue();
+                        }}
+                        aria-label={`Discard offline ${qp.checkpointType}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {/* Blocked check-in hard block banner */}
           {blockedReasonText ? (
             <div

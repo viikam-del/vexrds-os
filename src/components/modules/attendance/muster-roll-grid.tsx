@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  Calculator,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -12,8 +13,16 @@ import {
   MapPin,
   Search,
   ShieldCheck,
+  Table2,
   X,
 } from "lucide-react";
+import {
+  buildPayrollPreviewCsv,
+  computeMonthlyPayrollPreview,
+  DEFAULT_PAYROLL_RULES,
+  getCalendarDaysInMonth,
+} from "@/modules/attendance/payroll";
+import { formatNumber } from "@/lib/utils";
 import type {
   AttendanceDayRow,
   AttendanceStatus,
@@ -518,6 +527,16 @@ export function MusterRollGrid({
   onOverrideSaved,
 }: MusterRollGridProps) {
   const [search, setSearch] = React.useState("");
+  const [viewMode, setViewMode] = React.useState<"muster" | "payroll">("muster");
+  const [latesPerDeductionDay, setLatesPerDeductionDay] = React.useState(
+    DEFAULT_PAYROLL_RULES.latesPerDeductionDay
+  );
+  const [deductionDaysPerStep, setDeductionDaysPerStep] = React.useState(
+    DEFAULT_PAYROLL_RULES.deductionDaysPerStep
+  );
+  const [salaryByEmployee, setSalaryByEmployee] = React.useState<
+    Record<string, string>
+  >({});
   const [selfiePreview, setSelfiePreview] = React.useState<{
     checkpointId: string;
     url: string;
@@ -530,12 +549,41 @@ export function MusterRollGrid({
   const selfieAbortRef = React.useRef<AbortController | null>(null);
 
   React.useEffect(() => {
+    const initTimer = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem("vexrds_payroll_salaries_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            setSalaryByEmployee(parsed as Record<string, string>);
+          }
+        }
+      } catch {
+        // ignore localStorage read failures
+      }
+    }, 0);
     return () => {
+      window.clearTimeout(initTimer);
       selfieRequestSeqRef.current += 1;
       selfieAbortRef.current?.abort();
       selfieAbortRef.current = null;
     };
   }, []);
+
+  function updateEmployeeSalary(employeeId: string, rawValue: string) {
+    setSalaryByEmployee((prev) => {
+      const next = { ...prev, [employeeId]: rawValue };
+      try {
+        window.localStorage.setItem(
+          "vexrds_payroll_salaries_v1",
+          JSON.stringify(next)
+        );
+      } catch {
+        // ignore storage quota failures
+      }
+      return next;
+    });
+  }
 
   function invalidateSelfieRequest() {
     selfieRequestSeqRef.current += 1;
@@ -568,6 +616,73 @@ export function MusterRollGrid({
         r.employee.designation.toLowerCase().includes(q)
     );
   }, [musterRoll.rows, search]);
+
+  const canUsePayrollPreview = canExport || canManage;
+  const activeViewMode = canUsePayrollPreview ? viewMode : "muster";
+
+  const payrollRows = React.useMemo(() => {
+    return computeMonthlyPayrollPreview({
+      year: musterRoll.year,
+      month: musterRoll.month,
+      rules: {
+        latesPerDeductionDay,
+        deductionDaysPerStep,
+      },
+      rows: filteredRows.map((r) => {
+        const parsed = Number(salaryByEmployee[r.employee.id]);
+        return {
+          employeeId: r.employee.id,
+          employeeCode: r.employee.employee_code,
+          fullName: r.employee.full_name,
+          designation: r.employee.designation,
+          days: r.days,
+          monthlySalary: Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+        };
+      }),
+    });
+  }, [
+    musterRoll.year,
+    musterRoll.month,
+    latesPerDeductionDay,
+    deductionDaysPerStep,
+    filteredRows,
+    salaryByEmployee,
+  ]);
+
+  const payrollTotals = React.useMemo(() => {
+    let payableDays = 0;
+    let unpaidDays = 0;
+    let penaltyDays = 0;
+    let estimatedPayroll = 0;
+    let salariesConfigured = 0;
+    for (const row of payrollRows) {
+      payableDays += row.netPayableDays;
+      unpaidDays += row.unpaidDays;
+      penaltyDays += row.latePenaltyDays;
+      if (row.estimatedPayable !== null) {
+        estimatedPayroll += row.estimatedPayable;
+        salariesConfigured += 1;
+      }
+    }
+    return {
+      payableDays: Number(payableDays.toFixed(1)),
+      unpaidDays: Number(unpaidDays.toFixed(1)),
+      penaltyDays: Number(penaltyDays.toFixed(1)),
+      estimatedPayroll,
+      salariesConfigured,
+    };
+  }, [payrollRows]);
+
+  function handleDownloadPayrollCsv() {
+    const csv = buildPayrollPreviewCsv(payrollRows);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `payroll-preview-${monthValue}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
 
   const selectedEntry = React.useMemo(() => {
     if (!selectedCell) return null;
@@ -679,6 +794,34 @@ export function MusterRollGrid({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {canUsePayrollPreview ? (
+              <div className="flex rounded-md border border-border-default bg-canvas p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("muster")}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded px-2.5 font-medium cursor-pointer ${
+                    activeViewMode === "muster"
+                      ? "bg-surface text-text-primary shadow-sm"
+                      : "text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  <Table2 className="h-3.5 w-3.5" />
+                  Muster Grid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("payroll")}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded px-2.5 font-medium cursor-pointer ${
+                    activeViewMode === "payroll"
+                      ? "bg-surface text-text-primary shadow-sm"
+                      : "text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  <Calculator className="h-3.5 w-3.5" />
+                  Payroll Preview
+                </button>
+              </div>
+            ) : null}
             <div className="relative w-full sm:w-56">
               <Search className="pointer-events-none absolute left-2.5 top-3 h-4 w-4 text-text-muted sm:top-2.5" />
               <Input
@@ -701,6 +844,189 @@ export function MusterRollGrid({
         </CardContent>
       </Card>
 
+      {activeViewMode === "payroll" ? (
+        <div className="space-y-4">
+          <Card>
+            <CardContent className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="font-semibold text-text-primary">
+                  Late Deduction Rule:
+                </span>
+                <label className="flex items-center gap-1.5 text-text-secondary">
+                  <span>Every</span>
+                  <Select
+                    value={String(latesPerDeductionDay)}
+                    onChange={(e) =>
+                      setLatesPerDeductionDay(Number(e.target.value))
+                    }
+                    className="w-24"
+                  >
+                    <option value="0">Disabled</option>
+                    <option value="2">2 lates</option>
+                    <option value="3">3 lates</option>
+                    <option value="4">4 lates</option>
+                    <option value="5">5 lates</option>
+                  </Select>
+                </label>
+                {latesPerDeductionDay > 0 ? (
+                  <label className="flex items-center gap-1.5 text-text-secondary">
+                    <span>deducts</span>
+                    <Select
+                      value={String(deductionDaysPerStep)}
+                      onChange={(e) =>
+                        setDeductionDaysPerStep(Number(e.target.value))
+                      }
+                      className="w-24"
+                    >
+                      <option value="0.5">0.5 day</option>
+                      <option value="1">1.0 day</option>
+                    </Select>
+                  </label>
+                ) : null}
+                <span className="text-[11px] text-text-muted">
+                  Month basis: {getCalendarDaysInMonth(musterRoll.year, musterRoll.month)} days
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={handleDownloadPayrollCsv}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Payroll CSV
+              </Button>
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Card>
+              <CardContent className="py-3">
+                <p className="text-[11px] text-text-muted">Total Payable Days</p>
+                <p className="mt-0.5 font-mono text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {payrollTotals.payableDays}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="py-3">
+                <p className="text-[11px] text-text-muted">Late Penalty Days</p>
+                <p className="mt-0.5 font-mono text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-400">
+                  {payrollTotals.penaltyDays}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="py-3">
+                <p className="text-[11px] text-text-muted">Unpaid / LOP Days</p>
+                <p className="mt-0.5 font-mono text-xl font-semibold tabular-nums text-rose-700 dark:text-rose-400">
+                  {payrollTotals.unpaidDays}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="py-3">
+                <p className="text-[11px] text-text-muted">
+                  Est. Payroll ({payrollTotals.salariesConfigured}/{payrollRows.length} set)
+                </p>
+                <p className="mt-0.5 font-mono text-xl font-semibold tabular-nums text-text-primary">
+                  {payrollTotals.salariesConfigured > 0
+                    ? `₹${formatNumber(payrollTotals.estimatedPayroll)}`
+                    : "—"}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {payrollRows.length === 0 ? (
+            <EmptyState
+              icon={Calculator}
+              title="No employees match"
+              description="Adjust your employee search filter to preview monthly payroll."
+            />
+          ) : (
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border-default bg-canvas text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                    <tr>
+                      <th className="px-4 py-2.5">Employee</th>
+                      <th className="px-3 py-2.5 text-center">Eligible</th>
+                      <th className="px-3 py-2.5 text-center">Worked (F / H)</th>
+                      <th className="px-3 py-2.5 text-center">Paid L / HO / WO</th>
+                      <th className="px-3 py-2.5 text-center">Absent + LOP</th>
+                      <th className="px-3 py-2.5 text-center">Late / Penalty</th>
+                      <th className="px-3 py-2.5 text-center">Payable Days</th>
+                      <th className="px-3 py-2.5">Monthly CTC / Gross (₹)</th>
+                      <th className="px-4 py-2.5 text-right">Est. Payable</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-default">
+                    {payrollRows.map((row) => (
+                      <tr key={row.employeeId} className="bg-surface hover:bg-subtle/40">
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-text-primary">
+                            {row.fullName}
+                          </div>
+                          <div className="font-mono text-[10px] text-text-muted">
+                            {row.employeeCode} · {row.designation}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-mono">
+                          {row.eligibleDays}
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-mono">
+                          {row.totals.fullDaysWorked} / {row.totals.halfDaysWorked}
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-mono">
+                          {row.totals.paidLeaveDays} /{" "}
+                          {Number((row.totals.holidays + row.totals.weekOffs).toFixed(1))}
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-mono text-rose-700 dark:text-rose-300">
+                          {Number(
+                            (row.totals.absent + row.totals.unpaidLeaveDays).toFixed(1)
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-mono">
+                          <span>{row.totals.lateDays}L</span>
+                          {row.latePenaltyDays > 0 ? (
+                            <span className="ml-1 text-amber-700 dark:text-amber-400">
+                              (-{row.latePenaltyDays}d)
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                          {row.netPayableDays}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Input
+                            type="number"
+                            min={0}
+                            step={500}
+                            value={salaryByEmployee[row.employeeId] ?? ""}
+                            onChange={(e) =>
+                              updateEmployeeSalary(row.employeeId, e.target.value)
+                            }
+                            placeholder="Optional"
+                            aria-label={`Monthly gross salary for ${row.fullName}`}
+                            className="h-8 w-28 font-mono text-xs"
+                          />
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono font-semibold text-text-primary">
+                          {row.estimatedPayable !== null
+                            ? `₹${formatNumber(row.estimatedPayable)}`
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </div>
+      ) : (
+        <>
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border-default bg-surface px-3.5 py-2.5 text-[11px] text-text-secondary">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -932,6 +1258,8 @@ export function MusterRollGrid({
             </table>
           </div>
         </Card>
+      )}
+        </>
       )}
 
       {/* Cell detail drawer / modal */}

@@ -4,6 +4,7 @@ import {
   pinCustomerLocationCoordsAction,
   recordPunchCheckpointAction,
 } from "@/modules/attendance/actions";
+import { enqueueOfflineAttendancePunch } from "@/modules/attendance/offline-queue";
 
 export function roundGpsCoord(value: number): number {
   return Math.round(value * 1_000_000) / 1_000_000;
@@ -27,6 +28,7 @@ export async function captureAndSyncFieldCheckpoint(params: {
 }): Promise<
   | {
       ok: true;
+      queued?: boolean;
       lat: number;
       lng: number;
       matchedLocationLabel: string | null;
@@ -45,12 +47,6 @@ export async function captureAndSyncFieldCheckpoint(params: {
       error: "This browser does not support GPS geolocation.",
     };
   }
-  if (!navigator.onLine) {
-    return {
-      ok: false,
-      error: "You are offline. Reconnect to sync your field checkpoint.",
-    };
-  }
 
   return new Promise((resolve) => {
     try {
@@ -65,18 +61,44 @@ export async function captureAndSyncFieldCheckpoint(params: {
           const accuracyM = Number.isFinite(pos.coords.accuracy)
             ? pos.coords.accuracy
             : null;
+          const capturedAt = new Date(pos.timestamp || Date.now()).toISOString();
+          const clientSyncId = crypto.randomUUID();
+
+          if (!navigator.onLine) {
+            await enqueueOfflineAttendancePunch({
+              clientSyncId,
+              checkpointType: params.checkpointType,
+              source: "visit_sync",
+              capturedAt,
+              lat,
+              lng,
+              accuracyM,
+              label: params.label ?? null,
+              serviceVisitId: params.serviceVisitId,
+              calendarEventId: params.calendarEventId,
+            });
+            resolve({
+              ok: true,
+              queued: true,
+              lat: roundGpsCoord(lat),
+              lng: roundGpsCoord(lng),
+              matchedLocationLabel: params.label ?? null,
+            });
+            return;
+          }
+
           try {
             const res = await recordPunchCheckpointAction({
               checkpointType: params.checkpointType,
               source: "visit_sync",
-              capturedAt: new Date(pos.timestamp || Date.now()).toISOString(),
+              capturedAt,
               lat,
               lng,
               accuracyM,
               serviceVisitId: params.serviceVisitId,
               calendarEventId: params.calendarEventId,
               label: params.label ?? null,
-              clientSyncId: crypto.randomUUID(),
+              clientSyncId,
             });
             if (!res.ok) {
               resolve({ ok: false, error: res.error });
@@ -88,13 +110,25 @@ export async function captureAndSyncFieldCheckpoint(params: {
               lng: roundGpsCoord(lng),
               matchedLocationLabel: res.data.checkpoint.label ?? null,
             });
-          } catch (err) {
+          } catch {
+            await enqueueOfflineAttendancePunch({
+              clientSyncId,
+              checkpointType: params.checkpointType,
+              source: "visit_sync",
+              capturedAt,
+              lat,
+              lng,
+              accuracyM,
+              label: params.label ?? null,
+              serviceVisitId: params.serviceVisitId,
+              calendarEventId: params.calendarEventId,
+            });
             resolve({
-              ok: false,
-              error:
-                err instanceof Error
-                  ? err.message
-                  : "Failed to record field checkpoint.",
+              ok: true,
+              queued: true,
+              lat: roundGpsCoord(lat),
+              lng: roundGpsCoord(lng),
+              matchedLocationLabel: params.label ?? null,
             });
           }
         },
