@@ -24,6 +24,7 @@ import type {
   createCustomerSchema,
   customerContactSchema,
   customerLocationSchema,
+  updateCustomerLocationSchema,
   updateCustomerSchema,
 } from "./schemas";
 
@@ -626,6 +627,9 @@ export async function addCustomerLocation(
       .eq("customer_id", input.customerId);
   }
 
+  const hasCoords = input.lat != null && input.lng != null;
+  const nowIso = new Date().toISOString();
+
   const { data, error } = await supabase
     .from("customer_locations")
     .insert({
@@ -641,6 +645,11 @@ export async function addCustomerLocation(
       site_contact_id: input.siteContactId ?? null,
       is_primary: input.isPrimary,
       notes: input.notes || null,
+      lat: hasCoords ? input.lat : null,
+      lng: hasCoords ? input.lng : null,
+      geofence_radius_m: input.geofenceRadiusM ?? 150,
+      geo_source: hasCoords ? (input.geoSource ?? "manual") : null,
+      geo_updated_at: hasCoords ? nowIso : null,
       created_by: ctx.employee.id,
     })
     .select("*")
@@ -659,4 +668,122 @@ export async function addCustomerLocation(
   });
 
   return data;
+}
+
+export async function updateCustomerLocation(
+  ctx: AuthContext,
+  input: z.infer<typeof updateCustomerLocationSchema>
+): Promise<CustomerLocationRow> {
+  requirePermission(ctx, "customers", "edit");
+  const supabase = await createServerSupabaseClient();
+
+  const { data: existing, error: fetchError } = await supabase
+    .from("customer_locations")
+    .select("*")
+    .eq("id", input.locationId)
+    .eq("company_id", ctx.company.id)
+    .eq("customer_id", input.customerId)
+    .is("deleted_at", null)
+    .maybeSingle<CustomerLocationRow>();
+
+  if (fetchError) {
+    throw new Error(`Failed to load location: ${fetchError.message}`);
+  }
+  if (!existing) {
+    throw new NotFoundError("Customer location");
+  }
+
+  if (input.isPrimary) {
+    await supabase
+      .from("customer_locations")
+      .update({ is_primary: false })
+      .eq("company_id", ctx.company.id)
+      .eq("customer_id", input.customerId)
+      .neq("id", input.locationId);
+  }
+
+  const coordsProvided = input.lat !== undefined || input.lng !== undefined;
+  const nextLat = coordsProvided ? (input.lat ?? null) : (existing.lat ?? null);
+  const nextLng = coordsProvided ? (input.lng ?? null) : (existing.lng ?? null);
+  const hasCoords = nextLat != null && nextLng != null;
+  const coordsChanged =
+    (existing.lat ?? null) !== nextLat || (existing.lng ?? null) !== nextLng;
+  const nextGeoSource = hasCoords
+    ? input.geoSource ??
+      (coordsProvided && coordsChanged
+        ? "manual"
+        : (existing.geo_source ?? "manual"))
+    : null;
+  const nextGeoUpdatedAt = !hasCoords
+    ? null
+    : coordsChanged || !existing.geo_updated_at
+      ? new Date().toISOString()
+      : existing.geo_updated_at;
+  const nextRadius =
+    input.geofenceRadiusM ?? existing.geofence_radius_m ?? 150;
+
+  const { data: updated, error } = await supabase
+    .from("customer_locations")
+    .update({
+      location_name: input.locationName,
+      address_line1: input.addressLine1,
+      address_line2: input.addressLine2 || null,
+      city: input.city,
+      state: input.state || null,
+      postal_code: input.postalCode || null,
+      country: input.country,
+      site_contact_id: input.siteContactId ?? null,
+      is_primary: input.isPrimary,
+      notes: input.notes || null,
+      lat: nextLat,
+      lng: nextLng,
+      geofence_radius_m: nextRadius,
+      geo_source: nextGeoSource,
+      geo_updated_at: nextGeoUpdatedAt,
+    })
+    .eq("id", input.locationId)
+    .eq("company_id", ctx.company.id)
+    .eq("customer_id", input.customerId)
+    .select("*")
+    .single<CustomerLocationRow>();
+
+  if (error || !updated) {
+    throw new Error(
+      `Failed to update location: ${error?.message ?? "Unknown error"}`
+    );
+  }
+
+  await Promise.all([
+    logActivity(ctx, {
+      action: "customer.location_updated",
+      summary: `Updated site location ${updated.location_name} (${updated.city})`,
+      entityType: "customer",
+      entityId: input.customerId,
+      customerId: input.customerId,
+    }),
+    writeAuditLog(ctx, {
+      action: "customer_location.updated",
+      entityType: "customer_location",
+      entityId: updated.id,
+      previousValues: {
+        location_name: existing.location_name,
+        lat: existing.lat ?? null,
+        lng: existing.lng ?? null,
+        geofence_radius_m: existing.geofence_radius_m ?? 150,
+        geo_source: existing.geo_source ?? null,
+      },
+      newValues: {
+        location_name: updated.location_name,
+        lat: updated.lat ?? null,
+        lng: updated.lng ?? null,
+        geofence_radius_m: updated.geofence_radius_m ?? 150,
+        geo_source: updated.geo_source ?? null,
+      },
+      metadata: {
+        customer_id: input.customerId,
+      },
+    }),
+  ]);
+
+  return updated;
 }

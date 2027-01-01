@@ -53,7 +53,32 @@ export const customerContactSchema = z.object({
   notes: z.string().trim().max(1000).optional().default(""),
 });
 
-export const customerLocationSchema = z.object({
+const latSchema = z
+  .number()
+  .finite()
+  .min(-90, "Latitude must be between -90 and 90")
+  .max(90, "Latitude must be between -90 and 90");
+
+const lngSchema = z
+  .number()
+  .finite()
+  .min(-180, "Longitude must be between -180 and 180")
+  .max(180, "Longitude must be between -180 and 180");
+
+export const customerGeoSourceSchema = z.enum([
+  "manual",
+  "gps_capture",
+  "map_link",
+  "geocoded",
+]);
+
+const geofenceRadiusSchema = z
+  .number()
+  .int("Geofence radius must be a whole number of meters")
+  .min(20, "Geofence radius must be at least 20m")
+  .max(5000, "Geofence radius must be at most 5000m");
+
+const customerLocationBaseSchema = z.object({
   customerId: z.string().uuid(),
   locationName: z.string().trim().min(2, "Location name is required").max(140),
   addressLine1: z.string().trim().min(2, "Address is required").max(220),
@@ -65,4 +90,26 @@ export const customerLocationSchema = z.object({
   siteContactId: z.string().uuid().nullable().optional(),
   isPrimary: z.boolean().default(false),
   notes: z.string().trim().max(1000).optional().default(""),
+  lat: latSchema.nullable().optional(),
+  lng: lngSchema.nullable().optional(),
+  geofenceRadiusM: geofenceRadiusSchema.optional(),
+  geoSource: customerGeoSourceSchema.nullable().optional(),
 });
+
+export const customerLocationSchema = customerLocationBaseSchema
+  .extend({
+    geofenceRadiusM: geofenceRadiusSchema.optional().default(150),
+  })
+  .refine((data) => (data.lat != null) === (data.lng != null), {
+    message: "Provide both latitude and longitude, or leave both empty.",
+    path: ["lng"],
+  });
+
+export const updateCustomerLocationSchema = customerLocationBaseSchema
+  .extend({
+    locationId: z.string().uuid(),
+  })
+  .refine((data) => (data.lat != null) === (data.lng != null), {
+    message: "Provide both latitude and longitude, or leave both empty.",
+    path: ["lng"],
+  });

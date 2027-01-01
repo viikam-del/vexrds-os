@@ -3,11 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { requireActionAuthContext, requirePermission } from "@/core/auth/context";
 import { addEntityComment } from "@/core/comments/comments-service";
-import { toActionError, type ActionResult } from "@/core/errors/app-error";
+import {
+  toActionError,
+  ValidationError,
+  type ActionResult,
+} from "@/core/errors/app-error";
+import type { CustomerLocationRow } from "@/core/db/types";
 import {
   createCustomerSchema,
   customerContactSchema,
   customerLocationSchema,
+  updateCustomerLocationSchema,
   updateCustomerSchema,
 } from "./schemas";
 import {
@@ -17,6 +23,7 @@ import {
   checkCustomerDuplicates,
   createCustomer,
   updateCustomer,
+  updateCustomerLocation,
 } from "./service";
 import type { DuplicateMatch } from "./duplicate-check";
 
@@ -96,13 +103,45 @@ export async function addCustomerContactAction(
 
 export async function addCustomerLocationAction(
   raw: unknown
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; location: CustomerLocationRow }>> {
   try {
     const ctx = await requireActionAuthContext();
-    const parsed = customerLocationSchema.parse(raw);
-    const loc = await addCustomerLocation(ctx, parsed);
-    revalidatePath(`/customers/${parsed.customerId}`);
-    return { ok: true, data: { id: loc.id } };
+    const parsed = customerLocationSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues[0]?.message ?? "Invalid location data.",
+        parsed.error.flatten()
+      );
+    }
+    const loc = await addCustomerLocation(ctx, parsed.data);
+    revalidatePath(`/customers/${parsed.data.customerId}`);
+    revalidatePath("/attendance");
+    revalidatePath("/admin/attendance");
+    revalidatePath("/service/my-day");
+    return { ok: true, data: { id: loc.id, location: loc } };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function updateCustomerLocationAction(
+  raw: unknown
+): Promise<ActionResult<{ id: string; location: CustomerLocationRow }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = updateCustomerLocationSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues[0]?.message ?? "Invalid location data.",
+        parsed.error.flatten()
+      );
+    }
+    const loc = await updateCustomerLocation(ctx, parsed.data);
+    revalidatePath(`/customers/${parsed.data.customerId}`);
+    revalidatePath("/attendance");
+    revalidatePath("/admin/attendance");
+    revalidatePath("/service/my-day");
+    return { ok: true, data: { id: loc.id, location: loc } };
   } catch (err) {
     return toActionError(err);
   }

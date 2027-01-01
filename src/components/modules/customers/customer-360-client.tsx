@@ -22,6 +22,7 @@ import type {
   CustomerContactRow,
   CustomerLocationRow,
   CustomerRow,
+  GeoSource,
   SystemConfigRow,
 } from "@/core/db/types";
 import type { ActivityTimelineItem } from "@/core/activity/activity-service";
@@ -32,7 +33,9 @@ import {
   addCustomerLocationAction,
   archiveCustomerAction,
   updateCustomerAction,
+  updateCustomerLocationAction,
 } from "@/modules/customers/actions";
+import { GeoPinInput } from "@/components/modules/attendance/geo-pin-input";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { AttachmentsPanel } from "@/components/shared/attachments-panel";
@@ -171,6 +174,8 @@ export function Customer360Client({
   const [archiving, setArchiving] = React.useState(false);
   const [addContactOpen, setAddContactOpen] = React.useState(false);
   const [addLocationOpen, setAddLocationOpen] = React.useState(false);
+  const [editingLocation, setEditingLocation] =
+    React.useState<CustomerLocationRow | null>(null);
   const [contactRows, setContactRows] = useSyncedState(contacts);
   const [locationRows, setLocationRows] = useSyncedState(locations);
 
@@ -499,13 +504,20 @@ export function Customer360Client({
                       key={loc.id}
                       className="rounded-md border border-border-default p-3 text-xs"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-text-primary">
                           {loc.location_name}
                         </span>
-                        {loc.is_primary ? (
-                          <Badge tone="emerald">Primary</Badge>
-                        ) : null}
+                        <div className="flex items-center gap-1.5">
+                          {loc.lat != null && loc.lng != null ? (
+                            <Badge tone="sky">Pinned</Badge>
+                          ) : (
+                            <Badge tone="amber">No pin</Badge>
+                          )}
+                          {loc.is_primary ? (
+                            <Badge tone="emerald">Primary</Badge>
+                          ) : null}
+                        </div>
                       </div>
                       <p className="mt-1 text-text-secondary">
                         {loc.address_line1}, {loc.city}
@@ -600,13 +612,31 @@ export function Customer360Client({
                 {locationRows.map((loc) => (
                   <Card key={loc.id}>
                     <CardContent className="space-y-1.5 text-sm">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <p className="font-semibold text-text-primary">
                           {loc.location_name}
                         </p>
-                        {loc.is_primary ? (
-                          <Badge tone="emerald">Primary Site</Badge>
-                        ) : null}
+                        <div className="flex items-center gap-1.5">
+                          {loc.lat != null && loc.lng != null ? (
+                            <Badge tone="sky">Pinned</Badge>
+                          ) : (
+                            <Badge tone="amber">No pin</Badge>
+                          )}
+                          {loc.is_primary ? (
+                            <Badge tone="emerald">Primary Site</Badge>
+                          ) : null}
+                          {canEdit ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Edit ${loc.location_name}`}
+                              title="Edit location"
+                              onClick={() => setEditingLocation(loc)}
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : null}
+                        </div>
                       </div>
                       <p className="text-xs text-text-secondary">
                         {loc.address_line1}
@@ -617,6 +647,13 @@ export function Customer360Client({
                           .filter(Boolean)
                           .join(", ")}
                       </p>
+                      {loc.lat != null && loc.lng != null ? (
+                        <p className="font-mono text-[11px] text-text-muted">
+                          {Number(loc.lat).toFixed(5)},{" "}
+                          {Number(loc.lng).toFixed(5)} ·{" "}
+                          {loc.geofence_radius_m ?? 150}m radius
+                        </p>
+                      ) : null}
                     </CardContent>
                   </Card>
                 ))}
@@ -1025,24 +1062,41 @@ export function Customer360Client({
         }}
       />
 
-      <AddLocationDialog
-        open={addLocationOpen}
-        onClose={() => setAddLocationOpen(false)}
-        customerId={customer.id}
-        companyId={customer.company_id}
-        contacts={contactRows}
-        onSaved={(created) => {
+      <LocationDialog
+        key={editingLocation?.id ?? (addLocationOpen ? "new-open" : "closed")}
+        open={addLocationOpen || Boolean(editingLocation)}
+        onClose={() => {
           setAddLocationOpen(false);
-          setLocationRows((prev) => [
-            created,
-            ...(created.is_primary
-              ? prev.map((l) => ({ ...l, is_primary: false }))
-              : prev),
-          ]);
+          setEditingLocation(null);
+        }}
+        customerId={customer.id}
+        contacts={contactRows}
+        location={editingLocation}
+        onSaved={(saved, mode) => {
+          setAddLocationOpen(false);
+          setEditingLocation(null);
+          setLocationRows((prev) => {
+            const withoutSaved = prev.filter((l) => l.id !== saved.id);
+            const normalized = saved.is_primary
+              ? withoutSaved.map((l) => ({ ...l, is_primary: false }))
+              : withoutSaved;
+            return mode === "edit"
+              ? prev.map((l) =>
+                  l.id === saved.id
+                    ? saved
+                    : saved.is_primary
+                      ? { ...l, is_primary: false }
+                      : l
+                )
+              : [saved, ...normalized];
+          });
           toast({
             tone: "success",
-            title: "Location added",
-            description: `${created.location_name} is now listed on this customer.`,
+            title: mode === "edit" ? "Location updated" : "Location added",
+            description:
+              mode === "edit"
+                ? `${saved.location_name} changes were saved.`
+                : `${saved.location_name} is now listed on this customer.`,
           });
           React.startTransition(() => router.refresh());
         }}
@@ -1392,37 +1446,68 @@ function AddContactDialog({
   );
 }
 
-function AddLocationDialog({
+function LocationDialog({
   open,
   onClose,
   customerId,
-  companyId,
   contacts,
+  location,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   customerId: string;
-  companyId: string;
   contacts: CustomerContactRow[];
-  onSaved: (created: CustomerLocationRow) => void;
+  location: CustomerLocationRow | null;
+  onSaved: (saved: CustomerLocationRow, mode: "create" | "edit") => void;
 }) {
-  const [locationName, setLocationName] = React.useState("");
-  const [addressLine1, setAddressLine1] = React.useState("");
-  const [addressLine2, setAddressLine2] = React.useState("");
-  const [city, setCity] = React.useState("");
-  const [state, setState] = React.useState("");
-  const [postalCode, setPostalCode] = React.useState("");
-  const [siteContactId, setSiteContactId] = React.useState("");
-  const [isPrimary, setIsPrimary] = React.useState(false);
+  const isEdit = Boolean(location);
+  const [locationName, setLocationName] = React.useState(
+    location?.location_name ?? ""
+  );
+  const [addressLine1, setAddressLine1] = React.useState(
+    location?.address_line1 ?? ""
+  );
+  const [addressLine2, setAddressLine2] = React.useState(
+    location?.address_line2 ?? ""
+  );
+  const [city, setCity] = React.useState(location?.city ?? "");
+  const [state, setState] = React.useState(location?.state ?? "");
+  const [postalCode, setPostalCode] = React.useState(
+    location?.postal_code ?? ""
+  );
+  const [siteContactId, setSiteContactId] = React.useState(
+    location?.site_contact_id ?? ""
+  );
+  const [isPrimary, setIsPrimary] = React.useState(
+    location?.is_primary ?? false
+  );
+  const [pin, setPin] = React.useState<{
+    lat: number | null;
+    lng: number | null;
+    geoSource: GeoSource | null;
+  }>({
+    lat: location?.lat ?? null,
+    lng: location?.lng ?? null,
+    geoSource: location?.geo_source ?? null,
+  });
+  const [geofenceRadiusM, setGeofenceRadiusM] = React.useState<number>(
+    location?.geofence_radius_m ?? 150
+  );
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if ((pin.lat != null) !== (pin.lng != null)) {
+      setError("Provide both latitude and longitude, or clear both.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
-    const res = await addCustomerLocationAction({
+
+    const payload = {
       customerId,
       locationName,
       addressLine1,
@@ -1430,47 +1515,42 @@ function AddLocationDialog({
       city,
       state,
       postalCode,
-      country: "India",
+      country: location?.country ?? "India",
       siteContactId: siteContactId || null,
       isPrimary,
-    });
+      notes: location?.notes ?? "",
+      lat: pin.lat,
+      lng: pin.lng,
+      geofenceRadiusM,
+      geoSource: pin.lat != null && pin.lng != null ? pin.geoSource : null,
+    };
+
+    const res = location
+      ? await updateCustomerLocationAction({
+          ...payload,
+          locationId: location.id,
+        })
+      : await addCustomerLocationAction(payload);
+
     setSaving(false);
     if (!res.ok) {
       setError(res.error);
       return;
     }
-    const nowIso = new Date().toISOString();
-    const created: CustomerLocationRow = {
-      id: res.data.id,
-      company_id: companyId,
-      customer_id: customerId,
-      location_name: locationName.trim(),
-      address_line1: addressLine1.trim(),
-      address_line2: addressLine2.trim() || null,
-      city: city.trim(),
-      state: state.trim() || null,
-      postal_code: postalCode.trim() || null,
-      country: "India",
-      site_contact_id: siteContactId || null,
-      is_primary: isPrimary,
-      notes: null,
-      created_at: nowIso,
-      updated_at: nowIso,
-      deleted_at: null,
-    };
-    setLocationName("");
-    setAddressLine1("");
-    setAddressLine2("");
-    setCity("");
-    setState("");
-    setPostalCode("");
-    setSiteContactId("");
-    setIsPrimary(false);
-    onSaved(created);
+
+    onSaved(res.data.location, location ? "edit" : "create");
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="Add Business / Plant Location">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={
+        isEdit
+          ? "Edit Business / Plant Location"
+          : "Add Business / Plant Location"
+      }
+    >
       <form onSubmit={handleSubmit} className="space-y-3">
         {error ? (
           <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
@@ -1581,6 +1661,16 @@ function AddLocationDialog({
             ))}
           </Select>
         </div>
+
+        <GeoPinInput
+          label="Geofence Pin (Optional)"
+          value={pin}
+          onChange={setPin}
+          radiusM={geofenceRadiusM}
+          onRadiusChange={setGeofenceRadiusM}
+          showRadius={true}
+        />
+
         <label className="flex items-center gap-2 text-xs cursor-pointer">
           <input
             type="checkbox"
@@ -1594,7 +1684,13 @@ function AddLocationDialog({
             Cancel
           </Button>
           <Button type="submit" disabled={saving}>
-            {saving ? "Adding..." : "Add Location"}
+            {saving
+              ? isEdit
+                ? "Saving..."
+                : "Adding..."
+              : isEdit
+                ? "Save Location"
+                : "Add Location"}
           </Button>
         </div>
       </form>

@@ -9,6 +9,7 @@ import {
   Bot,
   Camera,
   CheckCircle2,
+  Clock,
   Copy,
   Eraser,
   FileDown,
@@ -23,6 +24,10 @@ import {
   Share2,
   WifiOff,
 } from "lucide-react";
+import {
+  pinCustomerLocationCoordsAction,
+  recordPunchCheckpointAction,
+} from "@/modules/attendance/actions";
 import type { CalendarEventView } from "@/modules/calendar/service";
 import type { ProductListItem } from "@/modules/catalog/service";
 import type {
@@ -54,7 +59,14 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, formatTime } from "@/lib/utils";
+
+interface AttendanceStatusSummary {
+  status: "checked_in" | "checked_out" | "not_checked_in";
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  canPunch: boolean;
+}
 
 interface Props {
   visits: ServiceVisitView[];
@@ -63,6 +75,77 @@ interface Props {
   catalogParts: ProductListItem[];
   compatMap: Record<string, string[]>;
   initialVisitId?: string;
+  attendanceStatus?: AttendanceStatusSummary | null;
+  companyTimezone?: string;
+  locationCoordsMap?: Record<
+    string,
+    { lat: number | null; lng: number | null }
+  >;
+  canPinSite?: boolean;
+}
+
+const VISIT_SYNC_CHECKPOINT_TYPES: Partial<
+  Record<
+    ServiceVisitView["visit_status"],
+    "travel_start" | "stop_arrive" | "stop_leave"
+  >
+> = {
+  en_route: "travel_start",
+  arrived: "stop_arrive",
+  completed: "stop_leave",
+};
+
+function roundCoord(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+function captureVisitSyncCheckpoint(params: {
+  visitId: string;
+  nextStatus: ServiceVisitView["visit_status"];
+  label?: string;
+}): void {
+  const checkpointType = VISIT_SYNC_CHECKPOINT_TYPES[params.nextStatus];
+  if (!checkpointType) return;
+  if (
+    typeof window === "undefined" ||
+    !window.isSecureContext ||
+    !navigator.geolocation ||
+    !navigator.onLine
+  ) {
+    return;
+  }
+
+  try {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const accuracyM = Number.isFinite(pos.coords.accuracy)
+          ? pos.coords.accuracy
+          : null;
+        void recordPunchCheckpointAction({
+          checkpointType,
+          source: "visit_sync",
+          capturedAt: new Date(pos.timestamp || Date.now()).toISOString(),
+          lat,
+          lng,
+          accuracyM,
+          serviceVisitId: params.visitId,
+          label: params.label ?? null,
+          clientSyncId: crypto.randomUUID(),
+        }).catch(() => {
+          // Best-effort checkpoint sync: never block service visit updates.
+        });
+      },
+      () => {
+        // Swallow geolocation failures/denials so service updates succeed.
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  } catch {
+    // Swallow unexpected geolocation errors.
+  }
 }
 
 async function uploadVisitPhotoOnline(params: {
@@ -118,9 +201,16 @@ export function EngineerWorkspaceClient({
   catalogParts,
   compatMap,
   initialVisitId = "",
+  attendanceStatus = null,
+  companyTimezone = "Asia/Kolkata",
+  locationCoordsMap = {},
+  canPinSite = false,
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
+  const [pinnedLocationIds, setPinnedLocationIds] = React.useState<
+    Record<string, true>
+  >({});
   const [selectedVisitId, setSelectedVisitId] = React.useState(
     () =>
       initialVisitId ||
@@ -311,6 +401,42 @@ export function EngineerWorkspaceClient({
 
   return (
     <div className="space-y-5">
+      {attendanceStatus ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default bg-surface px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <Clock className="h-4 w-4 text-text-muted" />
+            <span className="font-medium text-text-secondary">
+              Today&apos;s Attendance:
+            </span>
+            {attendanceStatus.status === "checked_in" ? (
+              <Badge tone="emerald">Checked In</Badge>
+            ) : attendanceStatus.status === "checked_out" ? (
+              <Badge tone="slate">Checked Out</Badge>
+            ) : (
+              <Badge tone="amber">Not Checked In</Badge>
+            )}
+            {attendanceStatus.status === "checked_in" &&
+            attendanceStatus.checkInAt ? (
+              <span className="font-mono text-[11px] text-text-muted">
+                since {formatTime(attendanceStatus.checkInAt, companyTimezone)}
+              </span>
+            ) : null}
+            {attendanceStatus.status === "checked_out" &&
+            attendanceStatus.checkOutAt ? (
+              <span className="font-mono text-[11px] text-text-muted">
+                at {formatTime(attendanceStatus.checkOutAt, companyTimezone)}
+              </span>
+            ) : null}
+          </div>
+          <Link
+            href="/attendance"
+            className="inline-flex h-8 items-center rounded-md border border-border-default bg-canvas px-3 text-xs font-medium text-brand-accent hover:bg-subtle"
+          >
+            Attendance →
+          </Link>
+        </div>
+      ) : null}
+
       {offlineCount > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">
           <span className="flex items-center gap-2 font-medium">
@@ -437,6 +563,14 @@ export function EngineerWorkspaceClient({
               visit={selectedVisit}
               catalogParts={catalogParts}
               compatMap={compatMap}
+              canRecordVisitSync={attendanceStatus?.canPunch ?? false}
+              locationCoordsMap={locationCoordsMap}
+              pinnedLocationIds={pinnedLocationIds}
+              canPinSite={canPinSite}
+              onLocationPinned={(locationId) => {
+                setPinnedLocationIds((prev) => ({ ...prev, [locationId]: true }));
+                router.refresh();
+              }}
               onDirtyChange={setVisitDirty}
               onSaved={() => {
                 setVisitDirty(false);
@@ -464,6 +598,11 @@ function VisitExecutionCard({
   visit,
   catalogParts,
   compatMap,
+  canRecordVisitSync,
+  locationCoordsMap,
+  pinnedLocationIds,
+  canPinSite,
+  onLocationPinned,
   onDirtyChange,
   onSaved,
   onQueuedOffline,
@@ -471,6 +610,14 @@ function VisitExecutionCard({
   visit: ServiceVisitView;
   catalogParts: ProductListItem[];
   compatMap: Record<string, string[]>;
+  canRecordVisitSync: boolean;
+  locationCoordsMap: Record<
+    string,
+    { lat: number | null; lng: number | null }
+  >;
+  pinnedLocationIds: Record<string, true>;
+  canPinSite: boolean;
+  onLocationPinned: (locationId: string) => void;
   onDirtyChange: (dirty: boolean) => void;
   onSaved: () => void;
   onQueuedOffline: () => void;
@@ -524,6 +671,7 @@ function VisitExecutionCard({
     "escalated" | "completed" | null
   >(null);
   const [sharingLink, setSharingLink] = React.useState(false);
+  const [pinningLocation, setPinningLocation] = React.useState(false);
   const [shareResult, setShareResult] = React.useState<{
     shareUrl: string;
     whatsappUrl: string;
@@ -664,6 +812,15 @@ function VisitExecutionCard({
         tone: "success",
         title: `Visit updated: ${label}`,
       });
+      if (canRecordVisitSync) {
+        captureVisitSyncCheckpoint({
+          visitId: visit.id,
+          nextStatus,
+          label:
+            visit.ticket?.location?.location_name ??
+            visit.ticket?.customer?.business_name,
+        });
+      }
       onSaved();
     } catch {
       enqueueOfflineVisitDraft({
@@ -827,6 +984,96 @@ function VisitExecutionCard({
   const ticket = visit.ticket;
   const phone =
     ticket?.contact?.phones?.[0] || ticket?.customer?.primary_phone || "";
+  const locationId = ticket?.location?.id ?? "";
+  const locCoords = locationId ? locationCoordsMap[locationId] : undefined;
+  const locationIsPinned =
+    Boolean(locationId && pinnedLocationIds[locationId]) ||
+    (locCoords != null && locCoords.lat != null && locCoords.lng != null);
+  const showSaveSitePin = Boolean(
+    canPinSite && locationId && locCoords != null && !locationIsPinned
+  );
+
+  function handleSaveSitePin() {
+    if (!locationId || pinningLocation) return;
+    if (typeof window === "undefined") return;
+
+    if (!window.isSecureContext) {
+      toast({
+        tone: "error",
+        title: "HTTPS required for GPS",
+        description: "Open the app over HTTPS to capture and save a site pin.",
+      });
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      toast({
+        tone: "error",
+        title: "Location unavailable",
+        description: "This browser does not support GPS geolocation.",
+      });
+      return;
+    }
+
+    setPinningLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = roundCoord(pos.coords.latitude);
+        const lng = roundCoord(pos.coords.longitude);
+        try {
+          const res = await pinCustomerLocationCoordsAction({
+            locationId,
+            lat,
+            lng,
+            geoSource: "gps_capture",
+          });
+          if (!res.ok) {
+            if (res.code === "SCHEDULE_CONFLICT") {
+              onLocationPinned(locationId);
+              toast({
+                tone: "info",
+                title: "Site already pinned",
+                description: "This customer site already has saved coordinates.",
+              });
+              return;
+            }
+            toast({
+              tone: "error",
+              title: "Could not save site pin",
+              description: res.error,
+            });
+            return;
+          }
+          onLocationPinned(locationId);
+          toast({
+            tone: "success",
+            title: "Site pin saved",
+            description: `${lat.toFixed(5)}, ${lng.toFixed(5)} saved for ${ticket?.location?.location_name ?? "site"}.`,
+          });
+        } catch {
+          toast({
+            tone: "error",
+            title: "Could not save site pin",
+            description: "Check your connection and try again.",
+          });
+        } finally {
+          setPinningLocation(false);
+        }
+      },
+      (err) => {
+        setPinningLocation(false);
+        toast({
+          tone: "error",
+          title: "GPS capture failed",
+          description:
+            err.code === err.PERMISSION_DENIED
+              ? "Allow location permission in browser settings to save the site pin."
+              : "Could not get a GPS fix right now. Try again near an open area.",
+        });
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  }
 
   return (
     <Card>
@@ -856,11 +1103,41 @@ function VisitExecutionCard({
             Problem: {ticket?.problem_description}
           </p>
           {ticket?.location ? (
-            <p className="flex items-center gap-1.5 text-text-secondary">
-              <MapPin className="h-3.5 w-3.5 text-text-muted" />
-              {ticket.location.location_name}, {ticket.location.address_line1},{" "}
-              {ticket.location.city}
-            </p>
+            <div className="space-y-1.5">
+              <p className="flex flex-wrap items-center gap-1.5 text-text-secondary">
+                <MapPin className="h-3.5 w-3.5 text-text-muted" />
+                <span>
+                  {ticket.location.location_name},{" "}
+                  {ticket.location.address_line1}, {ticket.location.city}
+                </span>
+                {locationIsPinned ? <Badge tone="sky">Pinned</Badge> : null}
+              </p>
+              {showSaveSitePin ? (
+                <div
+                  className={
+                    effectiveStatus === "arrived"
+                      ? "flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200"
+                      : "flex flex-wrap items-center gap-2"
+                  }
+                >
+                  {effectiveStatus === "arrived" ? (
+                    <span className="text-[11px] font-medium">
+                      This site has no GPS pin yet.
+                    </span>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={pinningLocation}
+                    onClick={handleSaveSitePin}
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    {pinningLocation ? "Saving pin..." : "Save site pin?"}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
           ) : null}
           {phone ? (
             <a
