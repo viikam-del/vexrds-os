@@ -529,6 +529,25 @@ export function MusterRollGrid({
     null
   );
   const [selfieError, setSelfieError] = React.useState<string | null>(null);
+  const selfieRequestSeqRef = React.useRef(0);
+  const selfieAbortRef = React.useRef<AbortController | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      selfieRequestSeqRef.current += 1;
+      selfieAbortRef.current?.abort();
+      selfieAbortRef.current = null;
+    };
+  }, []);
+
+  function invalidateSelfieRequest() {
+    selfieRequestSeqRef.current += 1;
+    selfieAbortRef.current?.abort();
+    selfieAbortRef.current = null;
+    setSelfieLoadingId(null);
+    setSelfiePreview(null);
+    setSelfieError(null);
+  }
 
   const monthValue = formatMonthParam(musterRoll.year, musterRoll.month);
   const dayNumbers = React.useMemo(() => {
@@ -564,24 +583,27 @@ export function MusterRollGrid({
   }, [musterRoll.rows, selectedCell]);
 
   function handleCloseDialog() {
-    setSelfiePreview(null);
-    setSelfieError(null);
+    invalidateSelfieRequest();
     onCloseCell();
   }
 
   async function handleViewSelfie(checkpointId: string) {
     if (!canViewPii) return;
+    invalidateSelfieRequest();
+    const reqSeq = selfieRequestSeqRef.current;
+    const controller = new AbortController();
+    selfieAbortRef.current = controller;
     setSelfieLoadingId(checkpointId);
-    setSelfieError(null);
     try {
       const res = await fetch(
         `/api/attendance/selfie-url?checkpointId=${encodeURIComponent(checkpointId)}`,
-        { cache: "no-store" }
+        { cache: "no-store", signal: controller.signal }
       );
       const body = (await res.json().catch(() => ({}))) as {
         url?: string;
         error?: string;
       };
+      if (selfieRequestSeqRef.current !== reqSeq) return;
       if (!res.ok || !body.url) {
         setSelfieError(body.error ?? "Unable to load selfie image.");
         return;
@@ -592,11 +614,22 @@ export function MusterRollGrid({
       }
       setSelfiePreview({ checkpointId, url: body.url });
     } catch (err) {
+      if (
+        selfieRequestSeqRef.current !== reqSeq ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
       setSelfieError(
         err instanceof Error ? err.message : "Failed to load selfie."
       );
     } finally {
-      setSelfieLoadingId(null);
+      if (selfieAbortRef.current === controller) {
+        selfieAbortRef.current = null;
+      }
+      if (selfieRequestSeqRef.current === reqSeq) {
+        setSelfieLoadingId(null);
+      }
     }
   }
 
@@ -825,8 +858,7 @@ export function MusterRollGrid({
                               title={titleParts}
                               aria-label={titleParts}
                               onClick={() => {
-                                setSelfiePreview(null);
-                                setSelfieError(null);
+                                invalidateSelfieRequest();
                                 onSelectCell(
                                   row.employee.id,
                                   entry.attendanceDate
@@ -1023,7 +1055,15 @@ export function MusterRollGrid({
 
               {selfieError ? <FormAlert message={selfieError} /> : null}
 
-              {canViewPii && selfiePreview ? (
+              {canViewPii &&
+              !isCellLoading &&
+              cellDetail &&
+              cellDetail.employee.id === selectedCell.employeeId &&
+              cellDetail.date === selectedCell.date &&
+              selfiePreview &&
+              cellDetail.checkpoints.some(
+                (cp) => cp.id === selfiePreview.checkpointId
+              ) ? (
                 <div className="space-y-2 rounded-lg border border-border-default bg-canvas p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium text-text-secondary">
@@ -1148,21 +1188,28 @@ export function MusterRollGrid({
 
             {/* Manual Override Form (canManage only) */}
             {canManage ? (
-              <ManualOverrideForm
-                key={`${selectedCell.employeeId}-${selectedCell.date}-${cellDetail?.day?.updated_at ?? "none"}`}
-                employeeId={selectedCell.employeeId}
-                attendanceDate={selectedCell.date}
-                existingDay={
-                  cellDetail &&
-                  cellDetail.employee.id === selectedCell.employeeId &&
-                  cellDetail.date === selectedCell.date
-                    ? cellDetail.day
-                    : null
-                }
-                synthesizedStatus={selectedEntry?.entry?.status ?? null}
-                onSaved={onOverrideSaved}
-                onCancel={handleCloseDialog}
-              />
+              isCellLoading ? (
+                <div className="flex items-center gap-2 rounded-lg border border-border-default bg-canvas/60 px-3.5 py-4 text-xs text-text-muted">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Loading attendance record before enabling manual override...
+                </div>
+              ) : (
+                <ManualOverrideForm
+                  key={`${selectedCell.employeeId}-${selectedCell.date}-${cellDetail && cellDetail.employee.id === selectedCell.employeeId && cellDetail.date === selectedCell.date ? (cellDetail.day?.updated_at ?? "none") : "none"}`}
+                  employeeId={selectedCell.employeeId}
+                  attendanceDate={selectedCell.date}
+                  existingDay={
+                    cellDetail &&
+                    cellDetail.employee.id === selectedCell.employeeId &&
+                    cellDetail.date === selectedCell.date
+                      ? cellDetail.day
+                      : null
+                  }
+                  synthesizedStatus={selectedEntry?.entry?.status ?? null}
+                  onSaved={onOverrideSaved}
+                  onCancel={handleCloseDialog}
+                />
+              )
             ) : null}
           </div>
         ) : null}
