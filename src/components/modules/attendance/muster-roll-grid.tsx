@@ -32,8 +32,12 @@ import type {
   GeofenceResult,
   LeavePayType,
   LeavePortion,
+  VerificationStatus,
 } from "@/core/db/types";
-import { applyManualOverrideAction } from "@/modules/attendance/actions";
+import {
+  applyManualOverrideAction,
+  verifyCheckpointSelfieAction,
+} from "@/modules/attendance/actions";
 import {
   computeMonthlyAttendanceTotals,
   type SynthesizedDayStatus,
@@ -83,6 +87,10 @@ export interface AdminCheckpointView {
   hasSelfie?: boolean;
   /** Only included when server-computed `canViewPii` is true. */
   distanceFromHomeM?: number | null;
+  /** Only included when server-computed `canViewPii` is true. */
+  verificationStatus?: VerificationStatus;
+  /** Only included when server-computed `canViewPii` is true. */
+  verificationScore?: number | null;
 }
 
 export interface AdminCellDetailView {
@@ -526,7 +534,11 @@ export function MusterRollGrid({
   onCloseCell,
   onOverrideSaved,
 }: MusterRollGridProps) {
+  const { toast } = useToast();
   const [search, setSearch] = React.useState("");
+  const [verifyingCheckpointId, setVerifyingCheckpointId] = React.useState<
+    string | null
+  >(null);
   const [viewMode, setViewMode] = React.useState<"muster" | "payroll">("muster");
   const [latesPerDeductionDay, setLatesPerDeductionDay] = React.useState(
     DEFAULT_PAYROLL_RULES.latesPerDeductionDay
@@ -697,6 +709,44 @@ export function MusterRollGrid({
   function handleCloseDialog() {
     invalidateSelfieRequest();
     onCloseCell();
+  }
+
+  async function handleVerifySelfie(checkpointId: string) {
+    if (!canViewPii || !canManage) return;
+    setVerifyingCheckpointId(checkpointId);
+    try {
+      const res = await verifyCheckpointSelfieAction({ checkpointId });
+      if (!res.ok) {
+        toast({
+          tone: "error",
+          title: "AI verification failed",
+          description: res.error,
+        });
+        return;
+      }
+      const pct =
+        res.data.score != null ? ` (${Math.round(res.data.score * 100)}%)` : "";
+      toast({
+        tone:
+          res.data.status === "verified"
+            ? "success"
+            : res.data.status === "mismatch"
+              ? "error"
+              : "info",
+        title: `Selfie status: ${res.data.status}${pct}`,
+        description: res.data.reason,
+      });
+      onOverrideSaved();
+    } catch (err) {
+      toast({
+        tone: "error",
+        title: "AI verification failed",
+        description:
+          err instanceof Error ? err.message : "Could not run AI verification.",
+      });
+    } finally {
+      setVerifyingCheckpointId(null);
+    }
   }
 
   async function handleViewSelfie(checkpointId: string) {
@@ -1436,26 +1486,61 @@ export function MusterRollGrid({
                                 {CHECKPOINT_TYPE_LABELS[cp.checkpoint_type]}
                               </Badge>
                               <Badge tone={geoMeta.tone}>{geoMeta.label}</Badge>
+                              {canViewPii && cp.verificationStatus === "verified" ? (
+                                <Badge tone="emerald">
+                                  AI Verified
+                                  {cp.verificationScore != null
+                                    ? ` · ${Math.round(cp.verificationScore * 100)}%`
+                                    : ""}
+                                </Badge>
+                              ) : canViewPii && cp.verificationStatus === "mismatch" ? (
+                                <Badge tone="rose">
+                                  Selfie Mismatch
+                                  {cp.verificationScore != null
+                                    ? ` · ${Math.round(cp.verificationScore * 100)}%`
+                                    : ""}
+                                </Badge>
+                              ) : canViewPii && cp.verificationStatus === "failed" ? (
+                                <Badge tone="amber">AI Check Failed</Badge>
+                              ) : null}
                               <span className="font-mono text-[11px] text-text-muted">
                                 {formatTime(cp.captured_at, companyTimezone)}
                               </span>
                             </div>
 
                             {canViewPii && cp.hasSelfie ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                disabled={selfieLoadingId === cp.id}
-                                onClick={() => void handleViewSelfie(cp.id)}
-                              >
-                                {selfieLoadingId === cp.id ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Camera className="h-3.5 w-3.5" />
-                                )}
-                                View Selfie
-                              </Button>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {canManage ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={verifyingCheckpointId === cp.id}
+                                    onClick={() => void handleVerifySelfie(cp.id)}
+                                  >
+                                    {verifyingCheckpointId === cp.id ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <ShieldCheck className="h-3.5 w-3.5" />
+                                    )}
+                                    AI Verify
+                                  </Button>
+                                ) : null}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={selfieLoadingId === cp.id}
+                                  onClick={() => void handleViewSelfie(cp.id)}
+                                >
+                                  {selfieLoadingId === cp.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Camera className="h-3.5 w-3.5" />
+                                  )}
+                                  View Selfie
+                                </Button>
+                              </div>
                             ) : null}
                           </div>
 

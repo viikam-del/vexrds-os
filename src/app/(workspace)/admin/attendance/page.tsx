@@ -64,6 +64,8 @@ function toAdminCheckpointView(
   if (canViewPii) {
     base.hasSelfie = Boolean(cp.selfie_storage_path);
     base.distanceFromHomeM = cp.distance_from_home_m;
+    base.verificationStatus = cp.verification_status;
+    base.verificationScore = cp.verification_score;
   }
   return base;
 }

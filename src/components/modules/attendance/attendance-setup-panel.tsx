@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   CalendarPlus,
+  Camera,
   Loader2,
   MapPin,
   Pencil,
@@ -10,6 +11,7 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Upload,
 } from "lucide-react";
 import type {
   AttendanceMode,
@@ -24,6 +26,7 @@ import {
   adjustLeaveBalanceAction,
   deleteCompanyHolidayAction,
   updateAttendancePolicyAction,
+  uploadEmployeeReferenceSelfieAction,
   upsertCompanyHolidayAction,
   upsertEmployeeAttendanceProfileAction,
 } from "@/modules/attendance/actions";
@@ -746,8 +749,74 @@ function EmployeeGeofenceEditForm({
   const [attendanceMode, setAttendanceMode] = React.useState<
     AttendanceMode | ""
   >(profile?.attendance_mode ?? "");
+  const [hasReferenceSelfie, setHasReferenceSelfie] = React.useState(
+    Boolean(profile?.reference_selfie_path)
+  );
+  const [refPreviewUrl, setRefPreviewUrl] = React.useState<string | null>(null);
+  const [loadingRefPreview, setLoadingRefPreview] = React.useState(false);
+  const [uploadingRefPhoto, setUploadingRefPhoto] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  async function handleViewReferencePhoto() {
+    setLoadingRefPreview(true);
+    try {
+      const res = await fetch(
+        `/api/attendance/reference-selfie-url?employeeId=${encodeURIComponent(item.employee.id)}`,
+        { cache: "no-store" }
+      );
+      const body = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        error?: string;
+      };
+      if (!res.ok || !body.url) {
+        toast({
+          tone: "error",
+          title: "Could not load reference photo",
+          description: body.error ?? "Photo not found.",
+        });
+        return;
+      }
+      setRefPreviewUrl(body.url);
+    } finally {
+      setLoadingRefPreview(false);
+    }
+  }
+
+  async function handleReferencePhotoSelected(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploadingRefPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await uploadEmployeeReferenceSelfieAction(
+        item.employee.id,
+        fd
+      );
+      if (!res.ok) {
+        toast({
+          tone: "error",
+          title: "Upload failed",
+          description: res.error,
+        });
+        return;
+      }
+      setHasReferenceSelfie(true);
+      setRefPreviewUrl(null);
+      toast({
+        tone: "success",
+        title: "Reference photo updated",
+        description: "New check-in selfies will compare against this photo.",
+      });
+    } finally {
+      setUploadingRefPhoto(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -877,6 +946,69 @@ function EmployeeGeofenceEditForm({
           or clear both before saving.
         </p>
       ) : null}
+
+      <div className="space-y-2 rounded-lg border border-border-default bg-canvas p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold text-text-primary">
+              Reference Photo (AI Selfie Verification)
+            </p>
+            <p className="text-[11px] text-text-muted">
+              Upload a clear JPEG or WebP headshot to verify live punch selfies.
+            </p>
+          </div>
+          <Badge tone={hasReferenceSelfie ? "emerald" : "slate"}>
+            {hasReferenceSelfie ? "Configured" : "Not Set"}
+          </Badge>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border-default bg-surface px-2.5 text-xs font-medium text-text-primary hover:bg-subtle">
+            {uploadingRefPhoto ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Upload className="h-3.5 w-3.5" />
+            )}
+            {uploadingRefPhoto
+              ? "Uploading..."
+              : hasReferenceSelfie
+                ? "Replace Photo"
+                : "Upload Photo"}
+            <input
+              type="file"
+              accept="image/jpeg,image/webp"
+              className="hidden"
+              disabled={uploadingRefPhoto}
+              onChange={(e) => void handleReferencePhotoSelected(e)}
+            />
+          </label>
+          {hasReferenceSelfie ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={loadingRefPreview}
+              onClick={() => void handleViewReferencePhoto()}
+            >
+              {loadingRefPreview ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Camera className="h-3.5 w-3.5" />
+              )}
+              View Reference
+            </Button>
+          ) : null}
+        </div>
+        {refPreviewUrl ? (
+          <div className="pt-1">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={refPreviewUrl}
+              alt={`Reference selfie for ${item.employee.full_name}`}
+              className="max-h-40 rounded border border-border-default object-contain bg-surface"
+            />
+          </div>
+        ) : null}
+      </div>
 
       <FormFooter
         onCancel={onCancel}
@@ -1171,6 +1303,7 @@ export function AttendanceSetupPanel({
                     <th className="py-2 pr-3">Employee</th>
                     <th className="py-2 pr-3">Joining Date</th>
                     <th className="py-2 pr-3">Home Pin</th>
+                    <th className="py-2 pr-3">Reference Photo</th>
                     <th className="py-2 pr-3">Radius Override</th>
                     <th className="py-2 pr-3">Mode Override</th>
                     <th className="py-2 text-right">Action</th>
@@ -1199,6 +1332,13 @@ export function AttendanceSetupPanel({
                             <Badge tone="emerald">Pinned</Badge>
                           ) : (
                             <Badge tone="amber">Missing</Badge>
+                          )}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {p?.reference_selfie_path ? (
+                            <Badge tone="emerald">Set</Badge>
+                          ) : (
+                            <Badge tone="slate">Missing</Badge>
                           )}
                         </td>
                         <td className="py-2.5 pr-3 font-mono text-text-secondary">

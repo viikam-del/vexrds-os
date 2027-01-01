@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { z } from "zod";
+import { z } from "zod";
 import { requireActionAuthContext } from "@/core/auth/context";
 import {
   toActionError,
@@ -25,6 +25,7 @@ import {
   runAttendanceAlertsNow,
   type RunAttendanceAlertsResult,
 } from "./alerts-runner";
+import { verifyCheckpointSelfieOnDemand } from "./selfie-verification";
 import {
   adjustLeaveBalance,
   applyManualOverride,
@@ -37,6 +38,7 @@ import {
   submitLeaveRequest,
   submitRegularizationRequest,
   uploadAttendanceSelfie,
+  uploadEmployeeReferenceSelfie,
   upsertAttendancePolicy,
   upsertCompanyHoliday,
   upsertEmployeeAttendanceProfile,
@@ -312,6 +314,53 @@ export async function decideCompOffProposalAction(
     const ctx = await requireActionAuthContext();
     const parsed = parseInput(decideCompOffSchema, raw);
     const result = await decideCompOffProposal(ctx, parsed);
+    revalidateAttendancePaths();
+    return { ok: true, data: result };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function uploadEmployeeReferenceSelfieAction(
+  employeeId: string,
+  formData: FormData
+): Promise<ActionResult<{ storagePath: string }>> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const validId = parseInput(z.string().uuid(), employeeId);
+    const candidate = formData.get("file");
+    if (!(candidate instanceof Blob) || candidate.size === 0) {
+      throw new ValidationError("Select a JPEG or WebP reference image file.");
+    }
+    const result = await uploadEmployeeReferenceSelfie(ctx, {
+      employeeId: validId,
+      blob: candidate,
+      mimeType: candidate.type,
+    });
+    revalidateAttendancePaths();
+    return { ok: true, data: result };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function verifyCheckpointSelfieAction(
+  raw: unknown
+): Promise<
+  ActionResult<{
+    checkpointId: string;
+    status: string;
+    score: number | null;
+    reason: string;
+  }>
+> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const { checkpointId } = parseInput(
+      z.object({ checkpointId: z.string().uuid() }),
+      raw
+    );
+    const result = await verifyCheckpointSelfieOnDemand(ctx, checkpointId);
     revalidateAttendancePaths();
     return { ok: true, data: result };
   } catch (err) {

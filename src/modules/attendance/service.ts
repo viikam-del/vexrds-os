@@ -4,7 +4,8 @@ import type { AuthContext } from "@/core/auth/context";
 import { requirePermission } from "@/core/auth/context";
 import { hasPermission } from "@/core/auth/permissions";
 import { writeAuditLog } from "@/core/audit/audit-service";
-import { createServerSupabaseClient } from "@/core/db/server";
+import { createAdminSupabaseClient, createServerSupabaseClient } from "@/core/db/server";
+import { runGeminiSelfieVerification } from "./selfie-verification";
 import type {
   ApprovalRequestRow,
   AttendanceDayRow,
@@ -954,6 +955,148 @@ export async function getSignedSelfieUrl(
   return signed.signedUrl;
 }
 
+export async function uploadEmployeeReferenceSelfie(
+  ctx: AuthContext,
+  params: {
+    employeeId: string;
+    blob: Blob;
+    mimeType?: string;
+  }
+): Promise<{ storagePath: string }> {
+  requirePermission(ctx, "attendance", "manage");
+  if (!UUID_RE.test(params.employeeId)) {
+    throw new ValidationError("Invalid employee id.");
+  }
+
+  const rawMime = (params.mimeType || params.blob.type || "")
+    .trim()
+    .toLowerCase();
+  const ext = ALLOWED_SELFIE_MIME_EXT[rawMime];
+  if (!ext) {
+    throw new ValidationError(
+      "Reference photo must be a JPEG (image/jpeg) or WebP (image/webp) image."
+    );
+  }
+  if (params.blob.size <= 0 || params.blob.size > MAX_SELFIE_BYTES) {
+    throw new ValidationError("Reference photo must be between 1 byte and 5 MB.");
+  }
+
+  const supabase = await createServerSupabaseClient();
+  await assertEmployeeInCompany(supabase, ctx.company.id, params.employeeId);
+
+  const { data: existingProfile } = await supabase
+    .from("employee_attendance_profiles")
+    .select("reference_selfie_path")
+    .eq("company_id", ctx.company.id)
+    .eq("employee_id", params.employeeId)
+    .maybeSingle<{ reference_selfie_path: string | null }>();
+
+  const storagePath = `${ctx.company.id}/${params.employeeId}/reference/ref-${randomUUID()}.${ext}`;
+  const bytes = Buffer.from(await params.blob.arrayBuffer());
+
+  // Storage RLS restricts authenticated INSERTs to folder[2] = self;
+  // attendance.manage uses server-verified admin client to set another employee's reference photo.
+  const admin = createAdminSupabaseClient();
+  const { error: uploadErr } = await admin.storage
+    .from(ATTENDANCE_SELFIE_BUCKET)
+    .upload(storagePath, bytes, {
+      contentType: rawMime,
+      upsert: false,
+    });
+
+  if (uploadErr) {
+    throw new Error(`Failed to upload reference photo: ${uploadErr.message}`);
+  }
+
+  const { error: upsertErr } = await supabase
+    .from("employee_attendance_profiles")
+    .upsert(
+      {
+        employee_id: params.employeeId,
+        company_id: ctx.company.id,
+        reference_selfie_path: storagePath,
+        updated_by: ctx.employee.id,
+      },
+      { onConflict: "employee_id" }
+    );
+
+  if (upsertErr) {
+    await admin.storage.from(ATTENDANCE_SELFIE_BUCKET).remove([storagePath]);
+    throw new Error(
+      `Failed to link reference photo to profile: ${upsertErr.message}`
+    );
+  }
+
+  const oldPath = existingProfile?.reference_selfie_path;
+  if (
+    oldPath &&
+    oldPath !== storagePath &&
+    oldPath.startsWith(`${ctx.company.id}/${params.employeeId}/reference/`)
+  ) {
+    await admin.storage
+      .from(ATTENDANCE_SELFIE_BUCKET)
+      .remove([oldPath])
+      .catch(() => {});
+  }
+
+  await writeAuditLog(ctx, {
+    action: "employee_reference_selfie.updated",
+    entityType: "employee_attendance_profile",
+    entityId: params.employeeId,
+    newValues: { has_reference_selfie: true },
+  });
+
+  return { storagePath };
+}
+
+export async function getEmployeeReferenceSelfieUrl(
+  ctx: AuthContext,
+  employeeId: string
+): Promise<string | null> {
+  if (!UUID_RE.test(employeeId)) {
+    throw new ValidationError("Invalid employee id.");
+  }
+
+  const isSelf = employeeId === ctx.employee.id;
+  const canViewPii =
+    hasPermission(ctx.permissions, "attendance", "view_pii") ||
+    hasPermission(ctx.permissions, "attendance", "manage");
+  if (!isSelf && !canViewPii) {
+    throw new PermissionError("attendance", "view_pii");
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data: profile, error } = await supabase
+    .from("employee_attendance_profiles")
+    .select("reference_selfie_path")
+    .eq("company_id", ctx.company.id)
+    .eq("employee_id", employeeId)
+    .maybeSingle<{ reference_selfie_path: string | null }>();
+
+  if (error) {
+    throw new Error(`Failed to fetch attendance profile: ${error.message}`);
+  }
+
+  const refPath = profile?.reference_selfie_path ?? null;
+  if (!refPath) return null;
+
+  if (!refPath.startsWith(`${ctx.company.id}/`) || refPath.includes("..")) {
+    throw new ValidationError("Invalid reference selfie path.");
+  }
+
+  const { data: signed, error: signErr } = await supabase.storage
+    .from(ATTENDANCE_SELFIE_BUCKET)
+    .createSignedUrl(refPath, 300);
+
+  if (signErr || !signed?.signedUrl) {
+    throw new Error(
+      `Failed to sign reference selfie URL: ${signErr?.message ?? "Unknown error"}`
+    );
+  }
+
+  return signed.signedUrl;
+}
+
 export async function getMyAttendanceOverview(
   ctx: AuthContext,
   options?: { year?: number; month?: number }
@@ -1610,8 +1753,32 @@ export async function recordPunchCheckpoint(
     }
   }
 
+  let verificationStatus = insertedCp.verification_status;
+  let verificationScore = insertedCp.verification_score;
+
+  if (
+    selfieStoragePath &&
+    profile?.reference_selfie_path &&
+    process.env.GEMINI_API_KEY
+  ) {
+    const verifyRes = await runGeminiSelfieVerification({
+      companyId: ctx.company.id,
+      employeeId: ctx.employee.id,
+      employeeName: ctx.employee.full_name,
+      checkpointId: insertedCp.id,
+      selfieStoragePath,
+      referenceSelfiePath: profile.reference_selfie_path,
+    });
+    verificationStatus = verifyRes.status;
+    verificationScore = verifyRes.score;
+  }
+
   const [enriched] = await attachAuthorizedCheckpointPii(supabase, ctx, [
-    insertedCp,
+    {
+      ...insertedCp,
+      verification_status: verificationStatus,
+      verification_score: verificationScore,
+    },
   ]);
   return {
     checkpoint: enriched,

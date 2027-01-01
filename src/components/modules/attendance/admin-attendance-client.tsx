@@ -730,6 +730,23 @@ export function AdminAttendanceClient({
                                   <span className="font-mono text-[11px] text-text-muted">
                                     {formatTime(cp.captured_at, companyTimezone)}
                                   </span>
+                                  {canViewPii && cp.verificationStatus === "verified" ? (
+                                    <Badge tone="emerald">
+                                      AI Verified
+                                      {cp.verificationScore != null
+                                        ? ` · ${Math.round(cp.verificationScore * 100)}%`
+                                        : ""}
+                                    </Badge>
+                                  ) : canViewPii && cp.verificationStatus === "mismatch" ? (
+                                    <Badge tone="rose">
+                                      Selfie Mismatch
+                                      {cp.verificationScore != null
+                                        ? ` · ${Math.round(cp.verificationScore * 100)}%`
+                                        : ""}
+                                    </Badge>
+                                  ) : canViewPii && cp.verificationStatus === "failed" ? (
+                                    <Badge tone="amber">AI Check Failed</Badge>
+                                  ) : null}
                                 </div>
                                 <div className="text-[11px] text-text-muted">
                                   {cp.label ? `${cp.label} · ` : ""}
