@@ -21,6 +21,10 @@ import {
   upsertEmployeeProfileSchema,
 } from "./schemas";
 import {
+  runAttendanceAlertsNow,
+  type RunAttendanceAlertsResult,
+} from "./alerts-runner";
+import {
   adjustLeaveBalance,
   applyManualOverride,
   decideLeaveRequest,
@@ -275,6 +279,19 @@ export async function pinCustomerLocationCoordsAction(
         lng: pinned.lng ?? null,
       },
     };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function runAttendanceAlertsAction(): Promise<
+  ActionResult<RunAttendanceAlertsResult>
+> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const res = await runAttendanceAlertsNow(ctx);
+    revalidateAttendancePaths();
+    return { ok: true, data: res };
   } catch (err) {
     return toActionError(err);
   }

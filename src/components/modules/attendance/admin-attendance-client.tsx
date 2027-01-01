@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  BellRing,
   CalendarClock,
   CheckCircle2,
   Clock,
@@ -22,7 +23,10 @@ import type {
 } from "@/core/db/types";
 import { decideApprovalRequestAction } from "@/modules/approvals/actions";
 import type { ApprovalRequestView } from "@/modules/approvals/service";
-import { decideLeaveRequestAction } from "@/modules/attendance/actions";
+import {
+  decideLeaveRequestAction,
+  runAttendanceAlertsAction,
+} from "@/modules/attendance/actions";
 import type { DailyRouteSummary } from "@/modules/attendance/route-summary";
 import type { LeaveRequestView } from "@/modules/attendance/service";
 import {
@@ -235,6 +239,46 @@ export function AdminAttendanceClient({
   );
   const [decidingRegId, setDecidingRegId] = React.useState<string | null>(null);
   const [approvalError, setApprovalError] = React.useState<string | null>(null);
+  const [runningAlerts, setRunningAlerts] = React.useState(false);
+
+  async function handleRunAttendanceAlerts() {
+    setRunningAlerts(true);
+    try {
+      const res = await runAttendanceAlertsAction();
+      if (!res.ok) {
+        toast({
+          tone: "error",
+          title: "Could not run attendance alerts",
+          description: res.error,
+        });
+        return;
+      }
+      const count = res.data.notificationsCreated;
+      toast({
+        tone: count > 0 ? "success" : "info",
+        title:
+          count > 0
+            ? `Sent ${count} attendance reminder${count === 1 ? "" : "s"}`
+            : "All caught up",
+        description:
+          count > 0
+            ? "Missed check-out, flagged punch, and pending leave reminders delivered."
+            : res.data.evaluatedCandidates > 0
+              ? "Active reminders were already sent within the last 24 hours."
+              : "No overdue check-outs, flags, or SLA-overdue leaves right now.",
+      });
+      router.refresh();
+    } catch (err) {
+      toast({
+        tone: "error",
+        title: "Failed to run attendance alerts",
+        description:
+          err instanceof Error ? err.message : "Unexpected error running alerts.",
+      });
+    } finally {
+      setRunningAlerts(false);
+    }
+  }
 
   const pendingLeaveCount = React.useMemo(
     () => leaveRequests.filter((r) => r.status === "pending").length,
@@ -439,6 +483,22 @@ export function AdminAttendanceClient({
               : "Company-Wide Scope"}
           </Badge>
           {canViewPii ? <Badge tone="indigo">PII / Selfie Access</Badge> : null}
+          {canManage || canApprove ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={handleRunAttendanceAlerts}
+              disabled={runningAlerts}
+            >
+              {runningAlerts ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <BellRing className="h-3.5 w-3.5" />
+              )}
+              Send Alert Reminders
+            </Button>
+          ) : null}
         </div>
       </div>
 

@@ -8,6 +8,10 @@ import type { AutomationRuleRow } from "@/core/db/types";
 import { PermissionError } from "@/core/errors/app-error";
 import { createNotification } from "@/core/notifications/notification-service";
 import {
+  runAttendanceAlertsNow,
+  runAttendanceAlertsWithClient,
+} from "@/modules/attendance/alerts-runner";
+import {
   computePredictiveMaintenance,
   type MachinePredictiveAssessment,
 } from "./predictive";
@@ -162,8 +166,12 @@ export async function runAutomationRulesNow(
     .eq("is_active", true);
 
   const rules = (rulesData ?? []) as AutomationRuleRow[];
+  const attendanceAlertRes = await runAttendanceAlertsNow(ctx);
   if (rules.length === 0) {
-    return { rulesEvaluated: 0, notificationsCreated: 0 };
+    return {
+      rulesEvaluated: 0,
+      notificationsCreated: attendanceAlertRes.notificationsCreated,
+    };
   }
 
   const overview = await getPredictiveAndAutomationOverview(ctx);
@@ -293,7 +301,11 @@ export async function runAutomationRulesNow(
     summary: `Executed ${rules.length} workflow automation rule(s); sent ${notificationsCreated} new alert(s)`,
   });
 
-  return { rulesEvaluated: rules.length, notificationsCreated };
+  return {
+    rulesEvaluated: rules.length,
+    notificationsCreated:
+      notificationsCreated + attendanceAlertRes.notificationsCreated,
+  };
 }
 
 export async function runAutomationRulesForAllCompanies(): Promise<{
@@ -328,6 +340,9 @@ export async function runAutomationRulesForAllCompanies(): Promise<{
   let notificationsCreated = 0;
 
   for (const company of companies ?? []) {
+    const attendanceRes = await runAttendanceAlertsWithClient(admin, company.id, now);
+    notificationsCreated += attendanceRes.notificationsCreated;
+
     const [{ data: approverRoleRows }, { data: fallbackRows }, { data: dueAmcs }] =
       await Promise.all([
         admin
