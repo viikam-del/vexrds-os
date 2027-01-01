@@ -7,6 +7,7 @@ import { createAdminSupabaseClient, createServerSupabaseClient } from "@/core/db
 import type { AutomationRuleRow } from "@/core/db/types";
 import { PermissionError } from "@/core/errors/app-error";
 import { createNotification } from "@/core/notifications/notification-service";
+import { dispatchWebPushForNotifications } from "@/core/notifications/push-service";
 import {
   runAttendanceAlertsNow,
   runAttendanceAlertsWithClient,
@@ -403,6 +404,17 @@ export async function runAutomationRulesForAllCompanies(): Promise<{
             action_url: "/intelligence/amc",
           }))
         );
+        await dispatchWebPushForNotifications(
+          recipientIds.map((recipientId) => ({
+            companyId: company.id,
+            recipientEmployeeId: recipientId,
+            type: "amc_pm_due",
+            title: `PM Visit Due: ${amc.contract_number}`,
+            body: `Preventive maintenance visit is due on or before ${amc.next_pm_due_date}.`,
+            entityId: amc.id,
+            actionUrl: "/intelligence/amc",
+          }))
+        ).catch(() => {});
         notificationsCreated += recipientIds.length;
       }
     }

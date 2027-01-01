@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bell, Check, CheckCheck, X } from "lucide-react";
+import { Bell, BellRing, Check, CheckCheck, Loader2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createBrowserSupabaseClient } from "@/core/db/client";
 import type { NotificationRow } from "@/core/db/types";
@@ -9,12 +9,34 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime } from "@/lib/utils";
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 interface NotificationsDrawerProps {
   open: boolean;
   onClose: () => void;
   employeeId: string;
   initialItems: NotificationRow[];
   onUnreadCountChange: (count: number) => void;
+}
+
+interface PushUiState {
+  supported: boolean;
+  configured: boolean;
+  publicKey: string | null;
+  subscribed: boolean;
+  permission: NotificationPermission | "unsupported";
+  deviceCount: number;
+  loaded: boolean;
 }
 
 export function NotificationsDrawer({
@@ -28,6 +50,16 @@ export function NotificationsDrawer({
   const { toast } = useToast();
   const [items, setItems] = React.useState<NotificationRow[]>(initialItems);
   const [filter, setFilter] = React.useState<"all" | "unread">("all");
+  const [pushBusy, setPushBusy] = React.useState(false);
+  const [pushState, setPushState] = React.useState<PushUiState>({
+    supported: false,
+    configured: false,
+    publicKey: null,
+    subscribed: false,
+    permission: "unsupported",
+    deviceCount: 0,
+    loaded: false,
+  });
 
   const refreshInbox = React.useCallback(async () => {
     try {
@@ -58,6 +90,209 @@ export function NotificationsDrawer({
       active = false;
     };
   }, [open, onUnreadCountChange]);
+
+  const refreshPushState = React.useCallback(async () => {
+    if (typeof window === "undefined") return;
+    const supported =
+      "Notification" in window &&
+      "serviceWorker" in navigator &&
+      "PushManager" in window;
+
+    try {
+      const reg = supported ? await navigator.serviceWorker.ready : null;
+      const existingSub = reg
+        ? await reg.pushManager.getSubscription()
+        : null;
+      const query = existingSub?.endpoint
+        ? `?endpoint=${encodeURIComponent(existingSub.endpoint)}`
+        : "";
+      const res = await fetch(`/api/notifications/push${query}`);
+      const data = res.ok ? await res.json() : null;
+      setPushState({
+        supported,
+        configured: Boolean(data?.configured),
+        publicKey: typeof data?.publicKey === "string" ? data.publicKey : null,
+        subscribed: Boolean(existingSub && data?.endpointRegistered),
+        permission: supported ? Notification.permission : "unsupported",
+        deviceCount: Number(data?.deviceCount ?? 0),
+        loaded: true,
+      });
+    } catch {
+      setPushState({
+        supported,
+        configured: false,
+        publicKey: null,
+        subscribed: false,
+        permission: supported ? Notification.permission : "unsupported",
+        deviceCount: 0,
+        loaded: true,
+      });
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const supported =
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      "serviceWorker" in navigator &&
+      "PushManager" in window;
+
+    (supported
+      ? navigator.serviceWorker.ready.then((reg) =>
+          reg.pushManager.getSubscription()
+        )
+      : Promise.resolve(null)
+    )
+      .then(async (existingSub) => {
+        const query = existingSub?.endpoint
+          ? `?endpoint=${encodeURIComponent(existingSub.endpoint)}`
+          : "";
+        const res = await fetch(`/api/notifications/push${query}`);
+        const data = res.ok ? await res.json() : null;
+        if (cancelled) return;
+        setPushState({
+          supported,
+          configured: Boolean(data?.configured),
+          publicKey:
+            typeof data?.publicKey === "string" ? data.publicKey : null,
+          subscribed: Boolean(existingSub && data?.endpointRegistered),
+          permission: supported ? Notification.permission : "unsupported",
+          deviceCount: Number(data?.deviceCount ?? 0),
+          loaded: true,
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPushState((prev) => ({ ...prev, supported, loaded: true }));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  async function enableDevicePush() {
+    if (!pushState.publicKey) return;
+    setPushBusy(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        await refreshPushState();
+        toast({
+          tone: "info",
+          title: "Notifications not enabled",
+          description:
+            permission === "denied"
+              ? "Allow notifications for this site in your browser settings."
+              : "Permission request was dismissed.",
+        });
+        return;
+      }
+
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pushState.publicKey),
+        });
+      }
+
+      const json = subscription.toJSON();
+      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+        throw new Error("Browser returned an incomplete push subscription.");
+      }
+
+      const res = await fetch("/api/notifications/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          endpoint: json.endpoint,
+          keys: {
+            p256dh: json.keys.p256dh,
+            auth: json.keys.auth,
+          },
+          userAgent: navigator.userAgent,
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error ?? "Failed to save push subscription.");
+      }
+
+      await refreshPushState();
+      toast({
+        tone: "success",
+        title: "Device push alerts enabled",
+        description: "You will now receive urgent updates even when closed.",
+      });
+    } catch (err) {
+      toast({
+        tone: "error",
+        title: "Could not enable push alerts",
+        description:
+          err instanceof Error ? err.message : "Push registration failed.",
+      });
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function disableDevicePush() {
+    setPushBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      if (existing) {
+        await fetch("/api/notifications/push", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: existing.endpoint }),
+        });
+        await existing.unsubscribe();
+      }
+      await refreshPushState();
+      toast({
+        tone: "info",
+        title: "Device push alerts paused",
+      });
+    } catch {
+      toast({
+        tone: "error",
+        title: "Could not disable push alerts",
+      });
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function sendTestPush() {
+    setPushBusy(true);
+    try {
+      const res = await fetch("/api/notifications/push", { method: "PATCH" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error ?? "No active push endpoint delivered.");
+      }
+      toast({
+        tone: "success",
+        title: "Test notification sent",
+        description: `Delivered to ${data.sent} device${data.sent === 1 ? "" : "s"}.`,
+      });
+    } catch (err) {
+      toast({
+        tone: "error",
+        title: "Test push failed",
+        description:
+          err instanceof Error ? err.message : "Could not send test alert.",
+      });
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   React.useEffect(() => {
     try {
@@ -182,6 +417,68 @@ export function NotificationsDrawer({
             Unread ({items.filter((i) => !i.is_read).length})
           </button>
         </div>
+
+        {pushState.loaded && pushState.configured ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-default bg-canvas px-5 py-2.5 text-xs">
+            {!pushState.supported ? (
+              <p className="text-text-muted">
+                Install app to Home Screen on iOS or open in Chrome/Edge to enable background push alerts.
+              </p>
+            ) : pushState.permission === "denied" ? (
+              <p className="text-amber-700 dark:text-amber-400">
+                Push alerts blocked in browser site settings.
+              </p>
+            ) : pushState.subscribed ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                  <BellRing className="h-3.5 w-3.5" />
+                  Device Push Active
+                  {pushState.deviceCount > 1
+                    ? ` (${pushState.deviceCount} devices)`
+                    : ""}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={pushBusy}
+                    onClick={sendTestPush}
+                  >
+                    {pushBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                    Test
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pushBusy}
+                    onClick={disableDevicePush}
+                  >
+                    Turn Off
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="text-text-secondary">
+                  Get alerts on this phone/browser even when closed.
+                </span>
+                <Button
+                  size="sm"
+                  variant="accent"
+                  disabled={pushBusy}
+                  onClick={enableDevicePush}
+                >
+                  {pushBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <BellRing className="h-3.5 w-3.5" />
+                  )}
+                  Enable Push
+                </Button>
+              </>
+            )}
+          </div>
+        ) : null}
 
         <div className="flex-1 divide-y divide-border-default overflow-y-auto">
           {visibleItems.length === 0 ? (

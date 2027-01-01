@@ -303,16 +303,27 @@ export function getMobileBottomNavItems(
   const hasCustomers = hasPermission(permSet, "customers", "view");
   const hasCatalog = hasPermission(permSet, "catalog", "view");
   const hasTasks = hasPermission(permSet, "tasks", "view");
+  const hasAttendance =
+    hasPermission(permSet, "attendance", "view_own") ||
+    hasPermission(permSet, "attendance", "punch");
 
   const candidates: NavItem[] = [{ id: "home", label: "Home", href: "/", icon: Home }];
 
-  // Slot 2: Sales hub when CRM is accessible; otherwise Calendar/Tasks for field & ops roles
+  // Slot 2: Sales hub when CRM is accessible; Field Day for pure field engineers with attendance;
+  // otherwise Calendar/Tasks.
   if (hasCrm) {
     candidates.push({
       id: "crm-overview",
       label: "Sales",
       href: "/crm",
       icon: TrendingUp,
+    });
+  } else if (hasService && !canAssignService && hasAttendance) {
+    candidates.push({
+      id: "service-my-day",
+      label: "Field",
+      href: "/service/my-day",
+      icon: Wrench,
     });
   } else if (hasCalendar) {
     candidates.push({
@@ -331,7 +342,8 @@ export function getMobileBottomNavItems(
   }
 
   // Slot 3: Single distinct Service tab (Tickets for admins/dispatchers/hybrid; Field for field-only engineers)
-  if (hasService) {
+  // or Attendance/Pipeline/Customers.
+  if (hasService && (hasCrm || canAssignService || !hasAttendance)) {
     if (!hasCrm && !canAssignService) {
       candidates.push({
         id: "service-my-day",
@@ -345,6 +357,22 @@ export function getMobileBottomNavItems(
         label: "Tickets",
         href: "/service/tickets",
         icon: ClipboardList,
+      });
+    }
+  } else if (hasService && !hasCrm && !canAssignService && hasAttendance) {
+    if (hasCalendar) {
+      candidates.push({
+        id: "calendar",
+        label: "Calendar",
+        href: "/calendar",
+        icon: Calendar,
+      });
+    } else if (hasCatalog) {
+      candidates.push({
+        id: "knowledge-base",
+        label: "KB",
+        href: "/knowledge",
+        icon: BookOpen,
       });
     }
   } else if (hasCrm) {
@@ -363,8 +391,15 @@ export function getMobileBottomNavItems(
     });
   }
 
-  // Slot 4: KB / Customers / Calendar / Tasks fallback
-  if (!hasService && hasCustomers) {
+  // Slot 4: One-tap Attendance when enabled; otherwise KB / Customers / Calendar / Tasks fallback
+  if (hasAttendance) {
+    candidates.push({
+      id: "attendance",
+      label: "Attendance",
+      href: "/attendance",
+      icon: Fingerprint,
+    });
+  } else if (!hasService && hasCustomers) {
     candidates.push({
       id: "customers",
       label: "Customers",

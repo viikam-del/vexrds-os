@@ -1,6 +1,8 @@
 import { Shield } from "lucide-react";
 import { can, requirePageAuthContext } from "@/core/auth/context";
+import { createServerSupabaseClient } from "@/core/db/server";
 import { listEmployees, listSystemConfigs } from "@/modules/admin/service";
+import { getMyAttendanceOverview } from "@/modules/attendance/service";
 import {
   listCalendarEvents,
   listPendingEventInvites,
@@ -38,6 +40,8 @@ export default async function CalendarPage({
   const canViewCustomers = can(auth, "customers", "view");
   const canViewTasks = can(auth, "tasks", "view");
   const canViewCrm = can(auth, "crm", "view");
+  const canViewOwnAttendance = can(auth, "attendance", "view_own");
+  const canPunchAttendance = can(auth, "attendance", "punch");
 
   // Load +/- 45 days window initially for responsive client switching across Day/Week/Month/Agenda
   const now = new Date();
@@ -53,6 +57,7 @@ export default async function CalendarPage({
     customers,
     tasks,
     followUps,
+    attendanceOverview,
   ] = await Promise.all([
     listCalendarEvents(auth, { rangeStart, rangeEnd }),
     listPendingEventInvites(auth),
@@ -62,7 +67,63 @@ export default async function CalendarPage({
     canViewCustomers ? listCustomers(auth) : Promise.resolve([]),
     canViewTasks ? listTasks(auth) : Promise.resolve([]),
     canViewCrm ? listFollowUps(auth) : Promise.resolve([]),
+    canViewOwnAttendance
+      ? getMyAttendanceOverview(auth).catch(() => null)
+      : Promise.resolve(null),
   ]);
+
+  const eventCustomerIds = Array.from(
+    new Set(
+      events
+        .map((ev) => ev.customer?.id ?? ev.customer_id)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const customerLocationMap: Record<
+    string,
+    { locationId: string; locationName: string; hasCoords: boolean }
+  > = {};
+
+  if (eventCustomerIds.length > 0 && canViewCustomers) {
+    const supabase = await createServerSupabaseClient();
+    const { data: locRows } = await supabase
+      .from("customer_locations")
+      .select("id, customer_id, location_name, is_primary, lat, lng")
+      .eq("company_id", auth.company.id)
+      .in("customer_id", eventCustomerIds)
+      .is("deleted_at", null)
+      .order("is_primary", { ascending: false });
+
+    for (const row of (locRows ?? []) as Array<{
+      id: string;
+      customer_id: string;
+      location_name: string;
+      is_primary: boolean;
+      lat: number | null;
+      lng: number | null;
+    }>) {
+      if (!customerLocationMap[row.customer_id]) {
+        customerLocationMap[row.customer_id] = {
+          locationId: row.id,
+          locationName: row.location_name,
+          hasCoords: row.lat !== null && row.lng !== null,
+        };
+      }
+    }
+  }
+
+  const attendanceStatus = attendanceOverview
+    ? {
+        status: attendanceOverview.todayDay?.check_out_at
+          ? ("checked_out" as const)
+          : attendanceOverview.todayDay?.check_in_at
+            ? ("checked_in" as const)
+            : ("not_checked_in" as const),
+        checkInAt: attendanceOverview.todayDay?.check_in_at ?? null,
+        checkOutAt: attendanceOverview.todayDay?.check_out_at ?? null,
+        canPunch: canPunchAttendance,
+      }
+    : null;
 
   const rangeStartMs = new Date(rangeStart).getTime();
   const rangeEndMs = new Date(rangeEnd).getTime();
@@ -101,6 +162,10 @@ export default async function CalendarPage({
         openNewOnLoad={sp.new === "1"}
         defaultCustomerId={sp.customerId ?? ""}
         initialEventId={sp.event ?? ""}
+        attendanceStatus={attendanceStatus}
+        customerLocationMap={customerLocationMap}
+        canPunchAttendance={canPunchAttendance}
+        canPinSite={can(auth, "customers", "edit")}
       />
     </div>
   );

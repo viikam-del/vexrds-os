@@ -1,5 +1,6 @@
 import { createServerSupabaseClient } from "@/core/db/server";
 import type { NotificationRow } from "@/core/db/types";
+import { dispatchWebPushForNotifications } from "./push-service";
 
 export interface CreateNotificationInput {
   companyId: string;
@@ -29,7 +30,22 @@ export async function createNotification(
 
   if (error) {
     console.error("[notifications] insert failed:", error.message);
+    return;
   }
+
+  await dispatchWebPushForNotifications([
+    {
+      companyId: input.companyId,
+      recipientEmployeeId: input.recipientEmployeeId,
+      type: input.type,
+      title: input.title,
+      body: input.body,
+      entityId: input.entityId ?? null,
+      actionUrl: input.actionUrl ?? null,
+    },
+  ]).catch(() => {
+    // Web push delivery must never fail notification creation
+  });
 }
 
 export async function getUnreadNotificationCount(

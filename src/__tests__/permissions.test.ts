@@ -118,4 +118,38 @@ describe("getMobileBottomNavItems", () => {
       { label: "Customers", href: "/customers" },
     ]);
   });
+
+  it("surfaces one-tap Attendance on mobile bottom nav across personas when attendance permissions are granted", () => {
+    const fieldWithAttendance = getMobileBottomNavItems([
+      "service.view",
+      "calendar.view",
+      "catalog.view",
+      "attendance.view_own",
+      "attendance.punch",
+    ]);
+    expect(
+      fieldWithAttendance.map((i) => ({ label: i.label, href: i.href }))
+    ).toEqual([
+      { label: "Home", href: "/" },
+      { label: "Field", href: "/service/my-day" },
+      { label: "Calendar", href: "/calendar" },
+      { label: "Attendance", href: "/attendance" },
+    ]);
+
+    const salesWithAttendance = getMobileBottomNavItems([
+      "crm.view",
+      "customers.view",
+      "calendar.view",
+      "attendance.view_own",
+      "attendance.punch",
+    ]);
+    expect(
+      salesWithAttendance.map((i) => ({ label: i.label, href: i.href }))
+    ).toEqual([
+      { label: "Home", href: "/" },
+      { label: "Sales", href: "/crm" },
+      { label: "Pipeline", href: "/crm/pipeline" },
+      { label: "Attendance", href: "/attendance" },
+    ]);
+  });
 });

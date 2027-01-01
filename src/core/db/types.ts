@@ -943,3 +943,16 @@ export interface LeaveBalanceRow {
   used_days: number;
   updated_at: string;
 }
+
+export interface PushSubscriptionRow {
+  id: string;
+  company_id: string;
+  employee_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+}

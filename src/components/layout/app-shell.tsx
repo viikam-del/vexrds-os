@@ -59,6 +59,7 @@ interface AppShellProps {
   auth: AuthContext;
   initialNotifications: NotificationRow[];
   initialUnreadCount: number;
+  todayAttendanceStatus?: "checked_in" | "checked_out" | "not_checked_in" | null;
   children: React.ReactNode;
 }
 
@@ -66,6 +67,7 @@ export function AppShell({
   auth,
   initialNotifications,
   initialUnreadCount,
+  todayAttendanceStatus = null,
   children,
 }: AppShellProps) {
   const pathname = usePathname();
@@ -102,6 +104,14 @@ export function AppShell({
     const t = window.setTimeout(() => setNavTarget(null), 0);
     return () => window.clearTimeout(t);
   }, [pathname]);
+
+  React.useEffect(() => {
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // SW registration is progressive enhancement
+      });
+    }
+  }, []);
 
   const navGroups = React.useMemo(
     () => getNavigationGroups(auth.permissions),
@@ -615,11 +625,24 @@ export function AppShell({
                 }
               }}
               className={cn(
-                "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-transform active:scale-95",
+                "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-transform active:scale-95",
                 active ? "text-brand-accent" : "text-text-muted"
               )}
             >
               <Icon className="h-4 w-4" />
+              {item.id === "attendance" &&
+              (todayAttendanceStatus === "checked_in" ||
+                todayAttendanceStatus === "not_checked_in") ? (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute right-[26%] top-1.5 h-2 w-2 rounded-full ring-2 ring-surface",
+                    todayAttendanceStatus === "checked_in"
+                      ? "bg-emerald-500"
+                      : "bg-amber-500"
+                  )}
+                />
+              ) : null}
               <span className="truncate">{item.label}</span>
             </Link>
           );

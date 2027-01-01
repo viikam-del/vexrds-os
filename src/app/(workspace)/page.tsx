@@ -5,12 +5,19 @@ import {
   Calendar,
   CheckSquare,
   Clock,
+  Fingerprint,
   Shield,
+  Users,
   Wrench,
 } from "lucide-react";
 import { can, requirePageAuthContext } from "@/core/auth/context";
 import { listRecentCompanyActivity } from "@/core/activity/activity-service";
 import { createServerSupabaseClient } from "@/core/db/server";
+import {
+  getMyAttendanceOverview,
+  listLeaveRequests,
+  listTodayBoard,
+} from "@/modules/attendance/service";
 import {
   listCalendarEvents,
   listPendingEventInvites,
@@ -21,6 +28,7 @@ import {
   listServiceTickets,
 } from "@/modules/service/service";
 import { listTasks } from "@/modules/tasks/service";
+import { AttendanceStatusBanner } from "@/components/modules/attendance/attendance-status-banner";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -53,6 +61,14 @@ export default async function HomeWorkspacePage() {
   const canViewAdmin = can(auth, "admin", "view");
   const canViewAnalytics = can(auth, "analytics", "view");
   const canApprove = can(auth, "admin", "approve");
+  const canViewOwnAttendance = can(auth, "attendance", "view_own");
+  const canPunchAttendance = can(auth, "attendance", "punch");
+  const canViewAllAttendance =
+    can(auth, "attendance", "view_all") ||
+    can(auth, "attendance", "manage");
+  const canViewTeamAttendance =
+    canViewAllAttendance || can(auth, "attendance", "view_team");
+  const canApproveAttendance = can(auth, "attendance", "approve");
   const isManager =
     auth.persona === "management" || auth.persona === "head_engineer";
 
@@ -67,6 +83,10 @@ export default async function HomeWorkspacePage() {
     customersCountRes,
     employeesCountRes,
     pendingApprovalsRes,
+    pendingRegularizationsRes,
+    attendanceOverview,
+    todayBoard,
+    pendingLeaveRequests,
     todayEvents,
     pendingInvites,
     allTasks,
@@ -96,6 +116,26 @@ export default async function HomeWorkspacePage() {
           .eq("company_id", auth.company.id)
           .eq("status", "pending")
       : Promise.resolve({ count: 0 }),
+    canApproveAttendance
+      ? supabase
+          .from("approval_requests")
+          .select("id", { count: "exact", head: true })
+          .eq("company_id", auth.company.id)
+          .eq("status", "pending")
+          .eq("request_type", "attendance_regularization")
+      : Promise.resolve({ count: 0 }),
+    canViewOwnAttendance
+      ? getMyAttendanceOverview(auth).catch(() => null)
+      : Promise.resolve(null),
+    canViewTeamAttendance
+      ? listTodayBoard(auth).catch(() => null)
+      : Promise.resolve(null),
+    canApproveAttendance
+      ? listLeaveRequests(auth, {
+          scope: canViewAllAttendance ? "all" : "team",
+          status: "pending",
+        }).catch(() => [])
+      : Promise.resolve([]),
     canViewCalendar
       ? listCalendarEvents(auth, {
           rangeStart: dayStartIso,
@@ -114,6 +154,38 @@ export default async function HomeWorkspacePage() {
       : Promise.resolve([]),
     listRecentCompanyActivity(auth.company.id, 8),
   ]);
+
+  const attendanceStatus = attendanceOverview
+    ? {
+        status: attendanceOverview.todayDay?.check_out_at
+          ? ("checked_out" as const)
+          : attendanceOverview.todayDay?.check_in_at
+            ? ("checked_in" as const)
+            : ("not_checked_in" as const),
+        checkInAt: attendanceOverview.todayDay?.check_in_at ?? null,
+        checkOutAt: attendanceOverview.todayDay?.check_out_at ?? null,
+        canPunch: canPunchAttendance,
+      }
+    : null;
+
+  const teamBoardRows = todayBoard?.rows ?? [];
+  const teamPunchedInCount = teamBoardRows.filter(
+    (r) =>
+      Boolean(r.day?.check_in_at && !r.day?.check_out_at) ||
+      r.status === "present" ||
+      r.status === "half_day"
+  ).length;
+  const teamOnFieldCount = teamBoardRows.filter(
+    (r) => r.checkpointCount > 0 || Boolean(r.day?.is_field_duty)
+  ).length;
+  const teamOnLeaveCount = teamBoardRows.filter(
+    (r) => r.status === "paid_leave" || r.status === "unpaid_leave"
+  ).length;
+  const teamNotPunchedCount = teamBoardRows.filter(
+    (r) => r.status === "not_punched"
+  ).length;
+  const pendingLeaveCount = pendingLeaveRequests.length;
+  const pendingRegularizationCount = pendingRegularizationsRes.count ?? 0;
 
   const closedTicketStatuses = new Set(["resolved", "closed"]);
   const openServiceTickets = serviceTickets.filter(
@@ -183,6 +255,15 @@ export default async function HomeWorkspacePage() {
           </div>
         }
       />
+
+      {attendanceStatus ? (
+        <div className="mb-5">
+          <AttendanceStatusBanner
+            attendanceStatus={attendanceStatus}
+            companyTimezone={auth.company.timezone}
+          />
+        </div>
+      ) : null}
 
       {/* Live Workspace KPIs */}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -544,7 +625,103 @@ export default async function HomeWorkspacePage() {
             </Card>
           ) : null}
 
-          {isManager && (canViewAnalytics || canApprove) ? (
+          {canViewTeamAttendance || canApproveAttendance ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-text-muted" />
+                  Today&apos;s Team Attendance &amp; Leaves
+                </CardTitle>
+                <div className="flex items-center gap-3 text-xs font-medium">
+                  <Link
+                    href="/admin/attendance?tab=today"
+                    className="text-brand-accent hover:underline"
+                  >
+                    Live Board
+                  </Link>
+                  {canApproveAttendance ? (
+                    <Link
+                      href="/admin/attendance?tab=leaves"
+                      className="text-brand-accent hover:underline"
+                    >
+                      Leaves ({pendingLeaveCount})
+                    </Link>
+                  ) : null}
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                {canViewTeamAttendance && teamBoardRows.length > 0 ? (
+                  <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+                    <div className="rounded-md border border-border-default bg-canvas p-3">
+                      <p className="text-text-muted">Punched In</p>
+                      <p className="mt-1 text-lg font-semibold tabular-nums text-emerald-600">
+                        {teamPunchedInCount}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-border-default bg-canvas p-3">
+                      <p className="text-text-muted">On Field</p>
+                      <p className="mt-1 text-lg font-semibold tabular-nums text-sky-600">
+                        {teamOnFieldCount}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-border-default bg-canvas p-3">
+                      <p className="text-text-muted">On Leave</p>
+                      <p className="mt-1 text-lg font-semibold tabular-nums text-text-primary">
+                        {teamOnLeaveCount}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-border-default bg-canvas p-3">
+                      <p className="text-text-muted">Not Punched</p>
+                      <p className="mt-1 text-lg font-semibold tabular-nums text-amber-600">
+                        {teamNotPunchedCount}
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+
+                {canApproveAttendance &&
+                (pendingLeaveCount > 0 || pendingRegularizationCount > 0) ? (
+                  <div className="space-y-2">
+                    {pendingLeaveRequests.slice(0, 3).map((lr) => (
+                      <Link
+                        key={lr.id}
+                        href="/admin/attendance?tab=leaves"
+                        className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50/40 px-3 py-2 hover:bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/20"
+                      >
+                        <div>
+                          <p className="font-semibold text-text-primary">
+                            {lr.employee?.full_name ?? "Employee"} ·{" "}
+                            <span className="uppercase">{lr.leave_type}</span> Leave
+                          </p>
+                          <p className="text-text-secondary">
+                            {lr.start_date} to {lr.end_date} ({lr.days_count}d)
+                          </p>
+                        </div>
+                        <Badge tone="amber">Pending Leave</Badge>
+                      </Link>
+                    ))}
+                    {pendingRegularizationCount > 0 ? (
+                      <Link
+                        href="/management/approvals"
+                        className="flex items-center justify-between gap-3 rounded-md border border-border-default px-3 py-2 hover:bg-subtle/60"
+                      >
+                        <span className="font-medium text-text-primary">
+                          Pending Attendance Regularizations
+                        </span>
+                        <Badge tone="amber">{pendingRegularizationCount}</Badge>
+                      </Link>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="text-text-muted">
+                    No pending leave or regularization requests right now.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {isManager && (canViewAnalytics || canApprove || canApproveAttendance) ? (
             <Card>
               <CardHeader>
                 <CardTitle>Management Intelligence &amp; Approvals</CardTitle>
@@ -557,12 +734,16 @@ export default async function HomeWorkspacePage() {
                       Control Centre
                     </Link>
                   ) : null}
-                  {canApprove ? (
+                  {canApprove || canApproveAttendance ? (
                     <Link
                       href="/management/approvals"
                       className="text-brand-accent hover:underline"
                     >
-                      Approvals ({pendingApprovalsRes.count ?? 0})
+                      Approvals (
+                      {canApprove
+                        ? pendingApprovalsRes.count ?? 0
+                        : pendingRegularizationCount}
+                      )
                     </Link>
                   ) : null}
                 </div>
@@ -577,7 +758,9 @@ export default async function HomeWorkspacePage() {
                 <div className="rounded-md border border-border-default bg-canvas p-3">
                   <p className="text-text-muted">Pending Approvals</p>
                   <p className="mt-1 text-lg font-semibold tabular-nums text-amber-700">
-                    {pendingApprovalsRes.count ?? 0}
+                    {canApprove
+                      ? pendingApprovalsRes.count ?? 0
+                      : pendingRegularizationCount}
                   </p>
                 </div>
                 <div className="rounded-md border border-border-default bg-canvas p-3">
@@ -644,6 +827,30 @@ export default async function HomeWorkspacePage() {
               <CardTitle>Quick Actions</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
+              {canViewOwnAttendance ? (
+                <Link
+                  href="/attendance"
+                  className="flex items-center justify-between rounded-md border border-border-default px-3 py-2.5 text-sm font-medium text-text-primary hover:bg-subtle"
+                >
+                  <span className="flex items-center gap-2">
+                    <Fingerprint className="h-4 w-4 text-text-muted" />
+                    My Attendance &amp; Leave
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 text-text-muted" />
+                </Link>
+              ) : null}
+              {canViewTeamAttendance || canApproveAttendance ? (
+                <Link
+                  href="/admin/attendance"
+                  className="flex items-center justify-between rounded-md border border-border-default px-3 py-2.5 text-sm font-medium text-text-primary hover:bg-subtle"
+                >
+                  <span className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-text-muted" />
+                    Team Attendance &amp; Leaves
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 text-text-muted" />
+                </Link>
+              ) : null}
               {canViewCalendar ? (
                 <Link
                   href="/calendar?new=1"

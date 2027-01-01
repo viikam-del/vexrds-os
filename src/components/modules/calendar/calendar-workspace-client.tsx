@@ -12,12 +12,22 @@ import {
   Clock,
   ExternalLink,
   ListTodo,
+  Loader2,
+  LogOut,
   MapPin,
   PhoneCall,
   Plus,
   Users,
   X,
 } from "lucide-react";
+import {
+  AttendanceStatusBanner,
+  type AttendanceStatusBannerData,
+} from "@/components/modules/attendance/attendance-status-banner";
+import {
+  captureAndPinCustomerSite,
+  captureAndSyncFieldCheckpoint,
+} from "@/components/modules/attendance/visit-sync-client";
 import type { EmployeeUnavailabilityRow, SystemConfigRow } from "@/core/db/types";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
 import {
@@ -57,6 +67,12 @@ const CATEGORY_BORDER_COLORS: Record<string, string> = {
   slate: "border-l-slate-500 bg-slate-100/80 text-slate-900 dark:bg-slate-800/70 dark:text-slate-200",
 };
 
+interface CustomerLocationPinInfo {
+  locationId: string;
+  locationName: string;
+  hasCoords: boolean;
+}
+
 interface Props {
   currentEmployeeId: string;
   timeZone: string;
@@ -82,6 +98,10 @@ interface Props {
   openNewOnLoad?: boolean;
   defaultCustomerId?: string;
   initialEventId?: string;
+  attendanceStatus?: AttendanceStatusBannerData | null;
+  customerLocationMap?: Record<string, CustomerLocationPinInfo>;
+  canPunchAttendance?: boolean;
+  canPinSite?: boolean;
 }
 
 function sameTzDay(a: Date | string, b: Date | string, timeZone: string): boolean {
@@ -123,6 +143,10 @@ export function CalendarWorkspaceClient({
   openNewOnLoad = false,
   defaultCustomerId = "",
   initialEventId = "",
+  attendanceStatus = null,
+  customerLocationMap = {},
+  canPunchAttendance = false,
+  canPinSite = false,
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
@@ -159,6 +183,18 @@ export function CalendarWorkspaceClient({
   );
   const [suggestEvent, setSuggestEvent] =
     React.useState<CalendarEventView | null>(null);
+  const [syncingEventId, setSyncingEventId] = React.useState<string | null>(
+    null
+  );
+  const [arrivedEventIds, setArrivedEventIds] = React.useState<
+    Record<string, boolean>
+  >({});
+  const [pinningCustomerId, setPinningCustomerId] = React.useState<
+    string | null
+  >(null);
+  const [pinnedCustomerIds, setPinnedCustomerIds] = React.useState<
+    Record<string, boolean>
+  >({});
 
   const categoryMeta = React.useMemo(() => {
     const map = new Map<string, SystemConfigRow>();
@@ -265,6 +301,75 @@ export function CalendarWorkspaceClient({
       responseNote: "",
     });
     if (res.ok) router.refresh();
+  }
+
+  async function handleEventCheckpoint(
+    ev: CalendarEventView,
+    checkpointType: "stop_arrive" | "stop_leave"
+  ) {
+    setSyncingEventId(ev.id);
+    const label = ev.customer?.business_name ?? ev.location_text ?? ev.title;
+    const res = await captureAndSyncFieldCheckpoint({
+      checkpointType,
+      label,
+      calendarEventId: ev.id,
+    });
+    setSyncingEventId(null);
+
+    if (!res.ok) {
+      toast({
+        tone: "error",
+        title: "Visit checkpoint not logged",
+        description: res.error,
+      });
+      return;
+    }
+
+    setArrivedEventIds((prev) => ({
+      ...prev,
+      [ev.id]: checkpointType === "stop_arrive",
+    }));
+    toast({
+      tone: res.queued ? "info" : "success",
+      title: res.queued
+        ? "Checkpoint saved offline"
+        : checkpointType === "stop_arrive"
+          ? "Checked in at visit"
+          : "Logged departure from visit",
+      description: res.queued
+        ? `${label} · will auto-sync when connection returns.`
+        : `${res.matchedLocationLabel ?? label} · ${res.lat.toFixed(4)}, ${res.lng.toFixed(4)}`,
+    });
+    React.startTransition(() => router.refresh());
+  }
+
+  async function handlePinCustomerSite(
+    customerId: string,
+    customerName: string,
+    loc: CustomerLocationPinInfo
+  ) {
+    setPinningCustomerId(customerId);
+    const res = await captureAndPinCustomerSite({
+      locationId: loc.locationId,
+    });
+    setPinningCustomerId(null);
+
+    if (!res.ok) {
+      toast({
+        tone: "error",
+        title: "Could not save site pin",
+        description: res.error,
+      });
+      return;
+    }
+
+    setPinnedCustomerIds((prev) => ({ ...prev, [customerId]: true }));
+    toast({
+      tone: res.alreadyPinned ? "info" : "success",
+      title: res.alreadyPinned ? "Site already pinned" : "Site GPS pin saved",
+      description: `${customerName} (${loc.locationName})`,
+    });
+    React.startTransition(() => router.refresh());
   }
 
   async function toggleOverlayCompleted(item: CalendarOverlayItem) {
@@ -401,6 +506,13 @@ export function CalendarWorkspaceClient({
 
   return (
     <div className="space-y-4">
+      {attendanceStatus ? (
+        <AttendanceStatusBanner
+          attendanceStatus={attendanceStatus}
+          companyTimezone={timeZone}
+        />
+      ) : null}
+
       {/* Pending Invitations Strip */}
       {pendingInvites.length > 0 ? (
         <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-4 dark:border-blue-900/60 dark:bg-blue-950/30">
@@ -1237,52 +1349,118 @@ export function CalendarWorkspaceClient({
                 <div />
               )}
 
-              {canEdit ||
-              selectedEvent.primary_employee_id === currentEmployeeId ? (
-                <div className="flex gap-2">
-                  {selectedEvent.status === "scheduled" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {canPunchAttendance &&
+                selectedEvent.status === "scheduled" &&
+                (selectedEvent.primary_employee_id === currentEmployeeId ||
+                  selectedEvent.participants.some(
+                    (p) => p.employee_id === currentEmployeeId
+                  ) ||
+                  canEdit) ? (
+                  <>
                     <Button
                       size="sm"
-                      variant="secondary"
-                      onClick={async () => {
-                        await updateCalendarEventAction({
-                          eventId: selectedEvent.id,
-                          title: selectedEvent.title,
-                          categoryCode: selectedEvent.category_code,
-                          moduleSource: selectedEvent.module_source,
-                          description: selectedEvent.description ?? "",
-                          customerId: selectedEvent.customer_id,
-                          locationText: selectedEvent.location_text ?? "",
-                          startAt: selectedEvent.start_at,
-                          endAt: selectedEvent.end_at,
-                          primaryEmployeeId: selectedEvent.primary_employee_id,
-                          supportingEmployeeIds: selectedEvent.participants
-                            .filter((p) => p.role_type === "supporting")
-                            .map((p) => p.employee_id),
-                          priority: selectedEvent.priority,
-                          reminderMinutes: selectedEvent.reminder_minutes,
-                          status: "completed",
-                          conflictOverrideReason:
-                            selectedEvent.conflict_override_reason ?? "",
-                        });
+                      variant={
+                        arrivedEventIds[selectedEvent.id]
+                          ? "secondary"
+                          : "accent"
+                      }
+                      disabled={syncingEventId === selectedEvent.id}
+                      onClick={() =>
+                        handleEventCheckpoint(
+                          selectedEvent,
+                          arrivedEventIds[selectedEvent.id]
+                            ? "stop_leave"
+                            : "stop_arrive"
+                        )
+                      }
+                    >
+                      {syncingEventId === selectedEvent.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : arrivedEventIds[selectedEvent.id] ? (
+                        <LogOut className="h-3.5 w-3.5" />
+                      ) : (
+                        <MapPin className="h-3.5 w-3.5" />
+                      )}
+                      {arrivedEventIds[selectedEvent.id]
+                        ? "Leave Stop"
+                        : "Check In at Visit"}
+                    </Button>
+                    {canPinSite &&
+                    selectedEvent.customer &&
+                    customerLocationMap[selectedEvent.customer.id] &&
+                    !customerLocationMap[selectedEvent.customer.id].hasCoords &&
+                    !pinnedCustomerIds[selectedEvent.customer.id] ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={
+                          pinningCustomerId === selectedEvent.customer.id
+                        }
+                        onClick={() =>
+                          handlePinCustomerSite(
+                            selectedEvent.customer!.id,
+                            selectedEvent.customer!.business_name,
+                            customerLocationMap[selectedEvent.customer!.id]
+                          )
+                        }
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        {pinningCustomerId === selectedEvent.customer.id
+                          ? "Pinning..."
+                          : "Save Site Pin"}
+                      </Button>
+                    ) : null}
+                  </>
+                ) : null}
+
+                {canEdit ||
+                selectedEvent.primary_employee_id === currentEmployeeId ? (
+                  <>
+                    {selectedEvent.status === "scheduled" ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={async () => {
+                          await updateCalendarEventAction({
+                            eventId: selectedEvent.id,
+                            title: selectedEvent.title,
+                            categoryCode: selectedEvent.category_code,
+                            moduleSource: selectedEvent.module_source,
+                            description: selectedEvent.description ?? "",
+                            customerId: selectedEvent.customer_id,
+                            locationText: selectedEvent.location_text ?? "",
+                            startAt: selectedEvent.start_at,
+                            endAt: selectedEvent.end_at,
+                            primaryEmployeeId: selectedEvent.primary_employee_id,
+                            supportingEmployeeIds: selectedEvent.participants
+                              .filter((p) => p.role_type === "supporting")
+                              .map((p) => p.employee_id),
+                            priority: selectedEvent.priority,
+                            reminderMinutes: selectedEvent.reminder_minutes,
+                            status: "completed",
+                            conflictOverrideReason:
+                              selectedEvent.conflict_override_reason ?? "",
+                          });
+                          setSelectedEvent(null);
+                          router.refresh();
+                        }}
+                      >
+                        Mark Completed
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setEditEvent(selectedEvent);
                         setSelectedEvent(null);
-                        router.refresh();
                       }}
                     >
-                      Mark Completed
+                      Edit
                     </Button>
-                  ) : null}
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setEditEvent(selectedEvent);
-                      setSelectedEvent(null);
-                    }}
-                  >
-                    Edit
-                  </Button>
-                </div>
-              ) : null}
+                  </>
+                ) : null}
+              </div>
             </div>
           </div>
         </Dialog>

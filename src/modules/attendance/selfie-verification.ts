@@ -2,6 +2,7 @@ import { hasPermission, resolveEffectivePermissions } from "@/core/auth/permissi
 import type { AuthContext } from "@/core/auth/context";
 import { writeAuditLog } from "@/core/audit/audit-service";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/core/db/server";
+import { dispatchWebPushForNotifications } from "@/core/notifications/push-service";
 import type { OverrideEffect, VerificationStatus } from "@/core/db/types";
 import { NotFoundError, PermissionError, ValidationError } from "@/core/errors/app-error";
 import { callGeminiText } from "@/modules/intelligence/gemini-client";
@@ -295,6 +296,17 @@ export async function runGeminiSelfieVerification(params: {
             action_url: "/admin/attendance?tab=today",
           }))
         );
+        await dispatchWebPushForNotifications(
+          recipientIds.map((recipientEmployeeId) => ({
+            companyId: params.companyId,
+            recipientEmployeeId,
+            type: "attendance_selfie_mismatch",
+            title: `Selfie mismatch flagged: ${params.employeeName}`,
+            body: parsed.reason,
+            entityId: params.checkpointId,
+            actionUrl: "/admin/attendance?tab=today",
+          }))
+        ).catch(() => {});
       }
     }
 

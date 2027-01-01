@@ -3,6 +3,7 @@ import type { AuthContext } from "@/core/auth/context";
 import { hasPermission } from "@/core/auth/permissions";
 import { logActivity } from "@/core/activity/activity-service";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/core/db/server";
+import { dispatchWebPushForNotifications } from "@/core/notifications/push-service";
 import type { AttendanceStatus, OverrideEffect } from "@/core/db/types";
 import { PermissionError } from "@/core/errors/app-error";
 import {
@@ -301,6 +302,18 @@ export async function runAttendanceAlertsWithClient(
   if (insertErr) {
     throw new Error(`Failed to insert attendance alerts: ${insertErr.message}`);
   }
+
+  await dispatchWebPushForNotifications(
+    toInsert.map((n) => ({
+      companyId: n.company_id,
+      recipientEmployeeId: n.recipient_employee_id,
+      type: n.type,
+      title: n.title,
+      body: n.body,
+      entityId: n.entity_id,
+      actionUrl: n.action_url,
+    }))
+  ).catch(() => {});
 
   return {
     evaluatedCandidates: candidates.length,
