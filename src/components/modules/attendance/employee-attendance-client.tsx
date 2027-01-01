@@ -570,6 +570,7 @@ export function EmployeeAttendanceClient({
     React.useState<PunchCheckpointResult | null>(null);
   const [lastCapturedCoords, setLastCapturedCoords] =
     React.useState<CapturedCoords | null>(null);
+  const pendingSyncIdRef = React.useRef<Map<string, string>>(new Map());
 
   // Regularization / WFH dialog state
   const [regModalOpen, setRegModalOpen] = React.useState(false);
@@ -629,7 +630,7 @@ export function EmployeeAttendanceClient({
     (!isCheckedIn || !isCheckedOut);
 
   const latestBlockedCheckIn = React.useMemo<LocationCheckpointRow | null>(() => {
-    if (isCheckedIn) return null;
+    if (isCheckedIn || isDayOverridden) return null;
     if (
       lastPunchResult?.blocked &&
       lastPunchResult.checkpoint.checkpoint_type === "check_in"
@@ -642,9 +643,10 @@ export function EmployeeAttendanceClient({
         cp.geofence_result === "blocked_override"
     );
     return blocked.length > 0 ? blocked[blocked.length - 1] : null;
-  }, [isCheckedIn, lastPunchResult, todayCheckpoints]);
+  }, [isCheckedIn, isDayOverridden, lastPunchResult, todayCheckpoints]);
 
   const blockedReasonText = React.useMemo(() => {
+    if (!latestBlockedCheckIn) return null;
     if (
       lastPunchResult?.blocked &&
       lastPunchResult.checkpoint.checkpoint_type === "check_in" &&
@@ -652,7 +654,6 @@ export function EmployeeAttendanceClient({
     ) {
       return lastPunchResult.blockReason;
     }
-    if (!latestBlockedCheckIn) return null;
     if (latestBlockedCheckIn.distance_from_home_m != null) {
       return `Your last check-in attempt was blocked because you were ${formatDistance(latestBlockedCheckIn.distance_from_home_m)} from home. Move outside your home exclusion radius or request regularization / WFH approval.`;
     }
@@ -895,6 +896,13 @@ export function EmployeeAttendanceClient({
           ? stopLabel.trim()
           : undefined;
 
+      const syncKey = checkpointType;
+      let clientSyncId = pendingSyncIdRef.current.get(syncKey);
+      if (!clientSyncId) {
+        clientSyncId = createClientSyncId();
+        pendingSyncIdRef.current.set(syncKey, clientSyncId);
+      }
+
       const res = await recordPunchCheckpointAction(
         {
           checkpointType,
@@ -904,10 +912,12 @@ export function EmployeeAttendanceClient({
           lng: coords.lng,
           accuracyM: coords.accuracyM,
           label: trimmedLabel,
-          clientSyncId: createClientSyncId(),
+          clientSyncId,
         },
         selfieFormData
       );
+      // Clear once any server response (success, blocked, or validation error) arrives.
+      pendingSyncIdRef.current.delete(syncKey);
 
       if (!res.ok) {
         setPunchError(res.error);
@@ -1014,6 +1024,17 @@ export function EmployeeAttendanceClient({
       });
       setRegModalOpen(false);
       router.refresh();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Network error submitting regularization request. Please try again.";
+      setRegError(msg);
+      toast({
+        title: "Could not submit regularization",
+        description: msg,
+        tone: "error",
+      });
     } finally {
       setRegSaving(false);
     }
@@ -1084,6 +1105,17 @@ export function EmployeeAttendanceClient({
       setLeaveStartDate(todayDate);
       setLeaveEndDate(todayDate);
       router.refresh();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Network error submitting leave request. Please try again.";
+      setLeaveError(msg);
+      toast({
+        title: "Could not submit leave request",
+        description: msg,
+        tone: "error",
+      });
     } finally {
       setLeaveSubmitting(false);
     }
@@ -1112,6 +1144,16 @@ export function EmployeeAttendanceClient({
       });
       setCancelTargetId(null);
       router.refresh();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Network error cancelling leave request. Please try again.";
+      toast({
+        title: "Could not cancel leave",
+        description: msg,
+        tone: "error",
+      });
     } finally {
       setCancellingLeave(false);
     }
@@ -1150,7 +1192,7 @@ export function EmployeeAttendanceClient({
                 <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
                 <div className="space-y-1">
                   <p className="text-sm font-semibold">
-                    Check-in blocked inside restricted radius
+                    Check-in blocked by attendance geofence
                   </p>
                   <p className="leading-relaxed">{blockedReasonText}</p>
                 </div>
