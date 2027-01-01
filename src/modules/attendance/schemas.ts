@@ -275,3 +275,10 @@ export const pinCustomerLocationSchema = z.object({
     .enum(["manual", "gps_capture", "map_link", "geocoded"])
     .default("gps_capture"),
 });
+
+export const decideCompOffSchema = z.object({
+  attendanceDayId: z.string().uuid(),
+  decision: z.enum(["approve", "dismiss"]),
+  creditDays: z.union([z.literal(0.5), z.literal(1)]).optional(),
+  note: z.string().trim().max(500).optional(),
+});

@@ -4,6 +4,7 @@ import {
   createHolidaySchema,
   createLeaveRequestSchema,
   createRegularizationSchema,
+  decideCompOffSchema,
   decideLeaveSchema,
   manualOverrideSchema,
   pinCustomerLocationSchema,
@@ -477,5 +478,32 @@ describe("punch validation and working-hours helpers", () => {
     expect(merged.sunday).toEqual({ enabled: true, start: "10:00", end: "16:00" });
     expect(merged).not.toHaveProperty("invalid");
     expect(base.saturday.enabled).toBe(true);
+  });
+});
+
+describe("decideCompOffSchema", () => {
+  it("validates approve and dismiss comp-off decisions", () => {
+    expect(
+      decideCompOffSchema.safeParse({
+        attendanceDayId: REQ_ID,
+        decision: "approve",
+        creditDays: 1,
+      }).success
+    ).toBe(true);
+
+    expect(
+      decideCompOffSchema.safeParse({
+        attendanceDayId: REQ_ID,
+        decision: "dismiss",
+      }).success
+    ).toBe(true);
+
+    expect(
+      decideCompOffSchema.safeParse({
+        attendanceDayId: REQ_ID,
+        decision: "approve",
+        creditDays: 2,
+      }).success
+    ).toBe(false);
   });
 });

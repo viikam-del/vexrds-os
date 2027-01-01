@@ -8,8 +8,19 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Loader2,
+  LogOut,
+  MapPin,
   Plus,
 } from "lucide-react";
+import {
+  AttendanceStatusBanner,
+  type AttendanceStatusBannerData,
+} from "@/components/modules/attendance/attendance-status-banner";
+import {
+  captureAndPinCustomerSite,
+  captureAndSyncFieldCheckpoint,
+} from "@/components/modules/attendance/visit-sync-client";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
 import type {
   FollowUpView,
@@ -44,6 +55,12 @@ import {
 import { formatDateTime } from "@/lib/utils";
 import { useSyncedState } from "@/lib/use-synced-state";
 
+interface CustomerLocationPinInfo {
+  locationId: string;
+  locationName: string;
+  hasCoords: boolean;
+}
+
 interface Props {
   currentEmployeeId: string;
   nowIso?: string;
@@ -55,6 +72,11 @@ interface Props {
   canCreate: boolean;
   canEdit: boolean;
   openNewOnLoad?: boolean;
+  attendanceStatus?: AttendanceStatusBannerData | null;
+  companyTimezone?: string;
+  customerLocationMap?: Record<string, CustomerLocationPinInfo>;
+  canPunchAttendance?: boolean;
+  canPinSite?: boolean;
 }
 
 export function FollowUpsClient({
@@ -68,6 +90,11 @@ export function FollowUpsClient({
   canCreate,
   canEdit,
   openNewOnLoad = false,
+  attendanceStatus = null,
+  companyTimezone = "Asia/Kolkata",
+  customerLocationMap = {},
+  canPunchAttendance = false,
+  canPinSite = false,
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
@@ -80,6 +107,16 @@ export function FollowUpsClient({
   const [ownerFilter, setOwnerFilter] = React.useState("all");
   const [createOpen, setCreateOpen] = React.useState(openNewOnLoad);
   const [snoozingId, setSnoozingId] = React.useState<string | null>(null);
+  const [syncingVisitId, setSyncingVisitId] = React.useState<string | null>(null);
+  const [arrivedFollowUpIds, setArrivedFollowUpIds] = React.useState<
+    Record<string, boolean>
+  >({});
+  const [pinningCustomerId, setPinningCustomerId] = React.useState<string | null>(
+    null
+  );
+  const [pinnedCustomerIds, setPinnedCustomerIds] = React.useState<
+    Record<string, boolean>
+  >({});
 
   const visible = React.useMemo(() => {
     return rows.filter((f) => {
@@ -147,8 +184,83 @@ export function FollowUpsClient({
     React.startTransition(() => router.refresh());
   }
 
+  async function handleFieldCheckpoint(
+    item: FollowUpView,
+    checkpointType: "stop_arrive" | "stop_leave"
+  ) {
+    setSyncingVisitId(item.id);
+    const label =
+      item.customer?.business_name ??
+      item.lead?.lead_name ??
+      item.title;
+    const res = await captureAndSyncFieldCheckpoint({
+      checkpointType,
+      label,
+    });
+    setSyncingVisitId(null);
+
+    if (!res.ok) {
+      toast({
+        tone: "error",
+        title: "Field checkpoint not logged",
+        description: res.error,
+      });
+      return;
+    }
+
+    setArrivedFollowUpIds((prev) => ({
+      ...prev,
+      [item.id]: checkpointType === "stop_arrive",
+    }));
+    toast({
+      tone: "success",
+      title:
+        checkpointType === "stop_arrive"
+          ? "Checked in at client stop"
+          : "Logged departure from client",
+      description: `${res.matchedLocationLabel ?? label} · ${res.lat.toFixed(4)}, ${res.lng.toFixed(4)}`,
+    });
+    React.startTransition(() => router.refresh());
+  }
+
+  async function handlePinCustomerSite(
+    customerId: string,
+    customerName: string,
+    loc: CustomerLocationPinInfo
+  ) {
+    setPinningCustomerId(customerId);
+    const res = await captureAndPinCustomerSite({
+      locationId: loc.locationId,
+    });
+    setPinningCustomerId(null);
+
+    if (!res.ok) {
+      toast({
+        tone: "error",
+        title: "Could not save site pin",
+        description: res.error,
+      });
+      return;
+    }
+
+    setPinnedCustomerIds((prev) => ({ ...prev, [customerId]: true }));
+    toast({
+      tone: res.alreadyPinned ? "info" : "success",
+      title: res.alreadyPinned ? "Site already pinned" : "Site GPS pin saved",
+      description: `${customerName} (${loc.locationName})`,
+    });
+    React.startTransition(() => router.refresh());
+  }
+
   return (
     <div className="space-y-4">
+      {attendanceStatus ? (
+        <AttendanceStatusBanner
+          attendanceStatus={attendanceStatus}
+          companyTimezone={companyTimezone}
+        />
+      ) : null}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex w-full flex-wrap rounded-md border border-border-default bg-surface p-0.5 sm:w-auto">
@@ -305,6 +417,71 @@ export function FollowUpsClient({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
+                  {canPunchAttendance &&
+                  item.status !== "completed" &&
+                  (item.assigned_to === currentEmployeeId || canEdit) ? (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={syncingVisitId === item.id}
+                        onClick={() =>
+                          handleFieldCheckpoint(
+                            item,
+                            arrivedFollowUpIds[item.id]
+                              ? "stop_leave"
+                              : "stop_arrive"
+                          )
+                        }
+                        className={`inline-flex h-8 items-center gap-1 rounded border px-2 text-[11px] font-medium disabled:opacity-50 cursor-pointer ${
+                          arrivedFollowUpIds[item.id]
+                            ? "border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
+                            : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        }`}
+                        title={
+                          arrivedFollowUpIds[item.id]
+                            ? "Record departure GPS checkpoint"
+                            : "Record arrival GPS checkpoint at client"
+                        }
+                      >
+                        {syncingVisitId === item.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : arrivedFollowUpIds[item.id] ? (
+                          <LogOut className="h-3 w-3" />
+                        ) : (
+                          <MapPin className="h-3 w-3" />
+                        )}
+                        {arrivedFollowUpIds[item.id]
+                          ? "Leave Stop"
+                          : "Arrived"}
+                      </button>
+                      {canPinSite &&
+                      item.customer &&
+                      customerLocationMap[item.customer.id] &&
+                      !customerLocationMap[item.customer.id].hasCoords &&
+                      !pinnedCustomerIds[item.customer.id] ? (
+                        <button
+                          type="button"
+                          disabled={pinningCustomerId === item.customer.id}
+                          onClick={() =>
+                            handlePinCustomerSite(
+                              item.customer!.id,
+                              item.customer!.business_name,
+                              customerLocationMap[item.customer!.id]
+                            )
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded border border-border-default bg-canvas px-2 text-[11px] font-medium text-text-secondary hover:bg-subtle hover:text-text-primary disabled:opacity-50 cursor-pointer"
+                          title="Save current GPS coordinates as this customer site's location pin"
+                        >
+                          {pinningCustomerId === item.customer.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <MapPin className="h-3 w-3" />
+                          )}
+                          Pin Site
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {canToggle && item.status !== "completed" ? (
                     <div className="flex items-center gap-1">
                       <button

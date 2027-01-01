@@ -32,6 +32,7 @@ import {
   computeCheckInMetrics,
   computeCheckOutMetrics,
   countWorkingLeaveDays,
+  evaluateCompOffEligibility,
   getCalendarYear,
   getCompanyLocalDate,
   getLocalDayOfWeek,
@@ -57,6 +58,7 @@ import type {
   createHolidaySchema,
   createLeaveRequestSchema,
   createRegularizationSchema,
+  decideCompOffSchema,
   decideLeaveSchema,
   manualOverrideSchema,
   pinCustomerLocationSchema,
@@ -1536,10 +1538,21 @@ export async function recordPunchCheckpoint(
       fullDayThresholdMinutes: policy.full_day_threshold_minutes,
       existingDay: toAttendanceDayInput(existingDay),
     });
-    const mergedFlags = Array.from(
-      new Set([...metrics.flags, ...evaluation.flags])
-    );
-    const isFlagged = metrics.isFlagged || evaluation.flags.length > 0;
+    const compOff = evaluateCompOffEligibility({
+      isHolidayOrWeekOff,
+      workedMinutes: metrics.workedMinutes,
+      halfDayThresholdMinutes: policy.half_day_threshold_minutes,
+      fullDayThresholdMinutes: policy.full_day_threshold_minutes,
+    });
+    const flagSet = new Set([...metrics.flags, ...evaluation.flags]);
+    const hasSettledCompOff =
+      flagSet.has("comp_off_credited") || flagSet.has("comp_off_dismissed");
+    const shouldProposeCompOff = compOff.eligible && !hasSettledCompOff;
+    if (shouldProposeCompOff) {
+      flagSet.add("comp_off_eligible");
+    }
+    const mergedFlags = Array.from(flagSet);
+    const isFlagged = metrics.isFlagged || evaluation.flags.length > 0 || shouldProposeCompOff;
 
     // Never send computed_status or leave/override fields during self check-out
     const keepStatus =
@@ -1572,6 +1585,29 @@ export async function recordPunchCheckpoint(
       throw new ValidationError("You have already checked out for this date.");
     }
     resultingDay = updatedDay;
+
+    if (shouldProposeCompOff) {
+      try {
+        const hrs = Math.floor(metrics.workedMinutes / 60);
+        const mins = metrics.workedMinutes % 60;
+        const holidayDesc = holiday?.name
+          ? `${holiday.name} (${attendanceDate})`
+          : `week-off (${attendanceDate})`;
+        await notifyAttendanceApprovers({
+          supabase,
+          ctx,
+          requestType: "leave_request",
+          notificationType: "attendance_comp_off_proposal",
+          title: `Comp-Off eligible: ${ctx.employee.full_name} (+${compOff.creditDays}d)`,
+          body: `Worked ${hrs}h ${mins}m on ${holidayDesc}. Review to credit +${compOff.creditDays} comp-off day(s).`,
+          entityType: "attendance_day",
+          entityId: updatedDay.id,
+          actionUrl: "/admin/attendance?tab=approvals",
+        });
+      } catch {
+        // Best-effort alert: day remains queued in comp-off proposals view.
+      }
+    }
   }
 
   const [enriched] = await attachAuthorizedCheckpointPii(supabase, ctx, [
@@ -3077,4 +3113,266 @@ export async function listDispatchAttendanceSnapshots(
   }
 
   return { todayDate, snapshotsByEmployee };
+}
+
+export interface CompOffProposalView {
+  attendanceDayId: string;
+  employee: {
+    id: string;
+    employee_code: string;
+    full_name: string;
+    designation: string;
+  };
+  attendanceDate: string;
+  holidayName: string | null;
+  workedMinutes: number;
+  suggestedDays: 0.5 | 1;
+}
+
+export async function listPendingCompOffProposals(
+  ctx: AuthContext
+): Promise<CompOffProposalView[]> {
+  requirePermission(ctx, "attendance", "manage");
+  const supabase = await createServerSupabaseClient();
+
+  const [policy, daysRes, employeesRes, holidaysRes] = await Promise.all([
+    getAttendancePolicy(ctx),
+    supabase
+      .from("attendance_days")
+      .select("*")
+      .eq("company_id", ctx.company.id)
+      .contains("flags", ["comp_off_eligible"])
+      .order("attendance_date", { ascending: false })
+      .limit(50),
+    supabase
+      .from("employees")
+      .select("id, employee_code, full_name, designation")
+      .eq("company_id", ctx.company.id)
+      .is("deleted_at", null),
+    supabase
+      .from("company_holidays")
+      .select("holiday_date, name, holiday_type, is_active")
+      .eq("company_id", ctx.company.id)
+      .eq("is_active", true),
+  ]);
+
+  if (daysRes.error) {
+    throw new Error(
+      `Failed to load comp-off proposals: ${daysRes.error.message}`
+    );
+  }
+
+  const empMap = new Map<string, EmployeeDirectoryLite>();
+  for (const emp of (employeesRes.data ?? []) as Array<{
+    id: string;
+    employee_code: string;
+    full_name: string;
+    designation: string;
+  }>) {
+    empMap.set(emp.id, { ...emp, reporting_manager_id: null, status: "active" });
+  }
+
+  const holidayMap = new Map<string, string>();
+  for (const h of (holidaysRes.data ?? []) as Array<{
+    holiday_date: string;
+    name: string;
+    holiday_type: string;
+    is_active: boolean;
+  }>) {
+    if (h.holiday_type === "public" || h.holiday_type === "company") {
+      holidayMap.set(h.holiday_date, h.name);
+    }
+  }
+
+  const proposals: CompOffProposalView[] = [];
+  for (const day of (daysRes.data ?? []) as AttendanceDayRow[]) {
+    if (
+      day.flags.includes("comp_off_credited") ||
+      day.flags.includes("comp_off_dismissed")
+    ) {
+      continue;
+    }
+    const emp = empMap.get(day.employee_id);
+    if (!emp) continue;
+
+    const eligibility = evaluateCompOffEligibility({
+      isHolidayOrWeekOff: true,
+      workedMinutes: day.worked_minutes,
+      halfDayThresholdMinutes: policy.half_day_threshold_minutes,
+      fullDayThresholdMinutes: policy.full_day_threshold_minutes,
+    });
+    if (!eligibility.eligible || eligibility.creditDays === 0) continue;
+
+    proposals.push({
+      attendanceDayId: day.id,
+      employee: {
+        id: emp.id,
+        employee_code: emp.employee_code,
+        full_name: emp.full_name,
+        designation: emp.designation,
+      },
+      attendanceDate: day.attendance_date,
+      holidayName: holidayMap.get(day.attendance_date) ?? null,
+      workedMinutes: day.worked_minutes,
+      suggestedDays: eligibility.creditDays,
+    });
+  }
+
+  return proposals;
+}
+
+export async function decideCompOffProposal(
+  ctx: AuthContext,
+  input: z.infer<typeof decideCompOffSchema>
+): Promise<{ attendanceDayId: string; status: "credited" | "dismissed"; creditDays: number }> {
+  requirePermission(ctx, "attendance", "manage");
+  const supabase = await createServerSupabaseClient();
+
+  const [{ data: day, error: dayErr }, policy] = await Promise.all([
+    supabase
+      .from("attendance_days")
+      .select("*")
+      .eq("company_id", ctx.company.id)
+      .eq("id", input.attendanceDayId)
+      .maybeSingle<AttendanceDayRow>(),
+    getAttendancePolicy(ctx),
+  ]);
+
+  if (dayErr) {
+    throw new Error(`Failed to fetch attendance day: ${dayErr.message}`);
+  }
+  if (!day) {
+    throw new NotFoundError("Attendance day");
+  }
+  if (day.flags.includes("comp_off_credited")) {
+    throw new ConflictError("Comp-off has already been credited for this day.");
+  }
+  if (day.flags.includes("comp_off_dismissed")) {
+    throw new ConflictError("Comp-off proposal has already been dismissed.");
+  }
+
+  const nextBaseFlags = day.flags.filter((f) => f !== "comp_off_eligible");
+
+  if (input.decision === "dismiss") {
+    const nextFlags = Array.from(
+      new Set([...nextBaseFlags, "comp_off_dismissed"])
+    );
+    const { error: updateErr } = await supabase
+      .from("attendance_days")
+      .update({ flags: nextFlags })
+      .eq("company_id", ctx.company.id)
+      .eq("id", day.id);
+
+    if (updateErr) {
+      throw new Error(
+        `Failed to dismiss comp-off proposal: ${updateErr.message}`
+      );
+    }
+
+    await writeAuditLog(ctx, {
+      action: "comp_off.dismissed",
+      entityType: "attendance_day",
+      entityId: day.id,
+      previousValues: { flags: day.flags },
+      newValues: { flags: nextFlags },
+      metadata: {
+        employee_id: day.employee_id,
+        attendance_date: day.attendance_date,
+        note: input.note ?? null,
+      },
+    });
+
+    return { attendanceDayId: day.id, status: "dismissed", creditDays: 0 };
+  }
+
+  const computed = evaluateCompOffEligibility({
+    isHolidayOrWeekOff: true,
+    workedMinutes: day.worked_minutes,
+    halfDayThresholdMinutes: policy.half_day_threshold_minutes,
+    fullDayThresholdMinutes: policy.full_day_threshold_minutes,
+  });
+  const creditDays =
+    input.creditDays ?? (computed.creditDays > 0 ? computed.creditDays : 0.5);
+  const year = getCalendarYear(day.attendance_date);
+
+  const { data: existingBalance } = await supabase
+    .from("leave_balances")
+    .select("*")
+    .eq("company_id", ctx.company.id)
+    .eq("employee_id", day.employee_id)
+    .eq("year", year)
+    .eq("leave_type", "comp_off")
+    .maybeSingle<LeaveBalanceRow>();
+
+  const nextAllocated =
+    Number(existingBalance?.allocated_days ?? 0) + creditDays;
+
+  const { error: balErr } = await supabase.from("leave_balances").upsert(
+    {
+      company_id: ctx.company.id,
+      employee_id: day.employee_id,
+      year,
+      leave_type: "comp_off",
+      allocated_days: nextAllocated,
+      carried_forward_days: existingBalance?.carried_forward_days ?? 0,
+      used_days: existingBalance?.used_days ?? 0,
+    },
+    { onConflict: "company_id,employee_id,year,leave_type" }
+  );
+
+  if (balErr) {
+    throw new Error(`Failed to credit comp-off balance: ${balErr.message}`);
+  }
+
+  const nextFlags = Array.from(
+    new Set([...nextBaseFlags, "comp_off_credited"])
+  );
+  const { error: dayUpdateErr } = await supabase
+    .from("attendance_days")
+    .update({ flags: nextFlags })
+    .eq("company_id", ctx.company.id)
+    .eq("id", day.id);
+
+  if (dayUpdateErr) {
+    throw new Error(
+      `Failed to finalize comp-off flag on attendance day: ${dayUpdateErr.message}`
+    );
+  }
+
+  await Promise.all([
+    writeAuditLog(ctx, {
+      action: "comp_off.credited",
+      entityType: "attendance_day",
+      entityId: day.id,
+      previousValues: {
+        allocated_days: existingBalance?.allocated_days ?? 0,
+        flags: day.flags,
+      },
+      newValues: {
+        allocated_days: nextAllocated,
+        credit_days: creditDays,
+        flags: nextFlags,
+      },
+      metadata: {
+        employee_id: day.employee_id,
+        attendance_date: day.attendance_date,
+        year,
+        note: input.note ?? null,
+      },
+    }),
+    day.employee_id !== ctx.employee.id
+      ? createNotification({
+          companyId: ctx.company.id,
+          recipientEmployeeId: day.employee_id,
+          type: "comp_off_credited",
+          title: `+${creditDays} Comp-Off credited (${day.attendance_date})`,
+          body: `${ctx.employee.full_name} approved +${creditDays} comp-off day(s) for working on ${day.attendance_date}.`,
+          entityType: "attendance_day",
+          entityId: day.id,
+          actionUrl: "/attendance",
+        })
+      : Promise.resolve(),
+  ]);
+
+  return { attendanceDayId: day.id, status: "credited", creditDays };
 }

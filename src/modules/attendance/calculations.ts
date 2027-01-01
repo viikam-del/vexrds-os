@@ -674,3 +674,41 @@ export function buildAttendanceCsv(rows: MonthlyCsvSummaryInput[]): string {
   const bodyLines = rows.map((row) => summarizeEmployeeMonth(row).join(","));
   return [headerLine, ...bodyLines].join("\n");
 }
+
+export interface CompOffEligibilityResult {
+  eligible: boolean;
+  creditDays: 0 | 0.5 | 1;
+  reasonLabel: string;
+}
+
+/**
+ * Evaluates whether working on a mandatory holiday or disabled week-off earns
+ * a half-day (0.5) or full-day (1.0) compensatory off credit based on worked minutes.
+ */
+export function evaluateCompOffEligibility(params: {
+  isHolidayOrWeekOff: boolean;
+  workedMinutes: number;
+  halfDayThresholdMinutes: number;
+  fullDayThresholdMinutes: number;
+}): CompOffEligibilityResult {
+  if (
+    !params.isHolidayOrWeekOff ||
+    params.workedMinutes < params.halfDayThresholdMinutes
+  ) {
+    return { eligible: false, creditDays: 0, reasonLabel: "" };
+  }
+
+  if (params.workedMinutes >= params.fullDayThresholdMinutes) {
+    return {
+      eligible: true,
+      creditDays: 1,
+      reasonLabel: "full shift on holiday/week-off",
+    };
+  }
+
+  return {
+    eligible: true,
+    creditDays: 0.5,
+    reasonLabel: "half shift on holiday/week-off",
+  };
+}

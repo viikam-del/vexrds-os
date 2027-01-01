@@ -13,6 +13,7 @@ import {
   createHolidaySchema,
   createLeaveRequestSchema,
   createRegularizationSchema,
+  decideCompOffSchema,
   decideLeaveSchema,
   manualOverrideSchema,
   pinCustomerLocationSchema,
@@ -27,6 +28,7 @@ import {
 import {
   adjustLeaveBalance,
   applyManualOverride,
+  decideCompOffProposal,
   decideLeaveRequest,
   deleteCompanyHoliday,
   getSignedSelfieUrl,
@@ -292,6 +294,26 @@ export async function runAttendanceAlertsAction(): Promise<
     const res = await runAttendanceAlertsNow(ctx);
     revalidateAttendancePaths();
     return { ok: true, data: res };
+  } catch (err) {
+    return toActionError(err);
+  }
+}
+
+export async function decideCompOffProposalAction(
+  raw: unknown
+): Promise<
+  ActionResult<{
+    attendanceDayId: string;
+    status: "credited" | "dismissed";
+    creditDays: number;
+  }>
+> {
+  try {
+    const ctx = await requireActionAuthContext();
+    const parsed = parseInput(decideCompOffSchema, raw);
+    const result = await decideCompOffProposal(ctx, parsed);
+    revalidateAttendancePaths();
+    return { ok: true, data: result };
   } catch (err) {
     return toActionError(err);
   }

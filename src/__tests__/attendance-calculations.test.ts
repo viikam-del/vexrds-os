@@ -6,6 +6,7 @@ import {
   computeMonthlyAttendanceTotals,
   countWorkingLeaveDays,
   escapeCsvCell,
+  evaluateCompOffEligibility,
   getCalendarYear,
   getCompanyLocalDate,
   getCompanyLocalTimeHHMM,
@@ -701,6 +702,56 @@ describe("escapeCsvCell and buildAttendanceCsv", () => {
       halfDaysWorked: 0,
       unpaidLeaveDays: 0.5,
       absent: 0.5,
+    });
+  });
+});
+
+describe("evaluateCompOffEligibility", () => {
+  it("returns 0 credit on normal working days or shifts shorter than half-day threshold", () => {
+    expect(
+      evaluateCompOffEligibility({
+        isHolidayOrWeekOff: false,
+        workedMinutes: 480,
+        halfDayThresholdMinutes: 240,
+        fullDayThresholdMinutes: 420,
+      })
+    ).toEqual({ eligible: false, creditDays: 0, reasonLabel: "" });
+
+    expect(
+      evaluateCompOffEligibility({
+        isHolidayOrWeekOff: true,
+        workedMinutes: 180,
+        halfDayThresholdMinutes: 240,
+        fullDayThresholdMinutes: 420,
+      })
+    ).toEqual({ eligible: false, creditDays: 0, reasonLabel: "" });
+  });
+
+  it("awards 0.5 for half-day and 1.0 for full-day holiday/week-off work", () => {
+    expect(
+      evaluateCompOffEligibility({
+        isHolidayOrWeekOff: true,
+        workedMinutes: 240,
+        halfDayThresholdMinutes: 240,
+        fullDayThresholdMinutes: 420,
+      })
+    ).toEqual({
+      eligible: true,
+      creditDays: 0.5,
+      reasonLabel: "half shift on holiday/week-off",
+    });
+
+    expect(
+      evaluateCompOffEligibility({
+        isHolidayOrWeekOff: true,
+        workedMinutes: 420,
+        halfDayThresholdMinutes: 240,
+        fullDayThresholdMinutes: 420,
+      })
+    ).toEqual({
+      eligible: true,
+      creditDays: 1,
+      reasonLabel: "full shift on holiday/week-off",
     });
   });
 });

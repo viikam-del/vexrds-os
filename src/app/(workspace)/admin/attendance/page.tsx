@@ -14,6 +14,7 @@ import {
   listLeaveBalances,
   listLeaveRequests,
   listMonthMusterRoll,
+  listPendingCompOffProposals,
   listTodayBoard,
 } from "@/modules/attendance/service";
 import {
@@ -160,6 +161,7 @@ export default async function AdminAttendancePage({
     approvalRequests,
     holidays,
     employeeProfiles,
+    compOffProposals,
   ] = await Promise.all([
     getAttendancePolicy(auth),
     canViewBoard ? listTodayBoard(auth) : Promise.resolve(null),
@@ -170,6 +172,7 @@ export default async function AdminAttendancePage({
     listApprovalRequests(auth),
     canManage ? listCompanyHolidays(auth) : Promise.resolve([]),
     canManage ? listEmployeeAttendanceProfiles(auth) : Promise.resolve([]),
+    canManage ? listPendingCompOffProposals(auth) : Promise.resolve([]),
   ]);
 
   const authorizedEmployeeIds = new Set(
@@ -346,6 +349,7 @@ export default async function AdminAttendancePage({
         routeSummary={rawRouteResult?.summary ?? null}
         leaveRequests={leaveRequests}
         regularizationRequests={regularizationRequests}
+        compOffProposals={compOffProposals}
         pendingLeaveBalanceMap={pendingLeaveBalanceMap}
         holidays={holidays}
         employeeProfiles={canManage ? employeeProfiles : []}

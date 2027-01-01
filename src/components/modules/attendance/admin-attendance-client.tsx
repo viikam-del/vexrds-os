@@ -24,11 +24,15 @@ import type {
 import { decideApprovalRequestAction } from "@/modules/approvals/actions";
 import type { ApprovalRequestView } from "@/modules/approvals/service";
 import {
+  decideCompOffProposalAction,
   decideLeaveRequestAction,
   runAttendanceAlertsAction,
 } from "@/modules/attendance/actions";
 import type { DailyRouteSummary } from "@/modules/attendance/route-summary";
-import type { LeaveRequestView } from "@/modules/attendance/service";
+import type {
+  CompOffProposalView,
+  LeaveRequestView,
+} from "@/modules/attendance/service";
 import {
   AttendanceSetupPanel,
   type AdminEmployeeProfileView,
@@ -97,6 +101,7 @@ interface AdminAttendanceClientProps {
   routeSummary: DailyRouteSummary | null;
   leaveRequests: LeaveRequestView[];
   regularizationRequests: ApprovalRequestView[];
+  compOffProposals?: CompOffProposalView[];
   pendingLeaveBalanceMap: Record<string, PendingLeaveBalanceInfo>;
   holidays: CompanyHolidayRow[];
   employeeProfiles: AdminEmployeeProfileView[];
@@ -207,6 +212,7 @@ export function AdminAttendanceClient({
   routeSummary,
   leaveRequests,
   regularizationRequests,
+  compOffProposals = [],
   pendingLeaveBalanceMap,
   holidays,
   employeeProfiles,
@@ -238,8 +244,47 @@ export function AdminAttendanceClient({
     null
   );
   const [decidingRegId, setDecidingRegId] = React.useState<string | null>(null);
+  const [decidingCompOffId, setDecidingCompOffId] = React.useState<
+    string | null
+  >(null);
   const [approvalError, setApprovalError] = React.useState<string | null>(null);
   const [runningAlerts, setRunningAlerts] = React.useState(false);
+
+  async function handleDecideCompOff(
+    attendanceDayId: string,
+    decision: "approve" | "dismiss",
+    creditDays?: 0.5 | 1
+  ) {
+    setApprovalError(null);
+    setDecidingCompOffId(attendanceDayId);
+    try {
+      const res = await decideCompOffProposalAction({
+        attendanceDayId,
+        decision,
+        creditDays,
+      });
+      if (!res.ok) {
+        setApprovalError(res.error);
+        return;
+      }
+      toast({
+        tone: res.data.status === "credited" ? "success" : "info",
+        title:
+          res.data.status === "credited"
+            ? `Credited +${res.data.creditDays} Comp-Off day(s)`
+            : "Comp-off proposal dismissed",
+      });
+      router.refresh();
+    } catch (err) {
+      setApprovalError(
+        err instanceof Error
+          ? err.message
+          : "Failed to process comp-off decision."
+      );
+    } finally {
+      setDecidingCompOffId(null);
+    }
+  }
 
   async function handleRunAttendanceAlerts() {
     setRunningAlerts(true);
@@ -288,7 +333,8 @@ export function AdminAttendanceClient({
     () => regularizationRequests.filter((r) => r.status === "pending").length,
     [regularizationRequests]
   );
-  const totalPendingCount = pendingLeaveCount + pendingRegCount;
+  const totalPendingCount =
+    pendingLeaveCount + pendingRegCount + compOffProposals.length;
 
   const tabs = React.useMemo<TabItem[]>(() => {
     const items: TabItem[] = [];
@@ -851,6 +897,83 @@ export function AdminAttendanceClient({
           </Card>
 
           <FormAlert message={approvalError} />
+
+          {canManage && compOffProposals.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <CalendarClock className="h-4 w-4 text-text-muted" />
+                  Comp-Off Proposals (Holiday / Week-Off Work)
+                </CardTitle>
+                <Badge tone="indigo">{compOffProposals.length} pending</Badge>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {compOffProposals.map((prop) => (
+                  <div
+                    key={prop.attendanceDayId}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-default bg-surface p-3.5 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-semibold text-text-primary">
+                          {prop.employee.full_name}
+                        </span>
+                        <Badge tone="slate">
+                          {prop.employee.employee_code}
+                        </Badge>
+                        <Badge tone="indigo">
+                          {prop.attendanceDate}
+                          {prop.holidayName ? ` · ${prop.holidayName}` : " · Week Off"}
+                        </Badge>
+                        <Badge tone="emerald">
+                          Suggested +{prop.suggestedDays} Comp-Off
+                        </Badge>
+                      </div>
+                      <p className="text-text-secondary">
+                        Worked {formatDuration(prop.workedMinutes)} on non-working day
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={decidingCompOffId === prop.attendanceDayId}
+                        onClick={() =>
+                          void handleDecideCompOff(
+                            prop.attendanceDayId,
+                            "approve",
+                            prop.suggestedDays
+                          )
+                        }
+                      >
+                        {decidingCompOffId === prop.attendanceDayId ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        Credit +{prop.suggestedDays}d
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={decidingCompOffId === prop.attendanceDayId}
+                        onClick={() =>
+                          void handleDecideCompOff(
+                            prop.attendanceDayId,
+                            "dismiss"
+                          )
+                        }
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
 
           {/* Leave requests */}
           <Card>
