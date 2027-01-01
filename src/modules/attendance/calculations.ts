@@ -512,7 +512,28 @@ export function escapeCsvCell(value: unknown): string {
   return safe;
 }
 
-function summarizeEmployeeMonth(row: MonthlyCsvSummaryInput): string[] {
+export interface MonthlyAttendanceTotals {
+  fullDaysWorked: number;
+  halfDaysWorked: number;
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  holidays: number;
+  weekOffs: number;
+  absent: number;
+  lateDays: number;
+  fieldDutyDays: number;
+  shortHoursDays: number;
+  missingCheckouts: number;
+  flaggedPunches: number;
+  manualOverrides: number;
+  totalWorkedMinutes: number;
+  totalWorkedHours: number;
+}
+
+/** Computes mutually exclusive monthly attendance buckets and orthogonal flags shared by UI views and CSV exports. */
+export function computeMonthlyAttendanceTotals(
+  days: SynthesizedEmployeeDay[]
+): MonthlyAttendanceTotals {
   let fullDaysWorked = 0;
   let halfDaysWorked = 0;
   let paidLeaveDays = 0;
@@ -528,7 +549,7 @@ function summarizeEmployeeMonth(row: MonthlyCsvSummaryInput): string[] {
   let manualOverrides = 0;
   let totalWorkedMinutes = 0;
 
-  for (const entry of row.days) {
+  for (const entry of days) {
     if (
       entry.status === "not_applicable" ||
       entry.status === "not_punched"
@@ -568,6 +589,11 @@ function summarizeEmployeeMonth(row: MonthlyCsvSummaryInput): string[] {
         holidays += 0.5;
       } else if (entry.status === "week_off") {
         weekOffs += 0.5;
+      } else if (
+        (entry.status === "paid_leave" || entry.status === "unpaid_leave") &&
+        day.checkInAt !== null
+      ) {
+        halfDaysWorked += 0.5;
       } else {
         absent += 0.5;
       }
@@ -599,12 +625,7 @@ function summarizeEmployeeMonth(row: MonthlyCsvSummaryInput): string[] {
     }
   }
 
-  const totalWorkedHours = Number((totalWorkedMinutes / 60).toFixed(2));
-
-  return [
-    row.employeeCode,
-    row.fullName,
-    row.designation,
+  return {
     fullDaysWorked,
     halfDaysWorked,
     paidLeaveDays,
@@ -618,7 +639,32 @@ function summarizeEmployeeMonth(row: MonthlyCsvSummaryInput): string[] {
     missingCheckouts,
     flaggedPunches,
     manualOverrides,
-    totalWorkedHours,
+    totalWorkedMinutes,
+    totalWorkedHours: Number((totalWorkedMinutes / 60).toFixed(2)),
+  };
+}
+
+function summarizeEmployeeMonth(row: MonthlyCsvSummaryInput): string[] {
+  const totals = computeMonthlyAttendanceTotals(row.days);
+
+  return [
+    row.employeeCode,
+    row.fullName,
+    row.designation,
+    totals.fullDaysWorked,
+    totals.halfDaysWorked,
+    totals.paidLeaveDays,
+    totals.unpaidLeaveDays,
+    totals.holidays,
+    totals.weekOffs,
+    totals.absent,
+    totals.lateDays,
+    totals.fieldDutyDays,
+    totals.shortHoursDays,
+    totals.missingCheckouts,
+    totals.flaggedPunches,
+    totals.manualOverrides,
+    totals.totalWorkedHours,
   ].map(escapeCsvCell);
 }
 

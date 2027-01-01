@@ -36,6 +36,7 @@ import {
   submitRegularizationRequestAction,
 } from "@/modules/attendance/actions";
 import {
+  computeMonthlyAttendanceTotals,
   countWorkingLeaveDays,
   type SynthesizedDayStatus,
   type SynthesizedEmployeeDay,
@@ -736,25 +737,15 @@ export function EmployeeAttendanceClient({
   }, [monthRegister, showAllMonthDays]);
 
   const historySummary = React.useMemo(() => {
-    let present = 0;
-    let halfDay = 0;
-    let leave = 0;
-    let absent = 0;
-    let late = 0;
-    let flagged = 0;
-    for (const entry of monthRegister) {
-      if (entry.status === "present") present += 1;
-      else if (entry.status === "half_day") halfDay += 1;
-      else if (
-        entry.status === "paid_leave" ||
-        entry.status === "unpaid_leave"
-      ) {
-        leave += 1;
-      } else if (entry.status === "absent") absent += 1;
-      if (entry.day?.isLate) late += 1;
-      if (entry.day?.isFlagged) flagged += 1;
-    }
-    return { present, halfDay, leave, absent, late, flagged };
+    const totals = computeMonthlyAttendanceTotals(monthRegister);
+    return {
+      present: totals.fullDaysWorked,
+      halfDay: totals.halfDaysWorked,
+      leave: totals.paidLeaveDays + totals.unpaidLeaveDays,
+      absent: totals.absent,
+      late: totals.lateDays,
+      flagged: totals.flaggedPunches,
+    };
   }, [monthRegister]);
 
   const selectedHistoryEntry = React.useMemo(

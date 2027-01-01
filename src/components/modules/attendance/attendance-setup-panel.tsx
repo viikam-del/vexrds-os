@@ -889,6 +889,16 @@ function EmployeeGeofenceEditForm({
   );
 }
 
+function parseLeaveBalanceInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 365) {
+    return null;
+  }
+  return parsed;
+}
+
 function LeaveBalanceRowEditor({
   employeeId,
   year,
@@ -919,12 +929,39 @@ function LeaveBalanceRowEditor({
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  const parsedAllocated = parseLeaveBalanceInput(allocatedDays);
+  const parsedCarriedForward = parseLeaveBalanceInput(carriedForwardDays);
+  const parsedUsed = parseLeaveBalanceInput(usedDays);
+
+  const validationError =
+    parsedAllocated === null
+      ? "Allocated days must be a number between 0 and 365."
+      : parsedCarriedForward === null
+        ? "Carried forward days must be a number between 0 and 365."
+        : parsedUsed === null
+          ? "Used days must be a number between 0 and 365."
+          : null;
   const remaining =
-    (Number(allocatedDays) || 0) +
-    (Number(carriedForwardDays) || 0) -
-    (Number(usedDays) || 0);
+    parsedAllocated !== null &&
+    parsedCarriedForward !== null &&
+    parsedUsed !== null
+      ? parsedAllocated + parsedCarriedForward - parsedUsed
+      : null;
+  const displayedError = error ?? validationError;
 
   async function handleSave() {
+    if (
+      parsedAllocated === null ||
+      parsedCarriedForward === null ||
+      parsedUsed === null
+    ) {
+      setError(
+        validationError ?? "Enter valid numbers between 0 and 365 before saving."
+      );
+      return;
+    }
+
+    const nextRemaining = parsedAllocated + parsedCarriedForward - parsedUsed;
     setSaving(true);
     setError(null);
     try {
@@ -932,9 +969,9 @@ function LeaveBalanceRowEditor({
         employeeId,
         year,
         leaveType,
-        allocatedDays: Number(allocatedDays),
-        carriedForwardDays: Number(carriedForwardDays),
-        usedDays: Number(usedDays),
+        allocatedDays: parsedAllocated,
+        carriedForwardDays: parsedCarriedForward,
+        usedDays: parsedUsed,
       });
       if (!res.ok) {
         setError(res.error);
@@ -943,7 +980,7 @@ function LeaveBalanceRowEditor({
       toast({
         tone: "success",
         title: "Leave balance updated",
-        description: `${label} (${year}): ${remaining.toFixed(1)} days remaining.`,
+        description: `${label} (${year}): ${nextRemaining.toFixed(1)} days remaining.`,
       });
       onSaved();
     } catch (err) {
@@ -962,9 +999,9 @@ function LeaveBalanceRowEditor({
         {!balance ? (
           <div className="text-[10px] text-text-muted">Using policy default</div>
         ) : null}
-        {error ? (
+        {displayedError ? (
           <div className="mt-1 text-[11px] text-rose-700 dark:text-rose-300">
-            {error}
+            {displayedError}
           </div>
         ) : null}
       </td>
@@ -976,7 +1013,10 @@ function LeaveBalanceRowEditor({
           max={365}
           value={allocatedDays}
           aria-label={`${label} allocated days`}
-          onChange={(e) => setAllocatedDays(e.target.value)}
+          onChange={(e) => {
+            setAllocatedDays(e.target.value);
+            if (error) setError(null);
+          }}
           className="w-24 font-mono text-xs"
         />
       </td>
@@ -988,7 +1028,10 @@ function LeaveBalanceRowEditor({
           max={365}
           value={carriedForwardDays}
           aria-label={`${label} carried forward days`}
-          onChange={(e) => setCarriedForwardDays(e.target.value)}
+          onChange={(e) => {
+            setCarriedForwardDays(e.target.value);
+            if (error) setError(null);
+          }}
           className="w-24 font-mono text-xs"
         />
       </td>
@@ -1000,27 +1043,34 @@ function LeaveBalanceRowEditor({
           max={365}
           value={usedDays}
           aria-label={`${label} used days`}
-          onChange={(e) => setUsedDays(e.target.value)}
+          onChange={(e) => {
+            setUsedDays(e.target.value);
+            if (error) setError(null);
+          }}
           className="w-24 font-mono text-xs"
         />
       </td>
       <td className="py-2.5 pr-3 font-mono font-semibold">
-        <span
-          className={
-            remaining < 0
-              ? "text-rose-700 dark:text-rose-300"
-              : "text-text-primary"
-          }
-        >
-          {remaining.toFixed(1)}
-        </span>
+        {remaining === null ? (
+          <span className="text-text-muted">—</span>
+        ) : (
+          <span
+            className={
+              remaining < 0
+                ? "text-rose-700 dark:text-rose-300"
+                : "text-text-primary"
+            }
+          >
+            {remaining.toFixed(1)}
+          </span>
+        )}
       </td>
       <td className="py-2.5 text-right">
         <Button
           type="button"
           size="sm"
           variant="secondary"
-          disabled={saving}
+          disabled={saving || validationError !== null}
           onClick={() => void handleSave()}
         >
           {saving ? (

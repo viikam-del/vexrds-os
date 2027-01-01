@@ -958,7 +958,6 @@ CREATE POLICY "leave_requests_select_scoped" ON public.leave_requests
       employee_id = private.current_employee_id()
       OR private.has_permission('attendance', 'view_all')
       OR private.has_permission('attendance', 'manage')
-      OR private.has_permission('admin', 'approve')
       OR (
         (
           private.has_permission('attendance', 'view_team')
@@ -994,11 +993,11 @@ CREATE POLICY "leave_requests_update_self_or_approver" ON public.leave_requests
     AND status = 'pending'
     AND (
       employee_id = private.current_employee_id()
-      OR private.has_permission('admin', 'approve')
       OR (
         private.has_permission('attendance', 'approve')
         AND (
           private.has_permission('attendance', 'view_all')
+          OR private.has_permission('attendance', 'manage')
           OR EXISTS (
             SELECT 1 FROM public.employees e
             WHERE e.id = employee_id
@@ -1015,11 +1014,11 @@ CREATE POLICY "leave_requests_update_self_or_approver" ON public.leave_requests
     AND status IN ('pending', 'cancelled')
     AND (
       employee_id = private.current_employee_id()
-      OR private.has_permission('admin', 'approve')
       OR (
         private.has_permission('attendance', 'approve')
         AND (
           private.has_permission('attendance', 'view_all')
+          OR private.has_permission('attendance', 'manage')
           OR EXISTS (
             SELECT 1 FROM public.employees e
             WHERE e.id = employee_id
@@ -1057,18 +1056,16 @@ BEGIN
       RAISE EXCEPTION 'Only pending leave requests can be modified directly';
     END IF;
 
-    v_is_approver := private.has_permission('admin', 'approve')
-      OR (
-        private.has_permission('attendance', 'approve')
-        AND (
-          private.has_permission('attendance', 'view_all')
-          OR EXISTS (
-            SELECT 1 FROM public.employees e
-            WHERE e.id = OLD.employee_id
-              AND e.company_id = OLD.company_id
-              AND e.reporting_manager_id = v_emp_id
-              AND e.deleted_at IS NULL
-          )
+    v_is_approver := private.has_permission('attendance', 'approve')
+      AND (
+        private.has_permission('attendance', 'view_all')
+        OR private.has_permission('attendance', 'manage')
+        OR EXISTS (
+          SELECT 1 FROM public.employees e
+          WHERE e.id = OLD.employee_id
+            AND e.company_id = OLD.company_id
+            AND e.reporting_manager_id = v_emp_id
+            AND e.deleted_at IS NULL
         )
       );
 
@@ -1138,7 +1135,6 @@ CREATE POLICY "leave_balances_select_scoped" ON public.leave_balances
       employee_id = private.current_employee_id()
       OR private.has_permission('attendance', 'view_all')
       OR private.has_permission('attendance', 'manage')
-      OR private.has_permission('admin', 'approve')
       OR (
         (
           private.has_permission('attendance', 'view_team')
@@ -1212,13 +1208,17 @@ CREATE POLICY "approval_requests_update_approver" ON public.approval_requests
   USING (
     company_id = private.current_company_id()
     AND (
-      private.has_permission('admin', 'approve')
-      OR requested_by = private.current_employee_id()
+      requested_by = private.current_employee_id()
+      OR (
+        request_type NOT IN ('leave_request', 'attendance_regularization')
+        AND private.has_permission('admin', 'approve')
+      )
       OR (
         request_type IN ('leave_request', 'attendance_regularization')
         AND private.has_permission('attendance', 'approve')
         AND (
           private.has_permission('attendance', 'view_all')
+          OR private.has_permission('attendance', 'manage')
           OR EXISTS (
             SELECT 1 FROM public.employees e
             WHERE e.id = requested_by
@@ -1233,13 +1233,17 @@ CREATE POLICY "approval_requests_update_approver" ON public.approval_requests
   WITH CHECK (
     company_id = private.current_company_id()
     AND (
-      private.has_permission('admin', 'approve')
-      OR requested_by = private.current_employee_id()
+      requested_by = private.current_employee_id()
+      OR (
+        request_type NOT IN ('leave_request', 'attendance_regularization')
+        AND private.has_permission('admin', 'approve')
+      )
       OR (
         request_type IN ('leave_request', 'attendance_regularization')
         AND private.has_permission('attendance', 'approve')
         AND (
           private.has_permission('attendance', 'view_all')
+          OR private.has_permission('attendance', 'manage')
           OR EXISTS (
             SELECT 1 FROM public.employees e
             WHERE e.id = requested_by
@@ -1282,6 +1286,7 @@ BEGIN
       v_has_attendance_approver := private.has_permission('attendance', 'approve')
         AND (
           private.has_permission('attendance', 'view_all')
+          OR private.has_permission('attendance', 'manage')
           OR EXISTS (
             SELECT 1 FROM public.employees e
             WHERE e.id = OLD.requested_by
@@ -1308,8 +1313,7 @@ BEGIN
         IF NEW.status <> 'cancelled' THEN
           RAISE EXCEPTION 'Direct updates to attendance approval requests may only cancel pending requests';
         END IF;
-        IF NOT private.has_permission('admin', 'approve')
-           AND NOT v_has_attendance_approver
+        IF NOT v_has_attendance_approver
            AND OLD.requested_by IS DISTINCT FROM v_emp_id THEN
           RAISE EXCEPTION 'Only authorized approvers or the requester can cancel this request';
         END IF;
@@ -1322,8 +1326,7 @@ BEGIN
            OR NEW.payload IS DISTINCT FROM OLD.payload
            OR NEW.reason IS DISTINCT FROM OLD.reason
            OR (
-             NOT private.has_permission('admin', 'approve')
-             AND NOT v_has_attendance_approver
+             NOT v_has_attendance_approver
              AND NEW.approver_id IS DISTINCT FROM OLD.approver_id
            ) THEN
           RAISE EXCEPTION 'Immutable approval request fields cannot be modified';
@@ -1338,7 +1341,6 @@ BEGIN
         END IF;
 
         IF NOT v_is_leave_cancel_by_manager
-           AND NOT private.has_permission('admin', 'approve')
            AND NOT v_has_attendance_approver THEN
           IF OLD.requested_by IS DISTINCT FROM v_emp_id
              OR OLD.status <> 'pending'
@@ -1388,8 +1390,10 @@ BEGIN
 END;
 $$;
 
--- Replace 0-arg list_company_approver_ids (from 0013) with optional p_request_type
--- so leave_request / attendance_regularization also discover attendance.approve holders.
+-- Replace 0-arg list_company_approver_ids (from 0013) with optional p_request_type.
+-- For leave_request / attendance_regularization, return only company-wide
+-- attendance.approve + (attendance.view_all OR attendance.manage) holders.
+-- Legacy types keep admin.approve behavior unchanged.
 DROP FUNCTION IF EXISTS public.list_company_approver_ids();
 
 CREATE OR REPLACE FUNCTION public.list_company_approver_ids(
@@ -1401,48 +1405,52 @@ STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  WITH eligible_perms AS (
-    SELECT p.id
-    FROM public.permissions p
-    WHERE (p.module = 'admin' AND p.action = 'approve')
-       OR (
-         p_request_type IN ('leave_request', 'attendance_regularization')
-         AND p.module = 'attendance'
-         AND p.action = 'approve'
-       )
-  ),
-  role_granted AS (
-    SELECT e.id
+  WITH employee_effective_perms AS (
+    SELECT DISTINCT e.id AS employee_id, p.module, p.action
     FROM public.employees e
     JOIN public.employee_roles er ON er.employee_id = e.id
     JOIN public.role_permissions rp ON rp.role_id = er.role_id
-    JOIN eligible_perms ep ON ep.id = rp.permission_id
+    JOIN public.permissions p ON p.id = rp.permission_id
     WHERE e.company_id = private.current_company_id()
       AND e.status = 'active'
       AND e.deleted_at IS NULL
       AND NOT EXISTS (
         SELECT 1 FROM public.employee_permission_overrides epo
         WHERE epo.employee_id = e.id
-          AND epo.permission_id = ep.id
+          AND epo.permission_id = p.id
           AND epo.effect = 'deny'
       )
-  ),
-  override_granted AS (
-    SELECT e.id
+    UNION
+    SELECT DISTINCT e.id AS employee_id, p.module, p.action
     FROM public.employees e
     JOIN public.employee_permission_overrides epo ON epo.employee_id = e.id
-    JOIN eligible_perms ep ON ep.id = epo.permission_id
+    JOIN public.permissions p ON p.id = epo.permission_id
     WHERE e.company_id = private.current_company_id()
       AND e.status = 'active'
       AND e.deleted_at IS NULL
       AND epo.effect = 'allow'
   )
-  SELECT COALESCE(array_agg(DISTINCT id), '{}'::uuid[])
-  FROM (
-    SELECT id FROM role_granted
-    UNION
-    SELECT id FROM override_granted
-  ) combined;
+  SELECT COALESCE(array_agg(DISTINCT ep.employee_id), '{}'::uuid[])
+  FROM employee_effective_perms ep
+  WHERE (
+    (
+      p_request_type IS NULL
+      OR p_request_type NOT IN ('leave_request', 'attendance_regularization')
+    )
+    AND ep.module = 'admin'
+    AND ep.action = 'approve'
+  )
+  OR (
+    p_request_type IN ('leave_request', 'attendance_regularization')
+    AND ep.module = 'attendance'
+    AND ep.action = 'approve'
+    AND EXISTS (
+      SELECT 1 FROM employee_effective_perms scope_ep
+      WHERE scope_ep.employee_id = ep.employee_id
+        AND scope_ep.module = 'attendance'
+        AND scope_ep.action IN ('view_all', 'manage')
+    )
+  );
 $$;
 
 REVOKE ALL ON FUNCTION public.list_company_approver_ids(TEXT) FROM PUBLIC, anon;
@@ -1567,10 +1575,10 @@ BEGIN
     RAISE EXCEPTION 'Leave request not found';
   END IF;
 
-  v_is_company_approver := private.has_permission('admin', 'approve')
-    OR (
-      private.has_permission('attendance', 'approve')
-      AND private.has_permission('attendance', 'view_all')
+  v_is_company_approver := private.has_permission('attendance', 'approve')
+    AND (
+      private.has_permission('attendance', 'view_all')
+      OR private.has_permission('attendance', 'manage')
     );
 
   v_is_direct_report_approver := private.has_permission('attendance', 'approve')
@@ -2019,10 +2027,10 @@ BEGIN
     RAISE EXCEPTION 'Attendance regularization request has already been %', v_ar.status;
   END IF;
 
-  v_is_company_approver := private.has_permission('admin', 'approve')
-    OR (
-      private.has_permission('attendance', 'approve')
-      AND private.has_permission('attendance', 'view_all')
+  v_is_company_approver := private.has_permission('attendance', 'approve')
+    AND (
+      private.has_permission('attendance', 'view_all')
+      OR private.has_permission('attendance', 'manage')
     );
 
   v_is_direct_report_approver := private.has_permission('attendance', 'approve')

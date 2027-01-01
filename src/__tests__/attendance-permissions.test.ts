@@ -202,4 +202,103 @@ describe("Attendance permissions & RBAC contract", () => {
       /FOR\s+(?:UPDATE|DELETE|ALL)\s+ON\s+public\.location_checkpoints/i
     );
   });
+
+  it("prevents head_engineer admin.approve / analytics.view from bypassing attendance scope in migration 0019", () => {
+    const headEngPerms = resolveEffectivePermissions({
+      employeeStatus: "active",
+      deletedAt: null,
+      roleGrants: [
+        { module: "admin", action: "approve" },
+        { module: "analytics", action: "view" },
+        ...HEAD_ENGINEER_ATTENDANCE_ACTIONS.map((action) => ({
+          module: "attendance",
+          action,
+        })),
+      ],
+      overrides: [],
+    });
+
+    expect(hasPermission(headEngPerms, "admin", "approve")).toBe(true);
+    expect(hasPermission(headEngPerms, "analytics", "view")).toBe(true);
+    expect(hasPermission(headEngPerms, "attendance", "approve")).toBe(true);
+    expect(hasPermission(headEngPerms, "attendance", "view_team")).toBe(true);
+    for (const denied of HEAD_ENGINEER_DENIED_ACTIONS) {
+      expect(hasPermission(headEngPerms, "attendance", denied)).toBe(false);
+    }
+
+    const sql = readFileSync(MIGRATION_PATH, "utf8");
+
+    const leaveSelectPolicy = sql.match(
+      /CREATE POLICY "leave_requests_select_scoped"[\s\S]*?\);/
+    )?.[0];
+    const leaveUpdatePolicy = sql.match(
+      /CREATE POLICY "leave_requests_update_self_or_approver"[\s\S]*?\);/
+    )?.[0];
+    const leaveGuardFn = sql.match(
+      /CREATE OR REPLACE FUNCTION private\.guard_leave_request_update\(\)[\s\S]*?\$\$;/
+    )?.[0];
+    const leaveBalancesSelectPolicy = sql.match(
+      /CREATE POLICY "leave_balances_select_scoped"[\s\S]*?\);/
+    )?.[0];
+    const approvalUpdatePolicy = sql.match(
+      /CREATE POLICY "approval_requests_update_approver"[\s\S]*?\);/
+    )?.[0];
+    const approvalGuardFn = sql.match(
+      /CREATE OR REPLACE FUNCTION private\.guard_approval_request_update\(\)[\s\S]*?\$\$;/
+    )?.[0];
+    const decideLeaveFn = sql.match(
+      /CREATE OR REPLACE FUNCTION public\.decide_leave_request\([\s\S]*?\$\$;/
+    )?.[0];
+    const decideRegFn = sql.match(
+      /CREATE OR REPLACE FUNCTION public\.decide_attendance_regularization\([\s\S]*?\$\$;/
+    )?.[0];
+    const approverIdsFn = sql.match(
+      /CREATE OR REPLACE FUNCTION public\.list_company_approver_ids\([\s\S]*?\$\$;/
+    )?.[0];
+
+    for (const block of [
+      leaveSelectPolicy,
+      leaveUpdatePolicy,
+      leaveGuardFn,
+      leaveBalancesSelectPolicy,
+      decideLeaveFn,
+      decideRegFn,
+    ]) {
+      expect(block).toBeDefined();
+      expect(block).not.toContain("private.has_permission('admin', 'approve')");
+    }
+
+    // attendance.manage is honored alongside attendance.view_all for company-wide approval scope
+    for (const block of [
+      leaveUpdatePolicy,
+      leaveGuardFn,
+      approvalUpdatePolicy,
+      approvalGuardFn,
+      decideLeaveFn,
+      decideRegFn,
+    ]) {
+      expect(block).toBeDefined();
+      expect(block).toContain("private.has_permission('attendance', 'manage')");
+    }
+
+    // approval_requests_update_approver keeps admin.approve strictly for legacy types
+    expect(approvalUpdatePolicy).toBeDefined();
+    expect(approvalUpdatePolicy).toMatch(
+      /request_type NOT IN \('leave_request', 'attendance_regularization'\)\s+AND private\.has_permission\('admin', 'approve'\)/
+    );
+
+    // guard_approval_request_update never checks admin.approve inside v_is_attendance_type branch
+    const attendanceGuardBranch = approvalGuardFn?.split(
+      "-- Legacy request types preserve migration 0014 behavior"
+    )[0];
+    expect(attendanceGuardBranch).toBeDefined();
+    expect(attendanceGuardBranch).not.toContain(
+      "private.has_permission('admin', 'approve')"
+    );
+
+    // list_company_approver_ids requires view_all/manage for attendance types and excludes admin.approve
+    expect(approverIdsFn).toBeDefined();
+    expect(approverIdsFn).toContain("p_request_type NOT IN ('leave_request', 'attendance_regularization')");
+    expect(approverIdsFn).toContain("scope_ep.action IN ('view_all', 'manage')");
+  });
 });

@@ -69,6 +69,10 @@ import {
   decideApprovalRequest,
   listApprovalRequests,
 } from "@/modules/approvals/service";
+import {
+  listLeaveBalances,
+  listLeaveRequests,
+} from "@/modules/attendance/service";
 
 const COMPANY_ID = "11111111-1111-4111-8111-111111111111";
 const EMPLOYEE_ID = "22222222-2222-4222-8222-222222222222";
@@ -416,6 +420,106 @@ describe("Approvals schemas & service integration", () => {
     mockCreateServerSupabaseClient.mockResolvedValueOnce(makeMockClient([], []));
     await listApprovalRequests(makeCtx(["attendance.view_own"]));
     expect(eqCalls).toContainEqual(["requested_by", EMPLOYEE_ID]);
+
+    // Case 4: head_engineer WITH admin.approve + analytics.view + attendance.approve + attendance.view_team (no view_all/manage)
+    // With direct reports -> attendance types strictly scoped to direct reports; legacy types preserved
+    orCalls.length = 0;
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(
+      makeMockClient([{ id: DIRECT_REPORT_ID }], [])
+    );
+    await listApprovalRequests(
+      makeCtx([
+        "admin.approve",
+        "analytics.view",
+        "attendance.approve",
+        "attendance.view_team",
+      ])
+    );
+    expect(orCalls[0]).toBe(
+      `requested_by.eq.${EMPLOYEE_ID},request_type.not.in.(leave_request,attendance_regularization),and(request_type.in.(leave_request,attendance_regularization),requested_by.in.(${DIRECT_REPORT_ID}))`
+    );
+
+    // Case 5: head_engineer with NO direct reports -> own + legacy types only (no global attendance leak)
+    orCalls.length = 0;
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(makeMockClient([], []));
+    await listApprovalRequests(
+      makeCtx([
+        "admin.approve",
+        "analytics.view",
+        "attendance.approve",
+        "attendance.view_team",
+      ])
+    );
+    expect(orCalls[0]).toBe(
+      `requested_by.eq.${EMPLOYEE_ID},request_type.not.in.(leave_request,attendance_regularization)`
+    );
+
+    // Case 6: field_engineer with analytics.view only -> own + legacy types only (no global attendance leak)
+    orCalls.length = 0;
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(makeMockClient([], []));
+    await listApprovalRequests(
+      makeCtx(["analytics.view", "attendance.view_own", "attendance.punch"])
+    );
+    expect(orCalls[0]).toBe(
+      `requested_by.eq.${EMPLOYEE_ID},request_type.not.in.(leave_request,attendance_regularization)`
+    );
+
+    // Case 7: management_admin (legacy + attendance view_all/manage) -> no .or() restriction
+    orCalls.length = 0;
+    mockCreateServerSupabaseClient.mockResolvedValueOnce(makeMockClient([], []));
+    await listApprovalRequests(
+      makeCtx([
+        "admin.approve",
+        "analytics.view",
+        "attendance.approve",
+        "attendance.view_all",
+        "attendance.manage",
+      ])
+    );
+    expect(orCalls).toHaveLength(0);
+  });
+
+  it("blocks head_engineer from company-wide leave requests and non-report leave balances", async () => {
+    const NON_REPORT_ID = "88888888-8888-4888-8888-888888888888";
+    const headEngCtx = makeCtx([
+      "admin.approve",
+      "analytics.view",
+      "attendance.approve",
+      "attendance.view_team",
+    ]);
+
+    await expect(
+      listLeaveRequests(headEngCtx, { scope: "all" })
+    ).rejects.toThrow(PermissionError);
+
+    const empLookupChain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: {
+          id: NON_REPORT_ID,
+          employee_code: "EMP-999",
+          full_name: "Other Employee",
+          designation: "Sales Rep",
+          reporting_manager_id: null,
+          status: "active",
+        },
+        error: null,
+      }),
+    };
+    const balanceFromMock = vi.fn((table: string) => {
+      if (table === "employees") return empLookupChain;
+      throw new Error(`Should not query ${table} for non-report`);
+    });
+    mockCreateServerSupabaseClient.mockResolvedValueOnce({
+      from: balanceFromMock,
+    });
+
+    await expect(
+      listLeaveBalances(headEngCtx, { employeeId: NON_REPORT_ID, year: 2026 })
+    ).rejects.toThrow(PermissionError);
+    expect(balanceFromMock).not.toHaveBeenCalledWith("leave_balances");
   });
 
   it("passes p_request_type to list_company_approver_ids in createApprovalRequest", async () => {

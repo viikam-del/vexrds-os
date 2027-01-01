@@ -2315,8 +2315,7 @@ export async function listLeaveBalances(
 
   const canViewAll =
     hasPermission(ctx.permissions, "attendance", "view_all") ||
-    hasPermission(ctx.permissions, "attendance", "manage") ||
-    hasPermission(ctx.permissions, "admin", "approve");
+    hasPermission(ctx.permissions, "attendance", "manage");
   const canViewTeam =
     hasPermission(ctx.permissions, "attendance", "view_team") ||
     hasPermission(ctx.permissions, "attendance", "approve");
@@ -2619,8 +2618,7 @@ export async function listLeaveRequests(
   const scope = filters?.scope ?? "own";
   const canViewAll =
     hasPermission(ctx.permissions, "attendance", "view_all") ||
-    hasPermission(ctx.permissions, "attendance", "manage") ||
-    hasPermission(ctx.permissions, "admin", "approve");
+    hasPermission(ctx.permissions, "attendance", "manage");
   const canViewTeam =
     hasPermission(ctx.permissions, "attendance", "view_team") ||
     hasPermission(ctx.permissions, "attendance", "approve");

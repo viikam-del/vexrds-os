@@ -25,9 +25,10 @@ import type {
   LeavePortion,
 } from "@/core/db/types";
 import { applyManualOverrideAction } from "@/modules/attendance/actions";
-import type {
-  SynthesizedDayStatus,
-  SynthesizedEmployeeDay,
+import {
+  computeMonthlyAttendanceTotals,
+  type SynthesizedDayStatus,
+  type SynthesizedEmployeeDay,
 } from "@/modules/attendance/calculations";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -292,26 +293,22 @@ function isSafeMapsUrl(lat: number, lng: number): string {
 }
 
 function computeRowTotals(days: SynthesizedEmployeeDay[]) {
-  let present = 0;
-  let halfDay = 0;
-  let paidLeave = 0;
-  let unpaidLeave = 0;
-  let absent = 0;
-  let late = 0;
+  const totals = computeMonthlyAttendanceTotals(days);
   let flagged = 0;
 
   for (const entry of days) {
-    if (entry.status === "present") present += 1;
-    else if (entry.status === "half_day") halfDay += 1;
-    else if (entry.status === "paid_leave") paidLeave += 1;
-    else if (entry.status === "unpaid_leave") unpaidLeave += 1;
-    else if (entry.status === "absent") absent += 1;
-
-    if (entry.day?.isLate) late += 1;
     if (entry.day?.isFlagged || entry.isMissingCheckout) flagged += 1;
   }
 
-  return { present, halfDay, paidLeave, unpaidLeave, absent, late, flagged };
+  return {
+    present: totals.fullDaysWorked,
+    halfDay: totals.halfDaysWorked,
+    paidLeave: totals.paidLeaveDays,
+    unpaidLeave: totals.unpaidLeaveDays,
+    absent: totals.absent,
+    late: totals.lateDays,
+    flagged,
+  };
 }
 
 function ManualOverrideForm({

@@ -109,11 +109,11 @@ export async function listApprovalRequests(
     "attendance",
     "approve"
   );
-  const canViewAllAttendance = hasPermission(
-    ctx.permissions,
-    "attendance",
-    "view_all"
-  );
+  const canViewAllAttendance =
+    hasPermission(ctx.permissions, "attendance", "view_all") ||
+    hasPermission(ctx.permissions, "attendance", "manage");
+  const hasFullLegacyScope = canApprove || canViewAnalytics;
+  const attendanceTypes = ATTENDANCE_APPROVAL_TYPES.join(",");
 
   let query = supabase
     .from("approval_requests")
@@ -127,36 +127,48 @@ export async function listApprovalRequests(
     .eq("company_id", ctx.company.id)
     .order("created_at", { ascending: false });
 
-  if (!canApprove && !canViewAnalytics) {
-    if (canApproveAttendance) {
-      if (canViewAllAttendance) {
-        query = query.or(
-          `requested_by.eq.${ctx.employee.id},request_type.in.(${ATTENDANCE_APPROVAL_TYPES.join(",")})`
-        );
-      } else {
-        const { data: teamRows, error: teamErr } = await supabase
-          .from("employees")
-          .select("id")
-          .eq("company_id", ctx.company.id)
-          .eq("reporting_manager_id", ctx.employee.id)
-          .is("deleted_at", null);
+  if (hasFullLegacyScope && canViewAllAttendance) {
+    // Full access to both legacy and attendance approval types
+  } else if (
+    !hasFullLegacyScope &&
+    !canApproveAttendance &&
+    !canViewAllAttendance
+  ) {
+    query = query.eq("requested_by", ctx.employee.id);
+  } else {
+    const orParts = [`requested_by.eq.${ctx.employee.id}`];
 
-        if (teamErr) {
-          throw new Error(`Failed to load direct reports: ${teamErr.message}`);
-        }
-        const directReportIds = ((teamRows ?? []) as Array<{ id: string }>).map(
-          (row) => row.id
-        );
-        if (directReportIds.length > 0) {
-          query = query.or(
-            `requested_by.eq.${ctx.employee.id},and(request_type.in.(${ATTENDANCE_APPROVAL_TYPES.join(",")}),requested_by.in.(${directReportIds.join(",")}))`
-          );
-        } else {
-          query = query.eq("requested_by", ctx.employee.id);
-        }
+    if (hasFullLegacyScope) {
+      orParts.push(`request_type.not.in.(${attendanceTypes})`);
+    }
+
+    if (canViewAllAttendance) {
+      orParts.push(`request_type.in.(${attendanceTypes})`);
+    } else if (canApproveAttendance) {
+      const { data: teamRows, error: teamErr } = await supabase
+        .from("employees")
+        .select("id")
+        .eq("company_id", ctx.company.id)
+        .eq("reporting_manager_id", ctx.employee.id)
+        .is("deleted_at", null);
+
+      if (teamErr) {
+        throw new Error(`Failed to load direct reports: ${teamErr.message}`);
       }
-    } else {
+      const directReportIds = ((teamRows ?? []) as Array<{ id: string }>).map(
+        (row) => row.id
+      );
+      if (directReportIds.length > 0) {
+        orParts.push(
+          `and(request_type.in.(${attendanceTypes}),requested_by.in.(${directReportIds.join(",")}))`
+        );
+      }
+    }
+
+    if (orParts.length === 1) {
       query = query.eq("requested_by", ctx.employee.id);
+    } else {
+      query = query.or(orParts.join(","));
     }
   }
   if (statusFilter && statusFilter !== "all") {

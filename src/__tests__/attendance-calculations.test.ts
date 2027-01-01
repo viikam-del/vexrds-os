@@ -3,6 +3,7 @@ import {
   buildAttendanceCsv,
   computeCheckInMetrics,
   computeCheckOutMetrics,
+  computeMonthlyAttendanceTotals,
   countWorkingLeaveDays,
   escapeCsvCell,
   getCalendarYear,
@@ -12,6 +13,7 @@ import {
   synthesizeMonthRegister,
   type AttendanceDayInput,
   type CompanyHolidayInput,
+  type SynthesizedEmployeeDay,
   type WorkingHoursMap,
 } from "@/modules/attendance/calculations";
 
@@ -588,5 +590,117 @@ describe("escapeCsvCell and buildAttendanceCsv", () => {
     expect(lines[1]).toBe(
       'EMP-01,"\'=CMD(""calc"")","Field, Engineer",1.5,1.5,1.5,0.5,1,1,1,1,1,1,1,1,1,20'
     );
+  });
+
+  it("splits half-day paid and unpaid leaves between worked half and absent based on checkInAt", () => {
+    const days: SynthesizedEmployeeDay[] = [
+      // Paid half-day leave with check-in (status locked to paid_leave for non-manager)
+      {
+        attendanceDate: "2026-12-01",
+        status: "paid_leave",
+        day: makeDay({
+          attendanceDate: "2026-12-01",
+          status: "paid_leave",
+          leavePortion: "first_half",
+          leavePayType: "paid",
+          checkInAt: "2026-12-01T08:30:00Z",
+          checkOutAt: "2026-12-01T13:00:00Z",
+          workedMinutes: 270,
+        }),
+        holidayName: null,
+        isMissingCheckout: false,
+      },
+      // Paid half-day leave without check-in
+      {
+        attendanceDate: "2026-12-02",
+        status: "paid_leave",
+        day: makeDay({
+          attendanceDate: "2026-12-02",
+          status: "paid_leave",
+          leavePortion: "second_half",
+          leavePayType: "paid",
+          checkInAt: null,
+          checkOutAt: null,
+          workedMinutes: 0,
+        }),
+        holidayName: null,
+        isMissingCheckout: false,
+      },
+      // Unpaid half-day leave with check-in (status locked to unpaid_leave for non-manager)
+      {
+        attendanceDate: "2026-12-03",
+        status: "unpaid_leave",
+        day: makeDay({
+          attendanceDate: "2026-12-03",
+          status: "unpaid_leave",
+          leavePortion: "first_half",
+          leavePayType: "unpaid",
+          checkInAt: "2026-12-03T08:30:00Z",
+          checkOutAt: "2026-12-03T12:30:00Z",
+          workedMinutes: 240,
+        }),
+        holidayName: null,
+        isMissingCheckout: false,
+      },
+      // Unpaid half-day leave without check-in
+      {
+        attendanceDate: "2026-12-04",
+        status: "unpaid_leave",
+        day: makeDay({
+          attendanceDate: "2026-12-04",
+          status: "unpaid_leave",
+          leavePortion: "second_half",
+          leavePayType: "unpaid",
+          checkInAt: null,
+          checkOutAt: null,
+          workedMinutes: 0,
+        }),
+        holidayName: null,
+        isMissingCheckout: false,
+      },
+    ];
+
+    const totals = computeMonthlyAttendanceTotals(days);
+    expect(totals.fullDaysWorked).toBe(0);
+    expect(totals.halfDaysWorked).toBe(1);
+    expect(totals.paidLeaveDays).toBe(1);
+    expect(totals.unpaidLeaveDays).toBe(1);
+    expect(totals.absent).toBe(1);
+    expect(totals.totalWorkedHours).toBe(8.5);
+
+    const csv = buildAttendanceCsv([
+      {
+        employeeCode: "EMP-02",
+        fullName: "Half Day User",
+        designation: "Engineer",
+        days,
+      },
+    ]);
+    const lines = csv.split("\n");
+    expect(lines[1]).toBe(
+      "EMP-02,Half Day User,Engineer,0,1,1,1,0,0,1,0,0,0,0,0,0,8.5"
+    );
+
+    // Individual day checks confirm paid vs unpaid with and without checkInAt
+    expect(computeMonthlyAttendanceTotals([days[0]])).toMatchObject({
+      halfDaysWorked: 0.5,
+      paidLeaveDays: 0.5,
+      absent: 0,
+    });
+    expect(computeMonthlyAttendanceTotals([days[1]])).toMatchObject({
+      halfDaysWorked: 0,
+      paidLeaveDays: 0.5,
+      absent: 0.5,
+    });
+    expect(computeMonthlyAttendanceTotals([days[2]])).toMatchObject({
+      halfDaysWorked: 0.5,
+      unpaidLeaveDays: 0.5,
+      absent: 0,
+    });
+    expect(computeMonthlyAttendanceTotals([days[3]])).toMatchObject({
+      halfDaysWorked: 0,
+      unpaidLeaveDays: 0.5,
+      absent: 0.5,
+    });
   });
 });
