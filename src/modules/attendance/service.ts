@@ -107,6 +107,7 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_FUTURE_CLOCK_SKEW_MS = 10 * 60 * 1000;
+const MAX_PAST_PUNCH_AGE_MS = 12 * 60 * 60 * 1000;
 const PROTECTED_SELF_STATUSES = new Set<AttendanceStatus>([
   "paid_leave",
   "unpaid_leave",
@@ -270,9 +271,11 @@ function getMonthBounds(
   };
 }
 
-function resolveWorkingHours(ctx: AuthContext): WorkingHoursMap {
-  const base = ctx.company.working_hours ?? {};
-  const override = ctx.employee.working_hours_override;
+export function mergeWorkingHours(
+  baseHours: WorkingHoursMap | null | undefined,
+  override: Record<string, unknown> | null | undefined
+): WorkingHoursMap {
+  const base = baseHours ?? {};
   if (!override || typeof override !== "object") {
     return base;
   }
@@ -291,6 +294,85 @@ function resolveWorkingHours(ctx: AuthContext): WorkingHoursMap {
     }
   }
   return merged;
+}
+
+function resolveWorkingHours(ctx: AuthContext): WorkingHoursMap {
+  return mergeWorkingHours(
+    ctx.company.working_hours,
+    ctx.employee.working_hours_override
+  );
+}
+
+/**
+ * Validates that a self-punch timestamp is not excessively in the future (>10 min)
+ * and not backdated past the 12-hour retry/overnight-shift grace window.
+ */
+export function validatePunchCaptureWindow(params: {
+  capturedAt: string;
+  timezone: string;
+  nowMs?: number;
+}): { attendanceDate: string; capturedMs: number } {
+  const capturedMs = Date.parse(params.capturedAt);
+  if (Number.isNaN(capturedMs)) {
+    throw new ValidationError("Invalid capture timestamp.");
+  }
+  const nowMs = params.nowMs ?? Date.now();
+  if (capturedMs > nowMs + MAX_FUTURE_CLOCK_SKEW_MS) {
+    throw new ValidationError(
+      "Checkpoint timestamp cannot be more than 10 minutes in the future."
+    );
+  }
+  if (capturedMs < nowMs - MAX_PAST_PUNCH_AGE_MS) {
+    throw new ValidationError(
+      "Punches older than 12 hours cannot be recorded directly. Submit an attendance regularization request for past dates."
+    );
+  }
+  return {
+    attendanceDate: getCompanyLocalDate(params.capturedAt, params.timezone),
+    capturedMs,
+  };
+}
+
+/**
+ * Validates check-in / check-out state transitions against the existing day row
+ * before uploading any selfie or writing checkpoint/attendance rows.
+ */
+export function validatePunchDayTransition(params: {
+  checkpointType: z.infer<typeof punchCheckpointSchema>["checkpointType"];
+  capturedAt: string;
+  existingDay: Pick<
+    AttendanceDayRow,
+    "check_in_at" | "check_out_at" | "is_manual_override"
+  > | null;
+}): void {
+  const { checkpointType, capturedAt, existingDay } = params;
+  if (checkpointType === "check_in") {
+    if (existingDay?.check_in_at) {
+      throw new ValidationError("You have already checked in for this date.");
+    }
+    if (existingDay?.is_manual_override) {
+      throw new ValidationError(
+        "This attendance day has been manually overridden by a manager and cannot be modified."
+      );
+    }
+  } else if (checkpointType === "check_out") {
+    if (!existingDay?.check_in_at) {
+      throw new ValidationError("You must check in before checking out.");
+    }
+    if (existingDay.check_out_at) {
+      throw new ValidationError("You have already checked out for this date.");
+    }
+    if (existingDay.is_manual_override) {
+      throw new ValidationError(
+        "This attendance day has been manually overridden by a manager and cannot be modified."
+      );
+    }
+    if (Date.parse(capturedAt) < Date.parse(existingDay.check_in_at)) {
+      throw new ValidationError(
+        "Check-out time cannot be earlier than check-in time."
+      );
+    }
+  }
 }
 
 function isRealSelfiePathForEmployee(
@@ -1027,6 +1109,62 @@ export async function getMyAttendanceOverview(
   };
 }
 
+async function recoverDuplicateCheckpoint(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  ctx: AuthContext,
+  clientSyncId: string,
+  requireFound: boolean
+): Promise<PunchCheckpointResult | null> {
+  const { data: existingSync, error: fetchErr } = await supabase
+    .from("location_checkpoints")
+    .select(NON_PII_CHECKPOINT_COLUMNS)
+    .eq("company_id", ctx.company.id)
+    .eq("client_sync_id", clientSyncId)
+    .maybeSingle<NonPiiCheckpointRow>();
+
+  if (fetchErr) {
+    throw new Error(
+      `Failed to resolve duplicate checkpoint: ${fetchErr.message}`
+    );
+  }
+  if (!existingSync) {
+    if (requireFound) {
+      // RLS hides other employees' checkpoints; surface 409 rather than 500
+      throw new ConflictError("Duplicate client sync identifier.");
+    }
+    return null;
+  }
+  if (existingSync.employee_id !== ctx.employee.id) {
+    throw new ConflictError("Duplicate client sync identifier.");
+  }
+
+  const [enriched] = await attachAuthorizedCheckpointPii(supabase, ctx, [
+    existingSync,
+  ]);
+  const dayRes = existingSync.attendance_day_id
+    ? await supabase
+        .from("attendance_days")
+        .select("*")
+        .eq("company_id", ctx.company.id)
+        .eq("id", existingSync.attendance_day_id)
+        .maybeSingle<AttendanceDayRow>()
+    : await supabase
+        .from("attendance_days")
+        .select("*")
+        .eq("company_id", ctx.company.id)
+        .eq("employee_id", ctx.employee.id)
+        .eq("attendance_date", existingSync.attendance_date)
+        .maybeSingle<AttendanceDayRow>();
+
+  return {
+    checkpoint: enriched,
+    day: (dayRes.data ?? null) as AttendanceDayRow | null,
+    blocked: existingSync.geofence_result === "blocked_override",
+    blockReason: null,
+    duplicate: true,
+  };
+}
+
 export async function recordPunchCheckpoint(
   ctx: AuthContext,
   input: z.infer<typeof punchCheckpointSchema>,
@@ -1040,50 +1178,22 @@ export async function recordPunchCheckpoint(
 
   const clientSyncId = input.clientSyncId?.trim() || null;
   if (clientSyncId) {
-    const { data: existingSync } = await supabase
-      .from("location_checkpoints")
-      .select(NON_PII_CHECKPOINT_COLUMNS)
-      .eq("company_id", ctx.company.id)
-      .eq("client_sync_id", clientSyncId)
-      .maybeSingle<NonPiiCheckpointRow>();
-
-    if (existingSync) {
-      if (existingSync.employee_id !== ctx.employee.id) {
-        throw new ConflictError("Duplicate client sync identifier.");
-      }
-      const [enriched] = await attachAuthorizedCheckpointPii(supabase, ctx, [
-        existingSync,
-      ]);
-      const dayRes = existingSync.attendance_day_id
-        ? await supabase
-            .from("attendance_days")
-            .select("*")
-            .eq("company_id", ctx.company.id)
-            .eq("id", existingSync.attendance_day_id)
-            .maybeSingle<AttendanceDayRow>()
-        : { data: null };
-      return {
-        checkpoint: enriched,
-        day: (dayRes.data ?? null) as AttendanceDayRow | null,
-        blocked: existingSync.geofence_result === "blocked_override",
-        blockReason: null,
-        duplicate: true,
-      };
+    const duplicateResult = await recoverDuplicateCheckpoint(
+      supabase,
+      ctx,
+      clientSyncId,
+      false
+    );
+    if (duplicateResult) {
+      return duplicateResult;
     }
   }
 
   const capturedAt = input.capturedAt ?? new Date().toISOString();
-  const capturedMs = Date.parse(capturedAt);
-  if (Number.isNaN(capturedMs)) {
-    throw new ValidationError("Invalid capture timestamp.");
-  }
-  if (capturedMs > Date.now() + MAX_FUTURE_CLOCK_SKEW_MS) {
-    throw new ValidationError(
-      "Checkpoint timestamp cannot be more than 10 minutes in the future."
-    );
-  }
-
-  const attendanceDate = getCompanyLocalDate(capturedAt, ctx.company.timezone);
+  const { attendanceDate } = validatePunchCaptureWindow({
+    capturedAt,
+    timezone: ctx.company.timezone,
+  });
 
   const [policy, profile, customerLocations, existingDayRes, holidayRes] =
     await Promise.all([
@@ -1184,6 +1294,18 @@ export async function recordPunchCheckpoint(
       .single<NonPiiCheckpointRow>();
 
     if (blockedErr || !blockedRaw) {
+      if (blockedErr?.code === "23505") {
+        if (clientSyncId) {
+          const recovered = await recoverDuplicateCheckpoint(
+            supabase,
+            ctx,
+            clientSyncId,
+            true
+          );
+          if (recovered) return recovered;
+        }
+        throw new ConflictError("Duplicate client sync identifier.");
+      }
       throw new Error(
         `Failed to record blocked checkpoint: ${blockedErr?.message ?? "Unknown error"}`
       );
@@ -1201,39 +1323,17 @@ export async function recordPunchCheckpoint(
     };
   }
 
-  // Validate punch state transitions before uploading any selfie
-  if (input.checkpointType === "check_in") {
-    if (existingDay?.check_in_at) {
-      throw new ValidationError("You have already checked in for this date.");
-    }
-    if (existingDay?.is_manual_override) {
-      throw new ValidationError(
-        "This attendance day has been manually overridden by a manager and cannot be modified."
-      );
-    }
-  } else if (input.checkpointType === "check_out") {
-    if (!existingDay?.check_in_at) {
-      throw new ValidationError("You must check in before checking out.");
-    }
-    if (existingDay.check_out_at) {
-      throw new ValidationError("You have already checked out for this date.");
-    }
-    if (existingDay.is_manual_override) {
-      throw new ValidationError(
-        "This attendance day has been manually overridden by a manager and cannot be modified."
-      );
-    }
-  }
+  // Validate punch state transitions (including check_out >= check_in) before uploading any selfie
+  validatePunchDayTransition({
+    checkpointType: input.checkpointType,
+    capturedAt,
+    existingDay,
+  });
 
-  let selfieStoragePath: string | null = null;
-  if (options?.selfieFile) {
-    const uploaded = await uploadAttendanceSelfie(ctx, {
-      blob: options.selfieFile.blob,
-      mimeType: options.selfieFile.mimeType,
-      checkpointDate: attendanceDate,
-    });
-    selfieStoragePath = uploaded.storagePath;
-  } else if (options?.selfieStoragePath) {
+  const isPunchDayTransition =
+    input.checkpointType === "check_in" ||
+    input.checkpointType === "check_out";
+  if (options?.selfieStoragePath && !options.selfieFile) {
     if (
       !isRealSelfiePathForEmployee(
         options.selfieStoragePath,
@@ -1244,16 +1344,77 @@ export async function recordPunchCheckpoint(
     ) {
       throw new ValidationError("Invalid selfie storage path.");
     }
-    selfieStoragePath = options.selfieStoragePath;
   }
-
   if (
     policy.require_selfie_on_punch &&
-    (input.checkpointType === "check_in" ||
-      input.checkpointType === "check_out") &&
-    !selfieStoragePath
+    isPunchDayTransition &&
+    !options?.selfieFile &&
+    !options?.selfieStoragePath
   ) {
     throw new ValidationError("A selfie is required to check in or check out.");
+  }
+
+  let selfieStoragePath: string | null = options?.selfieStoragePath ?? null;
+  if (options?.selfieFile) {
+    const uploaded = await uploadAttendanceSelfie(ctx, {
+      blob: options.selfieFile.blob,
+      mimeType: options.selfieFile.mimeType,
+      checkpointDate: attendanceDate,
+    });
+    selfieStoragePath = uploaded.storagePath;
+  }
+
+  // Insert location_checkpoints BEFORE mutating attendance_days so a losing
+  // concurrent client_sync_id request never overwrites attendance_days.
+  const { data: insertedCp, error: cpErr } = await supabase
+    .from("location_checkpoints")
+    .insert({
+      company_id: ctx.company.id,
+      employee_id: ctx.employee.id,
+      attendance_day_id: existingDay?.id ?? null,
+      attendance_date: attendanceDate,
+      checkpoint_type: input.checkpointType,
+      source: input.source,
+      captured_at: capturedAt,
+      lat: input.lat,
+      lng: input.lng,
+      accuracy_m: round2(input.accuracyM ?? null),
+      distance_from_home_m: round2(evaluation.distanceFromHomeM),
+      distance_from_office_m: round2(evaluation.distanceFromOfficeM),
+      matched_customer_id: evaluation.customerMatch?.customerId ?? null,
+      matched_customer_location_id:
+        evaluation.customerMatch?.customerLocationId ?? null,
+      matched_distance_m: round2(evaluation.customerMatch?.distanceM ?? null),
+      service_visit_id: input.serviceVisitId ?? null,
+      calendar_event_id: input.calendarEventId ?? null,
+      label: input.label || null,
+      selfie_storage_path: selfieStoragePath,
+      verification_status: "not_checked",
+      verification_score: null,
+      geofence_result: evaluation.geofenceResult,
+      flags: evaluation.flags,
+      client_sync_id: clientSyncId,
+      notes: input.notes || null,
+    })
+    .select(NON_PII_CHECKPOINT_COLUMNS)
+    .single<NonPiiCheckpointRow>();
+
+  if (cpErr || !insertedCp) {
+    if (cpErr?.code === "23505") {
+      if (clientSyncId) {
+        const recovered = await recoverDuplicateCheckpoint(
+          supabase,
+          ctx,
+          clientSyncId,
+          true
+        );
+        if (recovered) return recovered;
+      }
+      throw new ConflictError("Duplicate client sync identifier.");
+    }
+    throw new Error(
+      `Failed to record location checkpoint: ${cpErr?.message ?? "Unknown error"}`
+    );
   }
 
   const workingHours = resolveWorkingHours(ctx);
@@ -1312,13 +1473,17 @@ export async function recordPunchCheckpoint(
         .update(updatePayload)
         .eq("company_id", ctx.company.id)
         .eq("id", existingDay.id)
+        .is("check_in_at", null)
         .select("*")
-        .single<AttendanceDayRow>();
+        .maybeSingle<AttendanceDayRow>();
 
-      if (dayErr || !updatedDay) {
+      if (dayErr) {
         throw new Error(
-          `Failed to update attendance day on check-in: ${dayErr?.message ?? "Unknown error"}`
+          `Failed to update attendance day on check-in: ${dayErr.message}`
         );
+      }
+      if (!updatedDay) {
+        throw new ValidationError("You have already checked in for this date.");
       }
       resultingDay = updatedDay;
     } else {
@@ -1350,6 +1515,11 @@ export async function recordPunchCheckpoint(
         .single<AttendanceDayRow>();
 
       if (dayErr || !insertedDay) {
+        if (dayErr?.code === "23505") {
+          throw new ValidationError(
+            "You have already checked in for this date."
+          );
+        }
         throw new Error(
           `Failed to create attendance day on check-in: ${dayErr?.message ?? "Unknown error"}`
         );
@@ -1387,72 +1557,19 @@ export async function recordPunchCheckpoint(
       .update(updatePayload)
       .eq("company_id", ctx.company.id)
       .eq("id", existingDay.id)
+      .is("check_out_at", null)
       .select("*")
-      .single<AttendanceDayRow>();
+      .maybeSingle<AttendanceDayRow>();
 
-    if (dayErr || !updatedDay) {
+    if (dayErr) {
       throw new Error(
-        `Failed to update attendance day on check-out: ${dayErr?.message ?? "Unknown error"}`
+        `Failed to update attendance day on check-out: ${dayErr.message}`
       );
     }
-    resultingDay = updatedDay;
-  }
-
-  const { data: insertedCp, error: cpErr } = await supabase
-    .from("location_checkpoints")
-    .insert({
-      company_id: ctx.company.id,
-      employee_id: ctx.employee.id,
-      attendance_day_id: resultingDay?.id ?? null,
-      attendance_date: attendanceDate,
-      checkpoint_type: input.checkpointType,
-      source: input.source,
-      captured_at: capturedAt,
-      lat: input.lat,
-      lng: input.lng,
-      accuracy_m: round2(input.accuracyM ?? null),
-      distance_from_home_m: round2(evaluation.distanceFromHomeM),
-      distance_from_office_m: round2(evaluation.distanceFromOfficeM),
-      matched_customer_id: evaluation.customerMatch?.customerId ?? null,
-      matched_customer_location_id:
-        evaluation.customerMatch?.customerLocationId ?? null,
-      matched_distance_m: round2(evaluation.customerMatch?.distanceM ?? null),
-      service_visit_id: input.serviceVisitId ?? null,
-      calendar_event_id: input.calendarEventId ?? null,
-      label: input.label || null,
-      selfie_storage_path: selfieStoragePath,
-      verification_status: "not_checked",
-      verification_score: null,
-      geofence_result: evaluation.geofenceResult,
-      flags: evaluation.flags,
-      client_sync_id: clientSyncId,
-      notes: input.notes || null,
-    })
-    .select(NON_PII_CHECKPOINT_COLUMNS)
-    .single<NonPiiCheckpointRow>();
-
-  if (cpErr) {
-    if (cpErr.code === "23505" && clientSyncId) {
-      const { data: existingSync } = await supabase
-        .from("location_checkpoints")
-        .select(NON_PII_CHECKPOINT_COLUMNS)
-        .eq("company_id", ctx.company.id)
-        .eq("client_sync_id", clientSyncId)
-        .maybeSingle<NonPiiCheckpointRow>();
-      if (existingSync && existingSync.employee_id === ctx.employee.id) {
-        const [enriched] = await attachAuthorizedCheckpointPii(supabase, ctx, [
-          existingSync,
-        ]);
-        return {
-          checkpoint: enriched,
-          day: resultingDay,
-          blocked: existingSync.geofence_result === "blocked_override",
-          blockReason: null,
-          duplicate: true,
-        };
-      }
+    if (!updatedDay) {
+      throw new ValidationError("You have already checked out for this date.");
     }
-    throw new Error(`Failed to record location checkpoint: ${cpErr.message}`);
+    resultingDay = updatedDay;
   }
 
   const [enriched] = await attachAuthorizedCheckpointPii(supabase, ctx, [
@@ -1610,7 +1727,7 @@ async function buildMonthMusterRollInternal(
   let empQuery = supabase
     .from("employees")
     .select(
-      "id, employee_code, full_name, designation, reporting_manager_id, status"
+      "id, employee_code, full_name, designation, reporting_manager_id, status, working_hours_override"
     )
     .eq("company_id", ctx.company.id)
     .eq("status", "active")
@@ -1660,11 +1777,18 @@ async function buildMonthMusterRollInternal(
       `Failed to load attendance days: ${daysRes.error.message}`
     );
   }
+  if (profilesRes.error) {
+    throw new Error(
+      `Failed to load employee attendance profiles: ${profilesRes.error.message}`
+    );
+  }
 
-  const employees = (empRes.data ?? []) as EmployeeDirectoryLite[];
+  type EmployeeWithHoursLite = EmployeeDirectoryLite & {
+    working_hours_override: Record<string, unknown> | null;
+  };
+  const employees = (empRes.data ?? []) as EmployeeWithHoursLite[];
   const holidays = (holidaysRes.data ?? []) as CompanyHolidayRow[];
   const holidayInputs = holidays.map(toHolidayInput);
-  const workingHours = ctx.company.working_hours ?? {};
 
   const joiningByEmp = new Map<string, string | null>();
   for (const row of (profilesRes.data ?? []) as Array<{
@@ -1684,21 +1808,26 @@ async function buildMonthMusterRollInternal(
     }
   }
 
-  const rows: MusterRollEmployeeRow[] = employees.map((employee) => ({
-    employee,
-    days: synthesizeMonthRegister({
-      year: params.year,
-      month: params.month,
-      todayDate,
-      rolloutDate: policy.rollout_date,
-      joiningDate: joiningByEmp.get(employee.id) ?? null,
-      workingHours,
-      holidays: holidayInputs,
-      recordedDays: (daysByEmp.get(employee.id) ?? []).map(
-        toAttendanceDayInput
-      ),
-    }),
-  }));
+  const rows: MusterRollEmployeeRow[] = employees.map(
+    ({ working_hours_override, ...employee }) => ({
+      employee,
+      days: synthesizeMonthRegister({
+        year: params.year,
+        month: params.month,
+        todayDate,
+        rolloutDate: policy.rollout_date,
+        joiningDate: joiningByEmp.get(employee.id) ?? null,
+        workingHours: mergeWorkingHours(
+          ctx.company.working_hours,
+          working_hours_override
+        ),
+        holidays: holidayInputs,
+        recordedDays: (daysByEmp.get(employee.id) ?? []).map(
+          toAttendanceDayInput
+        ),
+      }),
+    })
+  );
 
   return {
     year: params.year,
@@ -2414,7 +2543,8 @@ export async function submitLeaveRequest(
       .from("leave_requests")
       .update({ status: "cancelled" })
       .eq("id", leaveRequest.id)
-      .eq("company_id", ctx.company.id);
+      .eq("company_id", ctx.company.id)
+      .eq("status", "pending");
     throw new Error(
       `Failed to create leave approval request: ${arError?.message ?? "Unknown error"}`
     );
@@ -2431,6 +2561,21 @@ export async function submitLeaveRequest(
     .single<LeaveRequestRow>();
 
   if (linkError || !linked) {
+    // Best-effort cleanup of both pending rows so neither stays stuck unlinked
+    await Promise.allSettled([
+      supabase
+        .from("leave_requests")
+        .update({ status: "cancelled" })
+        .eq("id", leaveRequest.id)
+        .eq("company_id", ctx.company.id)
+        .eq("status", "pending"),
+      supabase
+        .from("approval_requests")
+        .update({ status: "cancelled" })
+        .eq("id", approvalRequest.id)
+        .eq("company_id", ctx.company.id)
+        .eq("status", "pending"),
+    ]);
     throw new Error(
       `Failed to link approval request to leave request: ${linkError?.message ?? "Unknown error"}`
     );
@@ -2488,6 +2633,24 @@ export async function listLeaveRequests(
   }
 
   const supabase = await createServerSupabaseClient();
+  let teamIds: string[] | null = null;
+  if (scope === "team") {
+    const { data: teamRows, error: teamErr } = await supabase
+      .from("employees")
+      .select("id")
+      .eq("company_id", ctx.company.id)
+      .eq("reporting_manager_id", ctx.employee.id)
+      .is("deleted_at", null);
+
+    if (teamErr) {
+      throw new Error(`Failed to load direct reports: ${teamErr.message}`);
+    }
+    teamIds = ((teamRows ?? []) as Array<{ id: string }>).map((row) => row.id);
+    if (teamIds.length === 0) {
+      return [];
+    }
+  }
+
   let query = supabase
     .from("leave_requests")
     .select(
@@ -2502,6 +2665,8 @@ export async function listLeaveRequests(
 
   if (scope === "own") {
     query = query.eq("employee_id", ctx.employee.id);
+  } else if (teamIds !== null) {
+    query = query.in("employee_id", teamIds);
   }
   if (filters?.employeeId && filters.employeeId !== "all") {
     query = query.eq("employee_id", filters.employeeId);

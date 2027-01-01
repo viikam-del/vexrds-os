@@ -12,8 +12,11 @@ import {
   upsertEmployeeProfileSchema,
 } from "@/modules/attendance/schemas";
 import {
+  mergeWorkingHours,
   NON_PII_CHECKPOINT_COLUMNS,
   stripCheckpointPii,
+  validatePunchCaptureWindow,
+  validatePunchDayTransition,
 } from "@/modules/attendance/service";
 
 const EMP_ID = "11111111-1111-4111-8111-111111111111";
@@ -365,5 +368,114 @@ describe("NON_PII_CHECKPOINT_COLUMNS and stripCheckpointPii", () => {
     expect(
       stripCheckpointPii(cp, { isSelf: true, canViewPii: false })
     ).toEqual(cp);
+  });
+});
+
+describe("punch validation and working-hours helpers", () => {
+  it("accepts timestamps within the 12h past grace and 10m future skew windows and rejects outside", () => {
+    const nowMs = Date.parse("2026-12-28T10:00:00Z");
+
+    expect(
+      validatePunchCaptureWindow({
+        capturedAt: "2026-12-28T00:00:00Z", // 10h ago
+        timezone: "Asia/Kolkata",
+        nowMs,
+      }).attendanceDate
+    ).toBe("2026-12-28");
+
+    expect(
+      validatePunchCaptureWindow({
+        capturedAt: "2026-12-28T10:09:00Z", // +9m skew
+        timezone: "Asia/Kolkata",
+        nowMs,
+      }).attendanceDate
+    ).toBe("2026-12-28");
+
+    expect(() =>
+      validatePunchCaptureWindow({
+        capturedAt: "2026-12-27T21:59:00Z", // >12h old
+        timezone: "Asia/Kolkata",
+        nowMs,
+      })
+    ).toThrow(/regularization request/i);
+
+    expect(() =>
+      validatePunchCaptureWindow({
+        capturedAt: "2026-12-28T10:11:00Z", // >10m future
+        timezone: "Asia/Kolkata",
+        nowMs,
+      })
+    ).toThrow(/10 minutes in the future/i);
+  });
+
+  it("rejects check_out earlier than check_in and invalid punch transitions", () => {
+    const openDay = {
+      check_in_at: "2026-12-28T04:00:00Z",
+      check_out_at: null,
+      is_manual_override: false,
+    };
+
+    expect(() =>
+      validatePunchDayTransition({
+        checkpointType: "check_out",
+        capturedAt: "2026-12-28T03:59:00Z",
+        existingDay: openDay,
+      })
+    ).toThrow(/earlier than check-in/i);
+
+    expect(() =>
+      validatePunchDayTransition({
+        checkpointType: "check_out",
+        capturedAt: "2026-12-28T04:00:00Z",
+        existingDay: openDay,
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      validatePunchDayTransition({
+        checkpointType: "check_in",
+        capturedAt: "2026-12-28T05:00:00Z",
+        existingDay: openDay,
+      })
+    ).toThrow(/already checked in/i);
+
+    expect(() =>
+      validatePunchDayTransition({
+        checkpointType: "check_out",
+        capturedAt: "2026-12-28T05:00:00Z",
+        existingDay: null,
+      })
+    ).toThrow(/check in before checking out/i);
+
+    expect(() =>
+      validatePunchDayTransition({
+        checkpointType: "check_in",
+        capturedAt: "2026-12-28T05:00:00Z",
+        existingDay: {
+          check_in_at: null,
+          check_out_at: null,
+          is_manual_override: true,
+        },
+      })
+    ).toThrow(/manually overridden/i);
+  });
+
+  it("merges per-employee working_hours_override without mutating company defaults", () => {
+    const base = {
+      monday: { enabled: true, start: "09:30", end: "18:30" },
+      saturday: { enabled: true, start: "09:30", end: "14:30" },
+      sunday: { enabled: false, start: null, end: null },
+    };
+    const merged = mergeWorkingHours(base, {
+      saturday: { enabled: false, start: null, end: null },
+      sunday: { enabled: true, start: "10:00", end: "16:00" },
+      invalid: { foo: "bar" },
+    });
+
+    expect(merged.monday).toEqual(base.monday);
+    expect(merged.saturday).toEqual({ enabled: false, start: null, end: null });
+    expect(merged.sunday).toEqual({ enabled: true, start: "10:00", end: "16:00" });
+    expect(merged).not.toHaveProperty("invalid");
+    expect(base.saturday.enabled).toBe(true);
   });
 });
