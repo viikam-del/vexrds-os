@@ -2,20 +2,22 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CalendarPlus, Users, Wrench } from "lucide-react";
+import { CalendarPlus, MapPin, Navigation, Users, Wrench } from "lucide-react";
 import type { EmployeeUnavailabilityRow } from "@/core/db/types";
 import type { EmployeeDirectoryItem } from "@/modules/admin/service";
+import type { DispatchAttendanceSnapshot } from "@/modules/attendance/service";
+import { computeStraightLineKm } from "@/modules/service/dispatch";
 import type {
   ServiceTicketView,
   ServiceVisitView,
 } from "@/modules/service/service";
 import { assessMachineWarranty } from "@/modules/service/warranty";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { DispatchVisitDialog } from "./tickets-client";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, formatTime } from "@/lib/utils";
 
 interface Props {
   tickets: ServiceTicketView[];
@@ -26,8 +28,33 @@ interface Props {
       employee: { id: string; full_name: string } | null;
     }
   >;
+  attendanceByEmployee?: Record<string, DispatchAttendanceSnapshot>;
+  companyTimezone?: string;
   todayIso: string;
   canOverrideConflict: boolean;
+}
+
+const ATTENDANCE_BADGE_META: Record<
+  DispatchAttendanceSnapshot["state"],
+  { label: string; tone: BadgeTone }
+> = {
+  checked_in: { label: "Checked In", tone: "emerald" },
+  checked_out: { label: "Checked Out", tone: "slate" },
+  on_leave: { label: "On Leave", tone: "amber" },
+  half_day: { label: "Half Day", tone: "amber" },
+  not_punched: { label: "Not Punched", tone: "slate" },
+};
+
+function hasPinnedCoords(
+  loc: ServiceTicketView["location"]
+): loc is NonNullable<ServiceTicketView["location"]> & { lat: number; lng: number } {
+  return (
+    loc !== null &&
+    typeof loc.lat === "number" &&
+    Number.isFinite(loc.lat) &&
+    typeof loc.lng === "number" &&
+    Number.isFinite(loc.lng)
+  );
 }
 
 export function DispatchBoardClient({
@@ -35,10 +62,14 @@ export function DispatchBoardClient({
   visits,
   employees,
   unavailabilities,
+  attendanceByEmployee = {},
+  companyTimezone = "Asia/Kolkata",
   todayIso,
   canOverrideConflict,
 }: Props) {
   const router = useRouter();
+  const [selectedProximityTicketId, setSelectedProximityTicketId] =
+    React.useState<string | null>(null);
   const [dispatchTarget, setDispatchTarget] =
     React.useState<ServiceTicketView | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = React.useState<{
@@ -77,6 +108,13 @@ export function DispatchBoardClient({
       )
   );
 
+  const activeProximityTicket =
+    queueTickets.find(
+      (t) => t.id === selectedProximityTicketId && hasPinnedCoords(t.location)
+    ) ??
+    queueTickets.find((t) => hasPinnedCoords(t.location)) ??
+    null;
+
   return (
     <div className="grid gap-6 lg:grid-cols-5">
       {/* Left 2 cols: Pending / Revisit Queue */}
@@ -94,10 +132,18 @@ export function DispatchBoardClient({
                 All active tickets have scheduled visits.
               </p>
             ) : (
-              queueTickets.map((t) => (
+              queueTickets.map((t) => {
+                const pinned = hasPinnedCoords(t.location);
+                const isSelectedForProximity =
+                  activeProximityTicket?.id === t.id;
+                return (
                 <div
                   key={t.id}
-                  className="rounded-lg border border-border-default bg-canvas p-3 text-xs"
+                  className={`rounded-lg border p-3 text-xs ${
+                    isSelectedForProximity
+                      ? "border-brand-accent bg-blue-50/40 dark:bg-blue-950/20"
+                      : "border-border-default bg-canvas"
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -107,6 +153,19 @@ export function DispatchBoardClient({
                       <p className="mt-0.5 font-medium text-text-primary">
                         {t.customer?.business_name}
                       </p>
+                      {t.location ? (
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-text-muted">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span>
+                            {t.location.location_name}, {t.location.city}
+                          </span>
+                          {pinned ? (
+                            <span className="text-emerald-700 dark:text-emerald-400">
+                              · GPS pinned
+                            </span>
+                          ) : null}
+                        </p>
+                      ) : null}
                     </div>
                     <StatusBadge status={t.status_code} />
                   </div>
@@ -130,7 +189,7 @@ export function DispatchBoardClient({
                       })()}
                     </div>
                   ) : null}
-                  <div className="mt-3 flex items-center justify-between gap-2">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <Badge
                       tone={
                         t.priority === "urgent"
@@ -143,16 +202,29 @@ export function DispatchBoardClient({
                     >
                       {t.priority} · {t.service_category_code}
                     </Badge>
-                    <Button
-                      size="sm"
-                      onClick={() => setDispatchTarget(t)}
-                    >
-                      <CalendarPlus className="h-3.5 w-3.5" />
-                      Allocate
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      {pinned ? (
+                        <Button
+                          size="sm"
+                          variant={isSelectedForProximity ? "secondary" : "ghost"}
+                          onClick={() => setSelectedProximityTicketId(t.id)}
+                        >
+                          <Navigation className="h-3.5 w-3.5" />
+                          {isSelectedForProximity ? "Comparing" : "Distance"}
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        onClick={() => setDispatchTarget(t)}
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
+                        Allocate
+                      </Button>
+                    </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </CardContent>
         </Card>
@@ -161,11 +233,18 @@ export function DispatchBoardClient({
       {/* Right 3 cols: Engineer Availability & Roster */}
       <div className="lg:col-span-3 space-y-4">
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2">
               <Users className="h-4 w-4 text-text-muted" />
               Engineer Roster & Active Visits ({engineers.length})
             </CardTitle>
+            {activeProximityTicket ? (
+              <span className="flex items-center gap-1 text-[11px] font-medium text-brand-accent">
+                <Navigation className="h-3 w-3" />
+                Distances to {activeProximityTicket.ticket_number} (
+                {activeProximityTicket.customer?.business_name})
+              </span>
+            ) : null}
           </CardHeader>
           <CardContent className="space-y-3">
             {engineers.length === 0 ? (
@@ -184,6 +263,23 @@ export function DispatchBoardClient({
               const engLeaves = unavailabilities.filter(
                 (u) => u.employee_id === eng.id
               );
+              const snapshot = attendanceByEmployee[eng.id] ?? null;
+              const attendanceMeta = snapshot
+                ? ATTENDANCE_BADGE_META[snapshot.state]
+                : ATTENDANCE_BADGE_META.not_punched;
+              const latestCp = snapshot?.latestCheckpoint ?? null;
+              const distanceKm =
+                activeProximityTicket &&
+                hasPinnedCoords(activeProximityTicket.location) &&
+                latestCp
+                  ? computeStraightLineKm(
+                      { lat: latestCp.lat, lng: latestCp.lng },
+                      {
+                        lat: activeProximityTicket.location.lat,
+                        lng: activeProximityTicket.location.lng,
+                      }
+                    )
+                  : null;
 
               return (
                 <div
@@ -197,8 +293,39 @@ export function DispatchBoardClient({
                       </p>
                       <p className="text-text-muted">{eng.designation}</p>
                     </div>
-                    <Badge tone="blue">{engVisits.length} active visit(s)</Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={attendanceMeta.tone}>
+                        {attendanceMeta.label}
+                      </Badge>
+                      {snapshot?.isFieldDuty && snapshot.state === "checked_in" ? (
+                        <Badge tone="sky">Field Duty</Badge>
+                      ) : null}
+                      {distanceKm !== null ? (
+                        <Badge
+                          tone={
+                            distanceKm <= 5
+                              ? "emerald"
+                              : distanceKm <= 15
+                                ? "sky"
+                                : "slate"
+                          }
+                        >
+                          ~{distanceKm} km away
+                        </Badge>
+                      ) : null}
+                      <Badge tone="blue">{engVisits.length} active visit(s)</Badge>
+                    </div>
                   </div>
+
+                  {latestCp ? (
+                    <p className="mt-1.5 flex items-center gap-1 text-[11px] text-text-secondary">
+                      <MapPin className="h-3 w-3 shrink-0 text-text-muted" />
+                      <span>
+                        Last ping: {latestCp.locationLabel ?? "Field GPS"} ·{" "}
+                        {formatTime(latestCp.capturedAt, companyTimezone)}
+                      </span>
+                    </p>
+                  ) : null}
 
                   {eng.capabilities.length > 0 ? (
                     <div className="mt-2 flex flex-wrap gap-1">

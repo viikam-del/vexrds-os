@@ -1069,15 +1069,34 @@ export function DispatchVisitDialog({
                       {sug.matchedCapabilities.length > 0
                         ? ` · Matches: ${sug.matchedCapabilities.join(", ")}`
                         : ""}
+                      {sug.distanceToSiteKm !== null
+                        ? ` · ~${sug.distanceToSiteKm} km away`
+                        : ""}
+                      {sug.latestCheckpointLabel
+                        ? ` (${sug.latestCheckpointLabel})`
+                        : ""}
                     </p>
                   </div>
-                  {sug.available ? (
-                    <Badge tone="emerald">Available</Badge>
-                  ) : (
-                    <Badge tone="rose">
-                      {sug.conflicts.length} conflict(s)
-                    </Badge>
-                  )}
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    {sug.attendanceStatus === "checked_in" ? (
+                      <Badge tone={sug.isFieldDuty ? "sky" : "emerald"}>
+                        {sug.isFieldDuty ? "Field Duty" : "Checked In"}
+                      </Badge>
+                    ) : sug.attendanceStatus === "on_leave" ? (
+                      <Badge tone="amber">On Leave</Badge>
+                    ) : sug.attendanceStatus === "checked_out" ? (
+                      <Badge tone="slate">Checked Out</Badge>
+                    ) : sug.attendanceStatus === "not_punched" ? (
+                      <Badge tone="slate">Not Punched</Badge>
+                    ) : null}
+                    {sug.available ? (
+                      <Badge tone="emerald">Available</Badge>
+                    ) : (
+                      <Badge tone="rose">
+                        {sug.conflicts.length} conflict(s)
+                      </Badge>
+                    )}
+                  </div>
                 </button>
               );
             })}

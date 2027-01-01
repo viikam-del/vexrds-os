@@ -11,6 +11,7 @@ import type {
   AttendanceMode,
   AttendancePolicyRow,
   AttendanceStatus,
+  CheckpointType,
   CompanyHolidayRow,
   CustomerLocationRow,
   EmployeeAttendanceProfileRow,
@@ -18,6 +19,7 @@ import type {
   LeaveRequestRow,
   LocationCheckpointRow,
 } from "@/core/db/types";
+import { getDayBoundsInTimeZone } from "@/lib/utils";
 import {
   ConflictError,
   NotFoundError,
@@ -2846,4 +2848,233 @@ export async function buildMonthlyExportCsv(
     filename: `attendance-${params.year}-${monthStr}.csv`,
     csv,
   };
+}
+
+export type DispatchAttendanceState =
+  | "checked_in"
+  | "checked_out"
+  | "on_leave"
+  | "half_day"
+  | "not_punched";
+
+export interface DispatchCheckpointSnapshot {
+  checkpointType: CheckpointType;
+  capturedAt: string;
+  lat: number;
+  lng: number;
+  locationLabel: string | null;
+}
+
+export interface DispatchAttendanceSnapshot {
+  employeeId: string;
+  state: DispatchAttendanceState;
+  isFieldDuty: boolean;
+  isLate: boolean;
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  latestCheckpoint: DispatchCheckpointSnapshot | null;
+}
+
+/**
+ * Returns today's live attendance & latest non-PII field checkpoint keyed by employeeId
+ * for Engineering Dispatch. Strictly respects RLS and never reads home PII or selfies.
+ */
+export async function listDispatchAttendanceSnapshots(
+  ctx: AuthContext
+): Promise<{
+  todayDate: string;
+  snapshotsByEmployee: Record<string, DispatchAttendanceSnapshot>;
+}> {
+  const canView =
+    hasPermission(ctx.permissions, "service", "assign") ||
+    hasPermission(ctx.permissions, "service", "view") ||
+    hasPermission(ctx.permissions, "attendance", "view_team") ||
+    hasPermission(ctx.permissions, "attendance", "view_all") ||
+    hasPermission(ctx.permissions, "attendance", "manage");
+
+  if (!canView) {
+    throw new PermissionError("service", "view");
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const now = new Date();
+  const todayDate = getCompanyLocalDate(now.toISOString(), ctx.company.timezone);
+  const { dayStartIso, dayEndIso } = getDayBoundsInTimeZone(
+    ctx.company.timezone,
+    now
+  );
+
+  const [daysRes, checkpointsRes, leaveUnavailRes] = await Promise.all([
+    supabase
+      .from("attendance_days")
+      .select(
+        "employee_id, status, is_field_duty, is_late, check_in_at, check_out_at"
+      )
+      .eq("company_id", ctx.company.id)
+      .eq("attendance_date", todayDate),
+    supabase
+      .from("location_checkpoints")
+      .select(NON_PII_CHECKPOINT_COLUMNS)
+      .eq("company_id", ctx.company.id)
+      .eq("attendance_date", todayDate)
+      .order("captured_at", { ascending: false }),
+    supabase
+      .from("employee_unavailability")
+      .select("employee_id, type, start_at, end_at")
+      .eq("company_id", ctx.company.id)
+      .eq("type", "leave")
+      .lte("start_at", dayEndIso)
+      .gte("end_at", dayStartIso),
+  ]);
+
+  if (daysRes.error) {
+    throw new Error(
+      `Failed to load dispatch attendance: ${daysRes.error.message}`
+    );
+  }
+  if (checkpointsRes.error) {
+    throw new Error(
+      `Failed to load dispatch checkpoints: ${checkpointsRes.error.message}`
+    );
+  }
+
+  const latestCpByEmp = new Map<string, NonPiiCheckpointRow>();
+  const customerIds = new Set<string>();
+  const locationIds = new Set<string>();
+
+  for (const cp of (checkpointsRes.data ?? []) as unknown as NonPiiCheckpointRow[]) {
+    if (!latestCpByEmp.has(cp.employee_id)) {
+      latestCpByEmp.set(cp.employee_id, cp);
+      if (cp.matched_customer_id) customerIds.add(cp.matched_customer_id);
+      if (cp.matched_customer_location_id) {
+        locationIds.add(cp.matched_customer_location_id);
+      }
+    }
+  }
+
+  const [custRes, locRes] = await Promise.all([
+    customerIds.size > 0
+      ? supabase
+          .from("customers")
+          .select("id, business_name")
+          .eq("company_id", ctx.company.id)
+          .in("id", Array.from(customerIds))
+      : Promise.resolve({ data: [] }),
+    locationIds.size > 0
+      ? supabase
+          .from("customer_locations")
+          .select("id, location_name")
+          .eq("company_id", ctx.company.id)
+          .in("id", Array.from(locationIds))
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const customerNames = new Map<string, string>();
+  for (const c of (custRes.data ?? []) as Array<{
+    id: string;
+    business_name: string;
+  }>) {
+    customerNames.set(c.id, c.business_name);
+  }
+  const locationNames = new Map<string, string>();
+  for (const l of (locRes.data ?? []) as Array<{
+    id: string;
+    location_name: string;
+  }>) {
+    locationNames.set(l.id, l.location_name);
+  }
+
+  const onLeaveIds = new Set<string>(
+    ((leaveUnavailRes.data ?? []) as Array<{ employee_id: string }>).map(
+      (u) => u.employee_id
+    )
+  );
+
+  const dayByEmp = new Map<
+    string,
+    {
+      employee_id: string;
+      status: AttendanceStatus;
+      is_field_duty: boolean;
+      is_late: boolean;
+      check_in_at: string | null;
+      check_out_at: string | null;
+    }
+  >();
+  for (const d of (daysRes.data ?? []) as Array<{
+    employee_id: string;
+    status: AttendanceStatus;
+    is_field_duty: boolean;
+    is_late: boolean;
+    check_in_at: string | null;
+    check_out_at: string | null;
+  }>) {
+    dayByEmp.set(d.employee_id, d);
+  }
+
+  const allIds = new Set<string>([
+    ...dayByEmp.keys(),
+    ...latestCpByEmp.keys(),
+    ...onLeaveIds,
+  ]);
+
+  const snapshotsByEmployee: Record<string, DispatchAttendanceSnapshot> = {};
+  for (const employeeId of allIds) {
+    const day = dayByEmp.get(employeeId) ?? null;
+    const cp = latestCpByEmp.get(employeeId) ?? null;
+
+    let state: DispatchAttendanceState = "not_punched";
+    if (day) {
+      if (day.check_in_at && !day.check_out_at) {
+        state = "checked_in";
+      } else if (day.check_in_at && day.check_out_at) {
+        state = "checked_out";
+      } else if (day.status === "paid_leave" || day.status === "unpaid_leave") {
+        state = "on_leave";
+      } else if (day.status === "half_day") {
+        state = "half_day";
+      }
+    } else if (onLeaveIds.has(employeeId)) {
+      state = "on_leave";
+    }
+
+    let latestCheckpoint: DispatchCheckpointSnapshot | null = null;
+    if (cp) {
+      const custName = cp.matched_customer_id
+        ? customerNames.get(cp.matched_customer_id) ?? null
+        : null;
+      const locName = cp.matched_customer_location_id
+        ? locationNames.get(cp.matched_customer_location_id) ?? null
+        : null;
+      const matchedLabel =
+        custName && locName
+          ? `${custName} · ${locName}`
+          : custName ?? locName ?? null;
+      const fallbackLabel =
+        cp.label?.trim() ||
+        (cp.distance_from_office_m !== null && cp.distance_from_office_m <= 300
+          ? "Office"
+          : null);
+
+      latestCheckpoint = {
+        checkpointType: cp.checkpoint_type,
+        capturedAt: cp.captured_at,
+        lat: cp.lat,
+        lng: cp.lng,
+        locationLabel: matchedLabel ?? fallbackLabel,
+      };
+    }
+
+    snapshotsByEmployee[employeeId] = {
+      employeeId,
+      state,
+      isFieldDuty: Boolean(day?.is_field_duty),
+      isLate: Boolean(day?.is_late),
+      checkInAt: day?.check_in_at ?? null,
+      checkOutAt: day?.check_out_at ?? null,
+      latestCheckpoint,
+    };
+  }
+
+  return { todayDate, snapshotsByEmployee };
 }

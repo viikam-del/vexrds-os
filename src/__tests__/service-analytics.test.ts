@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { computeServiceMetrics } from "@/modules/service/analytics";
-import { rankEngineerCandidates } from "@/modules/service/dispatch";
+import {
+  computeStraightLineKm,
+  rankEngineerCandidates,
+} from "@/modules/service/dispatch";
 
 describe("Service & Engineering analytics and dispatch ranking", () => {
   it("computes SLA timings, revisit rate, workload, and machine issue frequency", () => {
@@ -147,5 +150,74 @@ describe("Service & Engineering analytics and dispatch ranking", () => {
     expect(ranked[0].available).toBe(true);
     expect(ranked[1].employeeId).toBe("eng-busy");
     expect(ranked[1].available).toBe(false);
+  });
+
+  it("factors live attendance state and straight-line distance to pinned site into dispatch ranking", () => {
+    const ranked = rankEngineerCandidates({
+      serviceCategoryCode: "breakdown",
+      machineText: "VEX-UV",
+      conflictsByEmployee: new Map(),
+      targetSite: { lat: 19.076, lng: 72.8777 },
+      candidates: [
+        {
+          id: "eng-leave",
+          fullName: "Leave Engineer",
+          designation: "Senior Engineer",
+          isFieldEligible: true,
+          capabilityCodes: ["uv_specialist"],
+          openTicketsCount: 0,
+          attendanceStatus: "on_leave",
+          isFieldDuty: false,
+          latestCheckpoint: null,
+        },
+        {
+          id: "eng-far",
+          fullName: "Far Engineer",
+          designation: "Field Engineer",
+          isFieldEligible: true,
+          capabilityCodes: ["uv_specialist"],
+          openTicketsCount: 0,
+          attendanceStatus: "checked_in",
+          isFieldDuty: true,
+          latestCheckpoint: {
+            checkpointType: "stop_arrive",
+            capturedAt: "2027-01-01T05:00:00Z",
+            lat: 19.35, // ~30+ km north
+            lng: 72.88,
+            locationLabel: "Vasai Plant",
+          },
+        },
+        {
+          id: "eng-near",
+          fullName: "Nearby Field Engineer",
+          designation: "Field Engineer",
+          isFieldEligible: true,
+          capabilityCodes: ["uv_specialist"],
+          openTicketsCount: 0,
+          attendanceStatus: "checked_in",
+          isFieldDuty: true,
+          latestCheckpoint: {
+            checkpointType: "stop_arrive",
+            capturedAt: "2027-01-01T06:00:00Z",
+            lat: 19.085, // ~1 km away
+            lng: 72.885,
+            locationLabel: "Andheri Client",
+          },
+        },
+      ],
+    });
+
+    expect(ranked[0]?.employeeId).toBe("eng-near");
+    expect(ranked[0]?.distanceToSiteKm).toBe(
+      computeStraightLineKm(
+        { lat: 19.085, lng: 72.885 },
+        { lat: 19.076, lng: 72.8777 }
+      )
+    );
+    expect(ranked[0]?.distanceToSiteKm).toBeLessThan(2);
+    expect(ranked[0]?.latestCheckpointLabel).toBe("Andheri Client");
+    expect(ranked[1]?.employeeId).toBe("eng-far");
+    expect(ranked[2]?.employeeId).toBe("eng-leave");
+    expect(ranked[2]?.attendanceStatus).toBe("on_leave");
   });
 });

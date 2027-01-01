@@ -1,6 +1,10 @@
 import { Shield } from "lucide-react";
 import { can, requirePageAuthContext } from "@/core/auth/context";
 import { listEmployees } from "@/modules/admin/service";
+import {
+  listDispatchAttendanceSnapshots,
+  type DispatchAttendanceSnapshot,
+} from "@/modules/attendance/service";
 import { listUnavailabilities } from "@/modules/calendar/service";
 import {
   listEngineerVisits,
@@ -26,12 +30,17 @@ export default async function ServiceDispatchPage() {
   const rangeStart = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
   const rangeEnd = new Date(now.getTime() + 14 * 24 * 3600 * 1000).toISOString();
 
-  const [tickets, visits, employees, unavailabilities] = await Promise.all([
-    listServiceTickets(auth),
-    listEngineerVisits(auth),
-    listEmployees(auth.company.id),
-    listUnavailabilities(auth, { rangeStart, rangeEnd }),
-  ]);
+  const [tickets, visits, employees, unavailabilities, attendanceRes] =
+    await Promise.all([
+      listServiceTickets(auth),
+      listEngineerVisits(auth),
+      listEmployees(auth.company.id),
+      listUnavailabilities(auth, { rangeStart, rangeEnd }),
+      listDispatchAttendanceSnapshots(auth).catch(() => ({
+        todayDate: now.toISOString().slice(0, 10),
+        snapshotsByEmployee: {} as Record<string, DispatchAttendanceSnapshot>,
+      })),
+    ]);
 
   const todayIso = now.toISOString().slice(0, 10);
 
@@ -51,6 +60,8 @@ export default async function ServiceDispatchPage() {
         visits={visits}
         employees={employees}
         unavailabilities={unavailabilities}
+        attendanceByEmployee={attendanceRes.snapshotsByEmployee}
+        companyTimezone={auth.company.timezone}
         todayIso={todayIso}
         canOverrideConflict={can(auth, "calendar", "override_conflict")}
       />

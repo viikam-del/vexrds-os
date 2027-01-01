@@ -32,6 +32,10 @@ import {
 } from "@/modules/calendar/service";
 import type { ScheduleConflict } from "@/modules/calendar/conflict-check";
 import { listEmployees } from "@/modules/admin/service";
+import {
+  listDispatchAttendanceSnapshots,
+  type DispatchAttendanceSnapshot,
+} from "@/modules/attendance/service";
 import { computeServiceMetrics } from "./analytics";
 import { rankEngineerCandidates } from "./dispatch";
 import { buildServiceReportPdf } from "./pdf-report";
@@ -52,7 +56,14 @@ export interface ServiceTicketView extends ServiceTicketRow {
     primary_phone: string | null;
   } | null;
   contact: { id: string; full_name: string; phones: string[] } | null;
-  location: { id: string; location_name: string; city: string; address_line1: string } | null;
+  location: {
+    id: string;
+    location_name: string;
+    city: string;
+    address_line1: string;
+    lat?: number | null;
+    lng?: number | null;
+  } | null;
   machine: {
     id: string;
     machine_code: string;
@@ -106,7 +117,7 @@ export async function listServiceTickets(
       *,
       customer:customers!service_tickets_customer_id_fkey (id, business_name, customer_code, primary_phone),
       contact:customer_contacts!service_tickets_contact_id_fkey (id, full_name, phones),
-      location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1),
+      location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1, lat, lng),
       machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number, product_id, warranty_end_date),
       primary_engineer:employees!service_tickets_primary_engineer_id_fkey (id, full_name, designation),
       supporters:ticket_supporters (
@@ -160,7 +171,7 @@ export async function getServiceTicketDetail(
       *,
       customer:customers!service_tickets_customer_id_fkey (id, business_name, customer_code, primary_phone),
       contact:customer_contacts!service_tickets_contact_id_fkey (id, full_name, phones),
-      location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1),
+      location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1, lat, lng),
       machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number, product_id, warranty_end_date),
       primary_engineer:employees!service_tickets_primary_engineer_id_fkey (id, full_name, designation),
       supporters:ticket_supporters (
@@ -292,23 +303,74 @@ export async function getDispatchSuggestions(
   requirePermission(ctx, "service", "view");
   const supabase = await createServerSupabaseClient();
 
-  const [{ data: ticket }, allEmployees, openTicketsRes] = await Promise.all([
-    supabase
-      .from("service_tickets")
-      .select("id, service_category_code, machine_serial_snapshot")
-      .eq("id", input.ticketId)
-      .eq("company_id", ctx.company.id)
-      .maybeSingle(),
-    listEmployees(ctx.company.id),
-    supabase
-      .from("service_tickets")
-      .select("primary_engineer_id")
-      .eq("company_id", ctx.company.id)
-      .is("deleted_at", null)
-      .not("status_code", "in", '("resolved","closed")'),
-  ]);
+  const [{ data: ticket }, allEmployees, openTicketsRes, attendanceRes] =
+    await Promise.all([
+      supabase
+        .from("service_tickets")
+        .select(
+          `
+          id, customer_id, service_category_code, machine_serial_snapshot,
+          location:customer_locations!service_tickets_location_id_fkey (lat, lng)
+        `
+        )
+        .eq("id", input.ticketId)
+        .eq("company_id", ctx.company.id)
+        .maybeSingle(),
+      listEmployees(ctx.company.id),
+      supabase
+        .from("service_tickets")
+        .select("primary_engineer_id")
+        .eq("company_id", ctx.company.id)
+        .is("deleted_at", null)
+        .not("status_code", "in", '("resolved","closed")'),
+      listDispatchAttendanceSnapshots(ctx).catch(() => ({
+        todayDate: "",
+        snapshotsByEmployee: {} as Record<string, DispatchAttendanceSnapshot>,
+      })),
+    ]);
 
   if (!ticket) throw new NotFoundError("Service ticket");
+
+  const ticketLoc = (
+    ticket as unknown as {
+      customer_id: string;
+      service_category_code: string;
+      machine_serial_snapshot: string | null;
+      location: { lat: number | null; lng: number | null } | null;
+    }
+  ).location;
+
+  let targetSite: { lat: number; lng: number } | null =
+    ticketLoc?.lat !== null &&
+    ticketLoc?.lat !== undefined &&
+    ticketLoc?.lng !== null &&
+    ticketLoc?.lng !== undefined
+      ? { lat: ticketLoc.lat, lng: ticketLoc.lng }
+      : null;
+
+  if (!targetSite) {
+    const customerId = (ticket as unknown as { customer_id: string }).customer_id;
+    const { data: fallbackLoc } = await supabase
+      .from("customer_locations")
+      .select("lat, lng")
+      .eq("company_id", ctx.company.id)
+      .eq("customer_id", customerId)
+      .is("deleted_at", null)
+      .not("lat", "is", null)
+      .not("lng", "is", null)
+      .order("is_primary", { ascending: false })
+      .limit(1)
+      .maybeSingle<{ lat: number | null; lng: number | null }>();
+
+    if (
+      fallbackLoc?.lat !== null &&
+      fallbackLoc?.lat !== undefined &&
+      fallbackLoc?.lng !== null &&
+      fallbackLoc?.lng !== undefined
+    ) {
+      targetSite = { lat: fallbackLoc.lat, lng: fallbackLoc.lng };
+    }
+  }
 
   const engineers = allEmployees.filter(
     (e) =>
@@ -342,17 +404,24 @@ export async function getDispatchSuggestions(
   }
 
   return rankEngineerCandidates({
-    candidates: engineers.map((e) => ({
-      id: e.id,
-      fullName: e.full_name,
-      designation: e.designation,
-      isFieldEligible: e.is_field_eligible,
-      capabilityCodes: e.capabilities.map((c) => c.code),
-      openTicketsCount: openLoadMap.get(e.id) ?? 0,
-    })),
+    candidates: engineers.map((e) => {
+      const snap = attendanceRes.snapshotsByEmployee[e.id];
+      return {
+        id: e.id,
+        fullName: e.full_name,
+        designation: e.designation,
+        isFieldEligible: e.is_field_eligible,
+        capabilityCodes: e.capabilities.map((c) => c.code),
+        openTicketsCount: openLoadMap.get(e.id) ?? 0,
+        attendanceStatus: snap?.state ?? null,
+        isFieldDuty: snap?.isFieldDuty ?? false,
+        latestCheckpoint: snap?.latestCheckpoint ?? null,
+      };
+    }),
     serviceCategoryCode: ticket.service_category_code,
     machineText: ticket.machine_serial_snapshot ?? "",
     conflictsByEmployee: conflictsByEmp,
+    targetSite,
   });
 }
 
@@ -688,7 +757,7 @@ export async function listEngineerVisits(
         *,
         customer:customers!service_tickets_customer_id_fkey (id, business_name, customer_code, primary_phone),
         contact:customer_contacts!service_tickets_contact_id_fkey (id, full_name, phones),
-        location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1),
+        location:customer_locations!service_tickets_location_id_fkey (id, location_name, city, address_line1, lat, lng),
         machine:machine_instances!service_tickets_machine_id_fkey (id, machine_code, model_name, serial_number, product_id, warranty_end_date)
       )
     `
